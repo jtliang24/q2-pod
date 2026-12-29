@@ -381,13 +381,13 @@ static const struct {
              { &lock_rows[4], "LOCKWHEEL" },
              { &sr_setting, "SAMPLERATE" },
 #if M1PLUS
-             { 0, 0 },               /* Crossfeed */
-             { 0, 0 },               /* Split Artists */
-             { 0, 0 },               /* Split Genres */
-             { 0, 0 },               /* Album Skip */
+             { &st.crossfeed, "CROSSFEED" },
+             { 0, 0 }, /* Split Artists */
+             { 0, 0 }, /* Split Genres */
+             { &st.album_skip, "ALBUMSKIP" },
              { 0, 0 },               /* Disc Headings */
              { 0, 0 },               /* 24-Hour */
-             { &bt_auto, "BTAUTO" }, /* Auto Reconnect: no row, but headset_bt_autolink reads it */
+             { &bt_auto, "BTAUTO" }, /* Auto Reconnect: headset_bt_autolink reads it */
 #else
              { &st.crossfeed, "CROSSFEED" },
              { &split_on[0], "SPLITARTISTS" },
@@ -413,17 +413,17 @@ static const struct {
              { &st.charge_once, 0 },
              { &st.private_session, 0 },
              { &hide_lib[14], "HIDEFAV" },
-             { M1PLUS ? 0 : &st.night_listening, M1PLUS ? 0 : "NIGHTLISTEN" },
+             { &st.night_listening, "NIGHTLISTEN" },
              { &reduce_motion, "REDUCEMOTION" },
              { &title_ends, "TITLEENDS" },
              { &keyboard[0], M1PLUS ? 0 : "KBRUSSIAN" },
              { &keyboard[1], M1PLUS ? 0 : "KBFULL" },
              { &keyboard[2], M1PLUS ? 0 : "KBWHEEL" },
              { &keyboard[3], M1PLUS ? 0 : "KBLAYOUT" },
-             { &stereo_width, M1PLUS ? 0 : "STEREOWIDTH" },
+             { &stereo_width, "STEREOWIDTH" },
              { &surround, M1PLUS ? 0 : "SURROUND" },
-             { &width_mode, M1PLUS ? 0 : "WIDTHMODE" },
-             { &dynamics, M1PLUS ? 0 : "DYNAMICS" },
+             { &width_mode, "WIDTHMODE" },
+             { &dynamics, "DYNAMICS" },
              { &blur[0], 0 },
              { &blur[1], 0 },
              { &blur[2], 0 },
@@ -512,7 +512,6 @@ int ringnav_eq_output_toggle(void) {
     return 1;
 }
 
-#if !M1PLUS /* the M1 has no Crossfeed, Realistic Surround or Stereo Width */
 /* Width's slider previews each step and writes once on close. */
 void width_preview(int step) {
     stereo_width = step;
@@ -543,6 +542,7 @@ static int headphones(int level, int mode) {
     return ok;
 }
 
+#if !M1PLUS
 /* A preset the listener chose, once its EQ is saved. Line Out locks gain, as on Playback
  * (0x4bd18c). After a settings failure we can still lower gain, never raise it. */
 const char *eq_preset_output(const peq_preset *p) {
@@ -580,7 +580,6 @@ const char *eq_preset_output(const peq_preset *p) {
 #else
 /* A preset's output settings (peq_ui.c SAVES) are the Q2's: one brought from it keeps the M1's own. */
 const char *eq_preset_output(const peq_preset *p) { return 0; }
-void width_preview(int step) {} /* crossfade.c's slider, which no M1 row opens */
 #endif
 
 /* read_artistype_value (a Library list's or artist page's init) and boot (playback.c
@@ -767,9 +766,6 @@ void pod_text(int i) {
     if (i == POD_TIME24H) widget_set_tr_text(sg.pod_label[i], "timedate_24h");
 }
 
-#if M1PLUS /* no Crossfeed or Realistic Surround, nor Shortcut Gesture to reach them */
-void channel_shortcut(widget_t *top, int i) {}
-#else
 /* A paused Crossfeed takes its turn at the remembered level before cycling again. */
 int channel_step(int i) {
     pod_settings();
@@ -785,6 +781,9 @@ int channel_step(int i) {
     return headphones(level, -1);
 }
 
+#if M1PLUS /* no Shortcut Gesture to reach it */
+void channel_shortcut(widget_t *top, int i) {}
+#else
 void channel_shortcut(widget_t *top, int i) {
     pod_settings();
     int other = i == POD_CROSSFEED ? POD_SURROUND : POD_CROSSFEED;
@@ -849,13 +848,14 @@ int pod_click(void *ctx, event_t *event) {
             return 0;
         }
     }
-#if !M1PLUS
     if (i == POD_CROSSFEED || i == POD_SURROUND || i == POD_WIDTH_MODE || i == POD_DYNAMICS ||
         i == POD_ROOM) {
         if (!channel_step(i)) goto refused;
+#if M1PLUS
+        goto shown;
+#endif
         return 0;
     }
-#endif
     if (i == POD_CF_SORT)
         coverflow_sort_step();
     else if (i == POD_CF_REFRESH) {
@@ -934,12 +934,13 @@ int pod_click(void *ctx, event_t *event) {
         /* Control Device Volume: off, stock's gain back at once; on, bt_volume_poll's next pass
          * sends the Q2's level to the device. */
         if (i == POD_BT_LINK && mclGetOutputWay() == 1)
-            headset_volume_reset(), device_set_volume(g_volume, 0);
+            headset_volume_reset(), device_set_volume(BT_VOLUME, 0);
         /* Receive Audio: the direction at the next link, bluealsa's sink at Bluetooth's next on */
         if (i == POD_BT_RECEIVE) toast(tr("Turn Bluetooth off and on to apply"));
     }
     pod_text(i);
 #if M1PLUS /* the selected row's marquee again, at its new width (Playlist View: Cover Flow) */
+shown:
     if (sg.pod_label[i]) marq_restart(P(sg.pod_label[i], W_PARENT));
 #endif
     return 0;
@@ -1028,6 +1029,7 @@ static int listening_pick(void *ctx, event_t *event) {
 /* Reports can arrive after stock builds the list. Insert each row only on its first report,
  * keeping the wheel on the same option when a row comes or goes above it. */
 static void airpods_rows(widget_t *view) {
+    if (M1PLUS) return; /* no Listening Mode page there, and a row there is its label's parent */
     const unsigned char *level = sg.airpods.level;
     for (int battery = 0; battery <= 1; ++battery) {
         const char *name = battery ? "_pods_battery" : "_pods_mode";
@@ -1099,21 +1101,23 @@ int headset_button_test(int code) {
     return 1;
 }
 
-/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
-#include "m1plus_nav_btrows.c"
-#if !M1PLUS /* the M1's is m1plus_nav_btrows.c's */
 /* Stock names each button by its original index. Put Options between the switch and Scan now
  * (4) each time the radio rebuilds the list on a search or link change. */
 int ringnav_btrows(widget_t *win, void *ctx) {
+    widget_t *page = win;
+#if M1PLUS /* V2.3's takes any widget of the page, even a row that it then destroys */
+    if (win) page = widget_get_window(win);
+#endif
     int result = stock_btrows_trampoline(win, ctx);
-    if (!win || !g_bluetoothflag) return result;
-    widget_t *view = widget_lookup(win, VIEW_BLUETOOTH, 1);
+    if (!page || !g_bluetoothflag) return result;
+    widget_t *view = widget_lookup(page, VIEW_BLUETOOTH, 1);
     if (!view || widget_count_children(view) < 5) return result;
     for (int i = 3; i > 0; --i) widget_destroy(widget_get_child(view, i));
     widget_t *label = list_row_core(view, 0, display_open, (void *)DISPLAY_BT_OPTIONS, 270, 1);
     widget_set_text_utf8(label, tr("Bluetooth Options"));
-    widget_t *item = P(P(label, W_PARENT), W_PARENT);
-    widget_resize(item, I(item, W_W), 78);
+    widget_t *item = P(label, W_PARENT);
+    if (!M1PLUS) item = P(item, W_PARENT); /* M1 Plus: V2.3's row is the label's list_item itself */
+    widget_resize(item, I(item, W_W), BT_ROW_H);
     widget_restack(item, 1);
     return result;
 }
@@ -1123,14 +1127,26 @@ int ringnav_btrows(widget_t *win, void *ctx) {
 static void bt_setting(widget_t *view, int index) {
     /* The settings layouter recognises stock's height and gives Quality two lines in Classic. */
     widget_t *item = list_item_create(view, 0, 0, 0, SET_STOCK_ROW);
+#if M1PLUS /* V2.3 has a builder a row, naming it for the click; the name's row has neither */
+    if (index == 1) {
+        btname_listitem_layout(item);
+        return;
+    }
+    if (index == 2)
+        bluetoothquality_listitem_layout(item);
+    else
+        btvoladj_listitem_layout(item);
+    widget_on(item, EVT_CLICK, btmenu_row_click, item);
+#else
     widget_use_style(item, "s_listitem_black");
     btmenu_setting_row_build(item, index);
+#endif
 }
 static void bt_options(widget_t *view) {
     bt_options_t bt = { .named = g_bluetoothflag && *localBtName, .quality = g_btcoding };
     if (g_bluetoothflag && bt_linkstatus && !bt__recv_pageflag) {
         bt.output = !headset_phone_link();
-        btmeta_key(bt.device);
+        if (!M1PLUS) btmeta_key(bt.device); /* btmeta.c is unported */
     }
     if (view) {
         sg.bt_view = view;
@@ -1148,7 +1164,7 @@ static void bt_options(widget_t *view) {
     static const unsigned char prefs[] = { POD_RESUME, POD_BT_LINK, POD_BT_RECEIVE, POD_BT_AUTO };
     for (unsigned i = 0; i < sizeof prefs; ++i)
         pod_label(list_row(view, 0, pod_click, (void *)(long)prefs[i]), prefs[i]);
-    if (*bt.device) btmeta_row(view, bt.device);
+    if (!M1PLUS && *bt.device) btmeta_row(view, bt.device);
     if (bt.output) {
         bt_setting(view, 3); /* Bluetooth Headset Volume Control */
         widget_t *label = list_row_core(view, 0, 0, 0, 315, 0);
@@ -1170,7 +1186,6 @@ void bt_options_poll(void) {
     }
     bt_options(0);
 }
-#endif
 /* A settings list's rows, stock's (in its table's order, each button named by its place there,
  * which its click looks up, so order is free) and then ours, restacked into order; any other count
  * is left as built. */

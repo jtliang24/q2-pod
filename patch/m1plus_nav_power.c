@@ -28,13 +28,41 @@ static int power_switch_allowed(widget_t *win, int shutdown) {
     return 0;
 }
 
-/* V2.3's hidden rows (Auto-shutdown's minutes, Auto-standby's note) keep the places they last had,
- * now under the rows added above them, and AWTK gives a tap to a hidden widget too, the list's last
- * child first: only the rows that show take one. */
+/* Auto-shutdown's times past V2.3's four (docs/internals.md#auto-shutdown-times): rows of ours that
+ * V2.3's page marks by its own image name, standby_imgchoice<mode + 1>. */
+#define POWER_STOCK_TIMES 4
+#define POWER_TIME "shutdown_time"
+static int power_time(void *mode, event_t *event) {
+    shutdown_pick(window_manager_get_top_window(window_manager()), (int)(long)mode);
+    reset_poweroptions_timer(0, 1, 0);
+    return 0;
+}
+/* Under standby_listitem5, V2.3's last time, and above Auto-standby's note, which stays last. */
+static void power_times(widget_t *win, widget_t *view) {
+    unsigned at = widget_count_children(view) - 1;
+    for (int mode = POWER_STOCK_TIMES + 1; mode <= SHUTDOWN_TIMES; ++mode) {
+        char name[32];
+        widget_t *label = list_row(view, 0, power_time, (void *)(long)mode),
+                 *row = P(label, W_PARENT), *mark = image_create(row, 282, 17, 26, 26);
+        widget_set_text_utf8(label, tr(shutdown_names[mode - 1]));
+        tk_snprintf(name, sizeof name, "standby_imgchoice%d", mode + 1);
+        widget_set_name(mark, name);
+        image_base_set_image(mark, "unselect");
+        widget_set_name(row, POWER_TIME);
+        widget_restack(row, at++);
+    }
+    shutdown_pick(win, *(volatile int *)&g_savepower_mode); /* the saved time's mark */
+}
+
+/* Our times show with V2.3's own. Its hidden rows (Auto-shutdown's minutes, Auto-standby's note)
+ * keep the places they last had, now under the rows added above them, and AWTK gives a tap to a
+ * hidden widget too, the list's last child first: only the rows that show take one. */
 static void power_taps(widget_t *win) {
     widget_t *view = widget_lookup(win, VIEW_POWER, 1);
     for (unsigned i = view ? widget_count_children(view) : 0; i--;) {
         widget_t *row = widget_get_child(view, i);
+        if (!tk_strcmp(widget_get_prop_str(row, "name", ""), POWER_TIME))
+            widget_set_visible(row, !power_switch_off(1), 0);
         widget_set_sensitive(row, widget_get_visible(row));
     }
 }
@@ -105,12 +133,12 @@ static void power_form(widget_t *win, int timer) {
  * Power is the list, and its first row opens the timer (m1_sleep_open), as the Q2's does.
  * Upstream's Power rows follow it: Standby Limit, Charge Limit,
  * Full Charge Once, USB DAC Charging (usb_charge.c's, the DAC_CHARGE that V2.3's DAC dialog
- * switches), Battery History, In-Vehicle Mode (V2.3's car_mode, its System row hidden:
- * m1plus_nav_sysset.c) and, with Rockbox on the card, Boot to; V2.3's rows follow. V2.3's page
- * finds its rows by name (widget_lookup), so their place is free. Its list shows six rows, so
- * Battery History is sixth, in view, not after In-Vehicle Mode as upstream has it. No icons, as
- * V2.3's rows. No Smart Wi-Fi (m1plus_smart_wifi.c), no Wake row (V2.3 has its own Double Tap, and
- * the knob's press is not Centre) and no Volume Guard (the touch wheel's). */
+ * switches), Battery History, Smart Wi-Fi (smart_wifi.c), In-Vehicle Mode (V2.3's car_mode, its
+ * System row hidden: m1plus_nav_sysset.c) and, with Rockbox on the card, Boot to; V2.3's rows
+ * follow. V2.3's page finds its rows by name (widget_lookup), so their place is free. Its list
+ * shows six rows, so Battery History is sixth, in view, not after In-Vehicle Mode as upstream has
+ * it. No icons, as V2.3's rows. No Wake row (V2.3 has its own Double Tap, and the knob's press is
+ * not Centre) and no Volume Guard (the touch wheel's). */
 int ringnav_powermanager(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };
     int result = stock_power_trampoline(win, ctx);
@@ -127,10 +155,12 @@ int ringnav_powermanager(widget_t *win, void *ctx) {
     usb_charge_row(win, view);
     widget_set_text_utf8(list_row_into(view, 0, battery_history, 0),
                          tr("Battery History")); /* battery.c's page */
+    pod_rows(win, VIEW_POWER, POD_SMART_WIFI, 1, icons);
     pod_rows(win, VIEW_POWER, POD_CARMODE, 1, icons);
     boot_row(view);
     for (unsigned k = 0, n = widget_count_children(view); stock + k < n; ++k)
         widget_restack(widget_get_child(view, stock + k), k);
+    power_times(win, view);
     power_taps(win);
     return result;
 }

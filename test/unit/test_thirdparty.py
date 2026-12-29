@@ -419,6 +419,20 @@ def test_mbedtls(env, calls, tmp_path):
     assert (stage/'usr/lib/libmbedx509.a').read_text() == 'libmbedx509.a'
 
 
+def test_mbedtls_sets_the_options_a_target_adds(env, calls, tmp_path, monkeypatch):
+    assert thirdparty.MBEDTLS_SET == []  # the Q2's
+    monkeypatch.setattr(thirdparty, 'MBEDTLS_SET', ['MBEDTLS_A', 'MBEDTLS_B'])
+    src, log = tmp_path/'src', tmp_path/'log'
+    (src/'include').mkdir(parents=True)
+    (src/'library').mkdir()
+    for a in ('libmbedtls.a', 'libmbedx509.a', 'libmbedcrypto.a'):
+        (src/'library'/a).write_text(a)
+    thirdparty.build_mbedtls(src, tmp_path/'stage', env, log)
+    n = len(thirdparty.MBEDTLS_UNSET)
+    assert [c[0][2] for c in calls[:n]] == ['unset'] * n  # and then, before make
+    assert calls[n:-1] == [(['python3', 'scripts/config.py', 'set', o], src, None, log) for o in ('MBEDTLS_A', 'MBEDTLS_B')]
+
+
 def test_mbedtls_into_a_stage_that_has_its_directories(env, calls, tmp_path):
     src, stage = tmp_path/'src', tmp_path/'stage'
     (src/'include').mkdir(parents=True)

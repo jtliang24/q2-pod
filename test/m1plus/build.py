@@ -661,6 +661,9 @@ def shared_checks(directory, manifest, stock, demo, read):
         absent = subprocess.run(['unsquashfs', '-cat', str(directory/'rootfs.squashfs'), REMOTE],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         assert absent.returncode != 0, 'release rootfs contains q2remote'
+    if m1plus:  # Smart Wi-Fi's mark for a q2remote command (remote.c, smart_wifi.c): in both programs of a --dev build only
+        mark = b'/run/q2remote-used\0'
+        assert (mark in (directory/'demo').read_bytes()) == bool(manifest['dev']) and (not manifest['dev'] or mark in remote)
     if m1plus:
         expected_start = m1_boot_without_publisher(expected_start)
         assert 'q2mpris_sha256' not in manifest
@@ -690,6 +693,22 @@ def shared_checks(directory, manifest, stock, demo, read):
     assert mode.startswith('-rwx') and mode[9] == 'x', mode
     assert demo[fileoff(demo, CARD_MOUNT_FMT):][:20] == CARD_MOUNT_LINE[1]
     assert read('rootfs.squashfs', BLUEALSA2) == read('stock.squashfs', BLUEALSA2).replace(*BT_KEEPALIVE)  # keep-alive 5 s, Receive Audio
+    if m1plus:
+        old = read('stock.squashfs', q2.BLUEALSA_APLAY)
+        new = read('rootfs.squashfs', q2.BLUEALSA_APLAY)
+        assert new == q2.patch_bt_receive(old, 'default')
+        assert manifest['changed_assets'][q2.BLUEALSA_APLAY] == dict(original_sha256=sha(old), sha256=sha(new))
+        # The pairing answer runs on libbtctl's own loop, found from its symbols (peq.py idle_add_alone): V1.39's library.
+        assert sha(read('rootfs.squashfs', 'usr/lib/libbtctl.so')) == sha((directory/'libbtctl.so').read_bytes()) == q2.BTCTL_SHA
+        # The code's site skips from the dialog's return to stock's gp reload, past btctl_reply; no other branch lands between.
+        from ipod import branch
+        site = {a: n for name, a, _, n in words if name == 'BT_PAIR_CODE'}
+        assert site[0x4cfd98] == branch(0x10000000, 0x4cfd98, 0x4cfdc0) and site[0x4cfd94] == struct.unpack_from('<I', stock, fileoff(stock, 0x4cfd98))[0]
+        into = []
+        for a in range(0x4cf480, 0x4d0100, 4):
+            w = struct.unpack_from('<I', stock, fileoff(stock, a))[0]
+            if w >> 26 in (1, 4, 5, 6, 7) and 0x4cfd90 < a + 4 + (((w & 0xffff) ^ 0x8000) - 0x8000) * 4 < 0x4cfdc0: into.append(a)
+        assert into == [0x4d0050]  # stock's "no", which only the skipped answer reaches
     daemon = read('stock.squashfs', BLUETOOTHD)  # a connection the other side opens: 30 s to 1 s
     assert read('rootfs.squashfs', BLUETOOTHD) == bare(daemon.replace(*BT_GRACE), BLUETOOTHD) != bare(daemon, BLUETOOTHD)
     # bluealsa: the A2DP Sink default, DROP jumps, silence sites and one appended LOAD payload.
@@ -829,9 +848,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     what the boot hook relies on."""
     import filecmp, os, pathlib, re, struct, subprocess, tarfile, tempfile
     from build import (sha, run, fileoff, segments, symbols, BASE, SCRATCH, RTC_WRITE, RTC_READ, WIFI_LPS, TAG_C, ICONS, STOCK_EQ,
-                       OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO,
+                       OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO,
                        Q2MOUNT, SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP)
-    from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
+    from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc,
                         M1PLUS_UNPORTED_SOURCES, M1PLUS_NAV_STANDINS, m1_q2cgi, web_page,
                         CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, DMR, DLNA_COVER_DEMO, DLNA_COVER_DMR, dlna_cover_address, S12USBCHARGE, HIFI_ACCOUNT, TIDAL_HTTP_M1PLUS, M1PLUS_QUOTE_SIZES, M1PLUS_RECORD_SORTS)
@@ -1099,7 +1118,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert [table[k] for k in ('playset', 'pset_bootvol', 'pset_covermode', 'pset_filter', 'pset_memplay')] == [
         'Playback', 'Default Volume', 'Enlarged Album Art', 'Digital Filters', 'Memory Playback']
     assert {k for k, v in after if CJK.search(v)} == {'lan_japanese', 'lan_simplified', 'lan_traditional'}
-    assert set(manifest['changed_assets']) == {TAG_C, TAGLIB, DMR, FONT, DEFAULT_CONFIG, strings, *WEB, *CGIS} | {
+    assert set(manifest['changed_assets']) == {TAG_C, TAGLIB, DMR, FONT, BLUEALSA_APLAY, DEFAULT_CONFIG, strings, *WEB, *CGIS} | {
         raw_ui + p for p in {*m1plus_ipod.REWRITES, *changed_ui, *set(M1_PAGES) - chinese}} | {
         raw_styles + p for p in M1_AUDIT['styles']} | {
         'release/assets/default/raw/images/xx/' + p for p in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']}}
@@ -1165,10 +1184,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert abs(g[empty].xMin - g[full].xMin) <= 1 and abs(g[empty].xMax - g[full].xMax) <= 1
     assert abs(g[empty].yMin - g[full].yMin) <= 1 and abs(g[empty].yMax - g[full].yMax) <= 1
     # The config a reset copies: Enlarged Album Art and Standby off, as the Q2's default_config makes it. V2.3's own
-    # already says COVERMODE=0, so only STANDBYMODE changes; V2.3 has no WHEELMODE.
+    # already says COVERMODE=0, so only STANDBYMODE and SAVEPOWERMODE change; V2.3 has no WHEELMODE.
     config, stock_config = read('rootfs.squashfs', DEFAULT_CONFIG), read('stock.squashfs', DEFAULT_CONFIG)
-    assert stock_config.count(b'\nSTANDBYMODE=1\n') == 1 and b'WHEELMODE' not in stock_config and stock_config.endswith(b'\n')
-    assert config == stock_config.replace(b'\nSTANDBYMODE=1\n', b'\nSTANDBYMODE=0\n') and config.count(b'\nCOVERMODE=0\n') == 1
+    assert stock_config.count(b'\nSTANDBYMODE=1\n') == stock_config.count(b'\nSAVEPOWERMODE=0\n') == 1 and b'WHEELMODE' not in stock_config and stock_config.endswith(b'\n')
+    assert config == stock_config.replace(b'\nSTANDBYMODE=1\n', b'\nSTANDBYMODE=0\n').replace(b'\nSAVEPOWERMODE=0\n', b'\nSAVEPOWERMODE=4\n') and config.count(b'\nCOVERMODE=0\n') == 1
     assert manifest['changed_assets'][DEFAULT_CONFIG] == dict(original_sha256=sha(stock_config), sha256=sha(config))
     stock_syms = symbols(directory/'stock-demo')
     # Each V2.3 iPod page is the stock page the inventory hashed, decodes and re-encodes exactly, and its init
@@ -1429,7 +1448,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     for name, words in PIXEL_LEAVES.items():
         address = M1PLUS_PRIVATE_FUNCTIONS[name]
         assert tuple(code[address + 4*i] for i in range(3)) == words, name
-    for name, address, replacement, words in (WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS):
+    for name, address, replacement, words in (WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS):
         assert stock_syms[name] == address and struct.unpack_from('<III', stock, fileoff(stock, address)) == words
         jumped(address, replacement)
     # The one version literal takes the 5-character tag; the byte past V2.3's NUL is padding.
@@ -2144,6 +2163,18 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # The posted event (addiu $s3, $sp, 0x48) is stamped with time_now_ms at EVENT_TIME (sw $v0, 0x50($sp)).
     assert words(0x697fec, 1) == (0x27b30048,) and words(0x698028, 1) == (0xafa20050,) and m1['EVENT_TIME'] == 8
     assert got(0x698014) == stock_syms['time_now_ms']
+    # A dark hold of Previous or Next (side_seek.c). playing_page_init binds the page's long press, key-down and key-up,
+    # and the long press only sets the byte NP_KEY_LONG on 214 and 215: sb of 1 off GOT[-0x7f4c], the same byte the other
+    # two test before anything else and the init clears.
+    for li, lw, addiu, jalr, event, handler in ((0x53ee20, 0x53ee04, 0x53ee18, 0x53ee34, 0x110, 0x53b260),
+                                                (0x53ee3c, 0x53ee4c, 0x53ee58, 0x53ee54, 0x10f, 0x53e634),
+                                                (0x53ee5c, 0x53ee6c, 0x53ee78, 0x53ee74, 0x113, 0x53e208)):
+        assert words(li, 1) == (0x24050000 | event,) and words(jalr, 1) == (0x0320f809,), hex(jalr)
+        assert words(addiu, 1) == (0x24c60000 | handler & 0xffff,) and got(lw) == handler + 0x8000 & 0xffff0000, hex(handler)
+    assert words(0x53b260, 12) == (0x3c1c004d, 0x279cd2f0, 0x0399e021, 0x8ca20018, 0x2442ff2a, 0x2c420002, 0x10400003,
+                                   0x24030001, 0x8f8280b4, 0xa043b6b0, 0x03e00008, 0x00001025)
+    assert all(got(lw) == 0xa10000 for lw in (0x53b280, 0x53e218, 0x53e6cc)) and m1['NP_KEY_LONG'] == 0xa0b6b0
+    assert [words(k, 1)[0] for k in (0x53e244, 0x53e6d0, 0x53ee14)] == [0x9064b6b0, 0x9042b6b0, 0xa040b6b0]
     # Cover Flow's touch glides (coverflow.c release) ease cubic out: easing_get indexes its 24 callbacks (sltiu 0x18)
     # from GOT[-0x5780] - 0x6a44, and EASE_CUBIC_OUT's is 1 + (k - 1)^3 (sub.s, mul.s, then madd.s with 1).
     assert stock_syms['easing_get'] == 0x6f8308 and words(0x6f8314, 1) == (0x2c820018,)
@@ -2396,10 +2427,16 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x4d3018) + half(0x4d3024) == 0x4d4a68 and got(0x4d3000) + half(0x4d300c) == 0x4d2640 and stock_syms['openBluetooth'] < 0x4d3008
     assert pic_gp(stock, 0x4d4a68) == pic_gp(stock, 0x4d2640) == M1PLUS_GP and got(0x4d3034) == stock_syms['btrecvA2dpFunc']
     assert bal(0x4d4814, 'checkPairDev') and stock_syms['autoLinkBluetooth'] < 0x4d4814
+    # BT_SERVICE and BT_RECEIVE_OPEN: both directions, then the receiver page's argument in the delay slot.
+    assert all(bal(site, 'getBtService') for site in (0x4d6078, 0x4d6310))
+    assert bal(0x4cf54c, 'navigator_to') and words(0x4cf550, 1) == (0x2484e0b4,)
+    assert got(0x4d5a34) + half(0x4d5a3c) == 0x74e874 and got(0x4d59ec) + half(0x4d59f0) == 0x74e850
     # BTLINKMAC: readBtLinkMac's buffer, its GOT page and offset
     assert words(0x4d2b30, 1) == (0x8f9080b4,) and slot(-0x7f4c) == 0xa10000 and words(0x4d2b3c, 1) == (0x261088f0,)
     # FOLDER_PLAY: the Folder file click's navigator_to_with_context("playing_page", ...), after its loadSongList.
     def cstr(at): return stock[fileoff(stock, at):stock.index(b'\0', fileoff(stock, at))]
+    assert cstr(0x74e874) == b'bluealsa-aplay -D default %s &' and cstr(0x74e850) == b'bluealsa-aplay -D plug:hw:1 %s &'
+    assert cstr(got(0x4cf544) + half(0x4cf550)) == b'bluetoothrecv_page'
     assert got(0x533a7c) == stock_syms['navigator_to_with_context'] and got(0x533a48) == stock_syms['loadSongList']
     assert words(0x533a88, 1) == (0x24849e94,) and cstr(got(0x533a74) + half(0x533a88)) == b'playing_page'  # $a0 from -0x7fe0's page
     # Coverflow's covers (coverflow.c touch) and the photo viewer (navigation.c slide_swipe) take the
@@ -2472,6 +2509,22 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert compared(0x47e9c4, 0x47e9c8)[1] == b'BTVOLUME' and compared(0x47e9cc, 0x47e9dc)[1] == b'PLAYSET'
     assert got(0x47ea50) == volume and compared(0x47ea88, 0x47ea90)[1] == b'VOLUME'
     assert got(0x47e0d4) == volume and got(0x47e10c) == bt and got(0x5469b0) == bt
+    # Each of its three saves (up, down, the slider) reads the level back from memory after set_devicevolume, by its
+    # own name, so the payload's hook on write_int_config (output_volume.c) holds the level the output has.
+    # write_int_config itself is sprintf "%d", then toolsWriteConfig on config.ini, whose result it returns.
+    for save in (0x47e9d4, 0x47eb34, 0x47eca0):
+        assert got(save - 4) == stock_syms['write_int_config'] and words(save, 1) == (0x8e240000,)  # lw $a0, 0($s1)
+    write = M1PLUS_HOOKS['write_int_config'][0]
+    assert write == stock_syms['write_int_config'] == 0x4d7298 and got(0x4d7314) == stock_syms['toolsWriteConfig']
+    assert words(write, 4) == (0x3c1c0053, 0x279c12b8, 0x0399e021, 0x27bdffb0) and words(0x4d7318, 1) == (0x0320f809,)
+    assert compared(0x4d7310, 0x4d731c)[1] == b'/mnt/data/config.ini' and words(0x4d732c, 2) == (0x03e00008, 0x27bd0050)
+    # mclSetOutputWay stores the way (0xa0f358) and tells hciplayer. set_outputchannel calls it only for another way and
+    # sets no volume: ringnav_output does.
+    way, channel = M1PLUS_HOOKS['mclSetOutputWay'][0], stock_syms['set_outputchannel']
+    assert way == stock_syms['mclSetOutputWay'] == 0x5d4d14 and words(way, 4) == (0x3c1c0043, 0x279c383c, 0x0399e021, 0x27bdff98)
+    assert words(0x5d4d44, 1) == (0xac44f358,) and compared(0x5d4d2c, 0x5d4d3c)[1] == b'{mcl-setoutputway\\%d}'
+    loads = [got(a) for a in range(channel, channel + 324, 4) if words(a, 1)[0] >> 16 == 0x8f99]
+    assert loads.count(way) == 4 and not {stock_syms['set_devicevolume'], stock_syms['mclSetVol']} & set(loads)
     assert got(0x47e1c8) == stock_syms['progress_bar_set_value'] and got(0x47e308) == stock_syms['slider_set_value']
     # The hold menu is V2.3's sortselect_dialog (navigation.c qm_sortselect_init). V2.3's navigator
     # (0x4d03c0, navigator_to's) runs its init, and when that returns 0 tail-calls dialog_modal for a
@@ -2578,7 +2631,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added |= {xx+f'home_card_{row}{s}.png' for row in m1plus_ipod.HOME_CARDS for s in ('', '_down')}  # no Pinned App card, as upstream
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_ORIGINAL)  # Centred 1.x (upstream 8a4f0b06)
-    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, TAGLIB, DMR, FONT, DEFAULT_CONFIG, *WEB, *CGIS,
+    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, TAGLIB, DMR, FONT, DEFAULT_CONFIG, *WEB, *CGIS,
                 SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
                                                                       *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]} | {

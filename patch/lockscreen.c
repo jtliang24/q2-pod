@@ -340,7 +340,9 @@ int lockscreen_input(widget_t *wm, event_t *e) {
 /* The lock window's title and artist, as Now Playing's update draws them (g_song_name,
  * g_song_artist): stock writes them only as the window opens, so a song changed under it (a skip
  * from the side buttons, a headset or a car, a song's end) kept the last one's. Each loop pass with
- * the lock page lit, they are written again once the song's tags change. */
+ * the lock page lit, they are written again once the song's tags change.
+ * V2.3 (M1 Plus) reads the tags as a song starts or changes, so a paused song brought back by a
+ * restart has none, and its window says "Life is short,Play more": they are read here, once. */
 static void lock_titles(void) {
     if (!g_lockscreen_pageflag || !g_backlight_status) return;
     unsigned key = np_titles_key();
@@ -348,6 +350,9 @@ static void lock_titles(void) {
     widget_t *t = top ? widget_lookup(top, VIEW_LOCK_TITLE, 1) : 0,
              *a = top ? widget_lookup(top, VIEW_LOCK_ARTIST, 1) : 0;
     if (!t && !a) return; /* not the lock window on top (a pop-up over it): the next pass */
+#if M1PLUS
+    if (!*(const char *)g_song_name) get_id3info(), key = np_titles_key();
+#endif
     lk.titles = key;
     if (t && text_differs(t, (const char *)g_song_name))
         widget_set_text_utf8(t, (const char *)g_song_name);

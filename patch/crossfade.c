@@ -35,14 +35,12 @@ _Static_assert(XF_MAX * 1000 <= XF_MS, "the fade length fits below the curve bit
 #define RS_MAX 120
 #define RS_DEFAULT 30
 
-#if !M1PLUS
 /* A level hciplayer's filter maps: what demo last wrote, and its shared int, made on the first
  * change */
 typedef struct {
     int last;
     volatile int *flag;
 } level_file;
-#endif
 static struct {
     int read, on, seconds, done, key[8], stops, counted;
     int ctx;             /* the setting whose page it is (XFADE_LENGTH and on) */
@@ -259,7 +257,6 @@ void mono_sync(void) {
     }
 }
 
-#if !M1PLUS
 /* A level for hciplayer's filter, put in the chain while it is on, as Mono Audio's. The file is
  * written only when the level changes, and not made until one is on; one a demo before this left in
  * /tmp is written over. */
@@ -292,7 +289,6 @@ void night_listening_sync(void) {
     level_sync(&night, pod_value(POD_NIGHT_LISTENING), NIGHT_LISTENING_FILE ".tmp",
                NIGHT_LISTENING_FILE);
 }
-#endif
 
 static void opt_text(int k) {
     if (!xf.opt_label[k]) return;
@@ -643,8 +639,8 @@ int edit_key(widget_t *top, unsigned key); /* setting_edit.c */
  * the press is the page's Centre, as Quick Settings' (quick_knob_key): a single press turns the
  * switch DOUBLE_CLICK_MS on, and a double press stays V2.3's power key, the screen off. On an
  * Auto time's page the knob sets the time, volume-up later, and its press is edit_key's: a single
- * one goes back, a double one turns the screen off. Knob: Volume, the boot guard and the other
- * pages keep V2.3's keys. */
+ * one goes back, a double one turns the screen off. Stereo Width's page is the same, volume-up
+ * wider. Knob: Volume, the boot guard and the other pages keep V2.3's keys. */
 int xfade_knob_key(unsigned key, int boot_guard) {
     widget_t *top = window_manager_get_top_window(window_manager());
     if (boot_guard || !knob_gate() || !xfade_page(top)) return 0;

@@ -55,8 +55,9 @@ extern int stock_tidal_trampoline(const char *url);
  * Tidal song; the register COVERINFO_CALL's record is in; whether this answer is to Download All's
  * ask, and the playing song's heart put back after it; tidal_play's song a new one, and still the
  * one to play, as this thread's always is; a fetch in flight ended, a Tidal song asked for, an
- * app's song asked for, its URL with the player, the starts a queue's load waits for, and the type
- * an app's cover is asked for by (2, a URL). asking and ask_song are the M1's alone. */
+ * app's song asked for, its URL with the player, the starts a queue's load waits for, the type an
+ * app's cover is asked for by (2, a URL), and a copy's cover, made before its download as the row's
+ * file may go, or once it is on the card. asking and ask_song are the M1's alone. */
 #define STREAM_THREAD 1
 #define COVER_ROW "$s1"
 #define asked_for(id) (*td.asked && !strcmp(id, td.asked))
@@ -71,6 +72,8 @@ extern int stock_tidal_trampoline(const char *url);
 #define url_started(woken) (transposition = 1)
 #define starts_land() ((void)0)
 #define app_cover(cover, name, r) 2
+#define cover_first(cover) cover_thumb(cover)
+#define cover_last(pic, cover, path) (pic)
 #include "m1plus_tidal.h"
 
 #define TIDAL_STOP_MS 3000 /* stopped this long, the player was stopped, not between tracks */
@@ -276,7 +279,7 @@ static void *download(void *unused) {
         if (left) curl_easy_cleanup(left);
         if (!job) return 0;
         /* now, while it's there: stock removes a page's covers as another opens */
-        int pic = cover_thumb(cover);
+        int pic = cover_first(cover);
         tk_snprintf(tmp, sizeof tmp, "%s.tmp", path);
         unsigned stopped_at[2] = { 0, (unsigned)all };
         long code = 0;
@@ -308,8 +311,9 @@ static void *download(void *unused) {
             ok = ok && !fflush(f) && !fsync(fileno(f)) && !ferror(f);
             ok = !fclose(f) && ok;
         }
-        if (ok && tags[0][6]) tag(tmp, tags, pic); /* a title past "title=": a queue row named it */
-        pthread_mutex_lock(td.lock);               /* a Clear All since the job began drops it */
+        if (ok && tags[0][6]) /* a title past "title=": a queue row named it */
+            tag(tmp, tags, cover_last(pic, cover, path));
+        pthread_mutex_lock(td.lock); /* a Clear All since the job began drops it */
         ok = ok && cleared == td.cleared && !rename(tmp, path);
         if (ok && all && td.all) run_song(path);
         pthread_mutex_unlock(td.lock);

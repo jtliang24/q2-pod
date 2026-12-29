@@ -73,6 +73,11 @@ static const unsigned char portable[] = {
     POD_HIDE_AUDIOBOOKS, POD_HIDE_SCROBBLES, POD_HIDE_FAV,     POD_REDUCE_MOTION,
     POD_TITLE_ENDS,      POD_KNOB,           POD_KNOB_DIR,     POD_ADDED_ALBUMS,
 };
+/* Added after 2.0.8-m1.1: at the table's end, as a layout of their own. */
+static const unsigned char added[] = {
+    POD_WIDTH,    POD_CROSSFEED,  POD_NIGHT_LISTENING, POD_WIDTH_MODE,
+    POD_DYNAMICS, POD_ALBUM_SKIP, POD_SMART_WIFI,
+};
 #else
 static const unsigned char portable[] = {
     POD_WAKE,          POD_ARTIST_CF,       POD_YEAR_OLD,       POD_LOCKCLOCK,
@@ -117,7 +122,7 @@ enum {
     OLD_SLOTS = EXTRA + sizeof portable + SETTING_OWN - 1 + THEME_KEYS - 1,
     RGB_SLOTS = OLD_SLOTS + RGB_SETS * 3,
 #if M1PLUS
-    SLOTS = RGB_SLOTS
+    SLOTS = RGB_SLOTS + sizeof added
 #else
     FAV_SLOTS = RGB_SLOTS + 1,
     NIGHT_SLOTS = FAV_SLOTS + 1,
@@ -132,8 +137,10 @@ enum {
 };
 /* Each table an export was made with: a new key goes at the end, as a layout of its own. */
 #if M1PLUS
-enum { LAYOUT_M1, LAYOUTS };
-static const unsigned char layouts[LAYOUTS] = { [LAYOUT_M1] = SLOTS };
+enum { LAYOUT_M1, LAYOUT_M1_ADDED, LAYOUTS };
+enum { LAYOUT_NEWER = LAYOUT_M1_ADDED }; /* 2.0.8-m1.1 and earlier refuse it */
+static const unsigned char layouts[LAYOUTS] = { [LAYOUT_M1] = RGB_SLOTS,
+                                                [LAYOUT_M1_ADDED] = SLOTS };
 #else
 enum {
     LAYOUT_OLD,
@@ -149,6 +156,7 @@ enum {
     LAYOUT_DSP,
     LAYOUTS
 };
+enum { LAYOUT_NEWER = LAYOUT_TITLE }; /* 2.0.7 and earlier refuse these */
 static const unsigned char layouts[LAYOUTS] = { [LAYOUT_OLD] = OLD_SLOTS,
                                                 [LAYOUT_RGB] = RGB_SLOTS,
                                                 [LAYOUT_FAV] = FAV_SLOTS,
@@ -187,7 +195,10 @@ static void options(option *keys, unsigned *sum) {
         if (i != OWN_SHOWEQ) keys[n++] = (option){ theme_keys[i].key, IPOD, theme_keys[i].n };
     for (unsigned i = 0; i < RGB_SETS; ++i)
         for (int j = 0; j < 3; ++j) keys[n++] = (option){ channels[i][j], IPOD, 256 };
-#if !M1PLUS
+#if M1PLUS
+    for (unsigned i = 0; i < sizeof added; ++i)
+        keys[n++] = (option){ pod_key(added[i]), POD, pod_choices(added[i]) };
+#else
     /* CLASSIC_NP went into the backup between Reduce Motion and Show Both Ends. */
     for (int i = POD_HIDE_FAV; i <= POD_DYNAMICS; ++i) {
         if (i == POD_TITLE_ENDS) keys[n++] = (option){ CLASSIC_NP_KEY, IPOD, NP_CHOICES };
@@ -405,11 +416,11 @@ int settings_transfer(void *ctx, event_t *event) {
         int ok =
             (!missing || *__errno_location() == 2 /* ENOENT */) && config_transfer(keys, &b, 0);
 #if M1PLUS
-        if (ok && !missing &&
-            confirm_over(tr("Replace the settings backup?"), tr("Replace"), 0) != 10)
-            return 0;
-        unsigned bytes = sizeof b;
-        b.checksum = hash_bytes(sum[LAYOUT_M1], (const unsigned char *)b.value, sizeof b.value);
+        int layout = LAYOUT_M1;
+        for (int i = RGB_SLOTS; i < SLOTS; ++i) {
+            int normal = added[i - RGB_SLOTS] == POD_WIDTH ? WIDTH_NORMAL : 0;
+            if (b.value[i] && b.value[i] != normal + 1) layout = LAYOUT_M1_ADDED;
+        }
 #else
         /* Keep the oldest compatible export unless a non-default setting needs a newer slot. */
         int layout = b.value[CLASSIC_SLOTS] > 1  ? LAYOUT_TITLE
@@ -423,8 +434,9 @@ int settings_transfer(void *ctx, event_t *event) {
             b.value[KB_LAYOUT_SLOTS + 1] > 1)
             layout = LAYOUT_CHANNELS;
         if (b.value[CHANNEL_SLOTS] > 1 || b.value[CHANNEL_SLOTS + 1] > 1) layout = LAYOUT_DSP;
+#endif
         if (ok && !missing) {
-            const char *ask = layout >= LAYOUT_TITLE /* 2.0.7 and earlier refuse these */
+            const char *ask = layout >= LAYOUT_NEWER
                                   ? tr("Replace backup?\nOlder versions can't import it.")
                                   : tr("Replace the settings backup?");
             if (confirm_over(ask, tr("Replace"), 0) != 10) return 0;
@@ -433,6 +445,7 @@ int settings_transfer(void *ctx, event_t *event) {
         unsigned bytes = 8 + ((slots + 1u) & ~1u) * sizeof *b.value;
         b.checksum =
             hash_bytes(sum[layout], (const unsigned char *)b.value, slots * sizeof *b.value);
+#if !M1PLUS
         if (slots == NIGHT_SLOTS && b.value[NIGHT_SLOTS])
             b.value[NIGHT_SLOTS] = b.value[NIGHT_SLOTS] == 2 ? MOTION_ON : MOTION_OFF;
 #endif

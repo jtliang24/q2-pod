@@ -40,11 +40,12 @@ static int np_animating(void) {
  * (ringnav_mainscheduling), unless a card app with player=1 runs: its requests are read once a
  * pass (addon_player_live). ponytail: then a Bluetooth link change, a pulled card and EQ per
  * Output's switch are seen up to DARK_PLAY_SLEEP_MS late; stock's jack, cable and battery checks
- * are a second apart anyway (on_wm_idle_status). The first pass with it back on
- * repaints every window once, so nothing drawn while dark, or only partly, stays on screen until
- * the next input; after a centre press woke it, it also restarts Wake's window for a dropped press
- * (woke_at). With the screen on, a pass idles IDLE_SLEEP_MS once input and window animations have
- * been still for IDLE_MS, except while Now Playing animates or a card game is in front
+ * are a second apart anyway (on_wm_idle_status). On the M1, Double Tap Wake caps both long
+ * idles at 250 ms: stock polls the gesture flag, so no event ends the idle. The first pass with it
+ * back on repaints every window once, so nothing drawn while dark, or only partly, stays on screen
+ * until the next input; after a centre press woke it, it also restarts Wake's window for a dropped
+ * press (woke_at). With the screen on, a pass idles IDLE_SLEEP_MS once input and window animations
+ * have been still for IDLE_MS, except while Now Playing animates or a card game is in front
  * (np_animating), or Cover Flow flips a cover or lands a song (coverflow_turning). */
 static volatile int dark_quiet; /* read by ringnav_dark_usleep on stock's threads */
 int tone_dark;                  /* this pass clicked with the screen off (ringnav_buzzer) */
@@ -134,7 +135,7 @@ int ringnav_sleep(void *loop) {
     headset_poll();
     headset_eq_poll();
     if (!M1PLUS) sound_panel_poll();
-    if (!M1PLUS) bt_device_poll(); /* V2.3 keeps its own Bluetooth level */
+    bt_device_poll();
     bt_volume_poll();
     volume_save_poll();
     station_poll();
@@ -169,11 +170,16 @@ int ringnav_sleep(void *loop) {
         int quiet = calm && I(g_dacoff_time, 0) < 0 && !media_playing();
         dark_quiet = quiet;
         int still = now - st.last_input >= IDLE_MS || st.last_input == st.touch_at;
-        if (now - st.tick_at >= DARK_TURN_MS)
-            loop_wait(!still                                           ? SCREEN_OFF_SLEEP_MS
-                      : quiet                                          ? DARK_IDLE_SLEEP_MS
-                      : calm && !addon_player_live() && far_in_track() ? DARK_PLAY_SLEEP_MS
-                                                                       : SCREEN_OFF_SLEEP_MS);
+        if (now - st.tick_at >= DARK_TURN_MS) {
+            unsigned ms = !still                                           ? SCREEN_OFF_SLEEP_MS
+                          : quiet                                          ? DARK_IDLE_SLEEP_MS
+                          : calm && !addon_player_live() && far_in_track() ? DARK_PLAY_SLEEP_MS
+                                                                           : SCREEN_OFF_SLEEP_MS;
+#if M1PLUS
+            if (g_doublewake_flag && ms > 250) ms = 250;
+#endif
+            loop_wait(ms);
+        }
     } else if (st.dark) {
         dark_quiet = 0;
         wheel_guard_reset();

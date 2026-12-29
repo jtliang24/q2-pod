@@ -6,22 +6,24 @@ build.py keeps upstream's Q2 code; its build() hands an M1 Plus input to build()
 the same patch tables for them. The M1's demo and hciplayer tables use addresses from its own V2.3 binaries."""
 import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
-from build import (ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECORD_SORTS, SCAN_SLEEPS, SHUFFLE_FILL, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
+from build import (BTCTL_SHA, ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECORD_SORTS, SCAN_SLEEPS, SHUFFLE_FILL, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
-                   REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
+                   REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, patch_bt_receive, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, TAGLIB, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover, patch_id3_frames,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
-                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN,
-                   LABELS, relabel, PIXEL_LEAVES, check_words, got, patch_pinyin, patch_sort_digits, CUE_SORT_PATHS, SORT_DIGITS)
+                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, WIFI_RESCAN, CJK, ENGLISH, ENGLISH_IN,
+                   LABELS, relabel, PIXEL_LEAVES, check_words, got, patch_pinyin, patch_sort_digits, CUE_SORT_PATHS, SORT_DIGITS, j, jal)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = 'eddbec78d1994e64973461fe46ebcfad5022a448bde529fd0cbadbf6e183aef4'
 M1PLUS_ZIP_SHA = '794e36a70515fd77bfe40ee519be31bb9dff53f2c5d0cd864d152ee54365d437'
 M1PLUS_DEMO_SHA = 'e6d2f957a9b7c9812aae8c9e81c477de9907954a995f7a545d9740f639974bd1'
 M1PLUS_GP = 0xa08550
-# V2.3 keeps the supplicant's credential permissions without Q2's rescan watcher.
-M1PLUS_WPA_HOOK = (b'\twpa_supplicant -Dnl80211', b'\tumask 077\n\tchmod 600 $WPA_CONF\n\twpa_supplicant -Dnl80211')
+# V2.3's wifi_connect.sh is V1.39's, and gets what build.py's WPA_HOOK adds but q2wlan: the saved passwords root's alone,
+# and the rescan watcher (WIFI_RESCAN) after the supplicant.
+WPA_LINE = b'\twpa_supplicant -Dnl80211 -i$INTERFACE -c$WPA_CONF -B\n'
+M1PLUS_WPA_HOOK = (WPA_LINE, b'\tumask 077\n\tchmod 600 $WPA_CONF\n' + WPA_LINE + WIFI_RESCAN)
 # The M1's edition letter in the tag where the Q2's is I (build.py TAG, V159I): V159M, and dev builds
 # end in m (V02Gm), so no M1 tag equals a Q2 one.
 M1_TAG = TAG[:-1] + 'M'
@@ -47,12 +49,23 @@ def m1_q2cgi(data):
         data = data.replace(old, new)
     return data
 
+# V2.3's Tidal pages make several HTTPS requests at once. mbedTLS's connections share state (PSA's), which it locks only
+# with these (docs/third-party.md#curl-and-mbedtls).
+MBEDTLS_THREADS = ['MBEDTLS_THREADING_C', 'MBEDTLS_THREADING_PTHREAD']
+
+def m1_thirdparty():
+    """tools/thirdparty.py with the M1's mbedTLS options, so its components and their cache keys are the M1's."""
+    import thirdparty
+    thirdparty.MBEDTLS_SET = [*MBEDTLS_THREADS]
+    return thirdparty
+
 def m1_dev_tag(number):
     return dev_tag(number)[:-1] + 'm'
 
 INPUTS = {M1PLUS_ZIP_SHA: ('M1 Plus Firmware V2.3/update.bin', M1PLUS_BIN_SHA), M1PLUS_BIN_SHA: (None, M1PLUS_BIN_SHA)}
 # Stock routines only the M1 Plus payload calls, beside build.py's FUNCTIONS (compile_common merges them).
 M1PLUS_FUNCTIONS = {
+ 'get_id3info': ('int', 'void'),  # the playing song's tags, into playsong_id3info, song_name and song_artist
  'm1_home_click': ('int', 'void *, event_t *'),
  'dmrStartService': ('int', 'const char *, int'),  # the DLNA receiver's start, always 1 (m1plus_dlna.c)
  'main_loop_queue_event': ('int', 'void *, const void *'),  # card-player touch requests
@@ -76,6 +89,7 @@ M1PLUS_FUNCTIONS = {
  'text_selector_get_value': ('int', 'widget_t *'),  # the Sleep Timer's (m1plus_nav_power.c), as V2.3's Back reads them
  # V2.3's Lock screen page: its pick of picture index (lockscreen.c lockscreen_page)
  'saver_pick': ('int', 'widget_t *, int'),
+ 'shutdown_pick': ('int', 'widget_t *, int'),
  # V2.3's Play mode page's other two calls (0x4a06e8): the M1 Plus's config_playmode (patch/peq.h)
  'notifyPlayMode': ('int', 'void'),
  'dmrSendPlayMode': ('int', 'int'),
@@ -93,12 +107,18 @@ M1PLUS_FUNCTIONS = {
  # libcstl's vector_size, named apart: the name is also clang's vector attribute (nightshift.c's warm_four, 2.0.6)
  'cstl_vector_size': ('unsigned', 'void *'),
  'vector_at': ('void *', 'void *, unsigned'),
+ # Bluetooth Options' rows of V2.3's (settings.c bt_setting): each one's builder, and the click the page binds
+ 'btname_listitem_layout': ('void', 'widget_t *'),
+ 'bluetoothquality_listitem_layout': ('void', 'widget_t *'),
+ 'btvoladj_listitem_layout': ('void', 'widget_t *'),
+ 'btmenu_row_click': ('int', 'void *, event_t *'),
 }
 WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x67bd44, 'ringnav_wm_paint', (0x10800009, 0, 0x8c820088))
 # style_get_gradient (docs/m1plus-ipod-ui.md 4.1) is the Q2's leaf again: beqz a0; nop; lw v0, 0(a0), then the
 # style vtable's get_gradient (+0x18) tail-called. style_get_color's own bal to it returns to
 # STYLE_COLOR_GRADIENT_RET (offsets.inc), which the payload's leaf tells apart.
 GRADIENT_LEAF_M1PLUS = ('style_get_gradient', 0x65e19c, 'ringnav_style_gradient', (0x10800009, 0, 0x8c820000))
+QUEUE_LEAF_M1PLUS = ('main_loop_queue_event', 0x65d118, 'ringnav_queue_event', (0x10800008, 0, 0x8c990018))
 # Hooked bodies whose whole code is checked first: words and their SHA-256. lcd_mem_draw_glyph (raster.c) has no symbol in
 # V2.3; CALL_SITES' GLYPH_DRAW pins the store that puts it in the screen's lcd. The kana loop is V1.39's (build.py check_kana).
 BODIES_M1PLUS = {
@@ -120,7 +140,7 @@ LOCK_CLOCK_12H = (b'hh:mm\0\0\0HH:TT\0', b'hh:mm\0\0\0H:mm\0\0')
 HIFI_ACCOUNT = (b'navbar_signin_style\0' + '注册\0\0用户登录\0'.encode(), b'navbar_signin_style\0Sign Up\0Account\0\0\0\0\0\0')
 # Call-site patches: stock calls and words the payload replaces, per model, each found in that model's
 # own demo (docs/m1plus-roadmap.md section 4). Each entry is (address, original word, replacement): a str
-# replacement is a jal to that payload symbol, None pins the word unchanged. A model without an entry
+# replacement is a jal to that payload symbol ('j name': a j), None pins the word unchanged. A model without an entry
 # leaves that behaviour stock. build.py applies the Q2's with upstream's own code; build() here applies
 # the M1's; test/m1plus/build.py and test/m1plus/patch.py read both.
 # V2.3's QUOTE_SIZES (build.py): the list and search queries that pass toolsReplceQuote (0x5f1be8) strlen, by the
@@ -555,6 +575,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # 0x53bf84) branched to No Lyrics, which V1.39's has not. A card app's streamed song has its own
         # (lyrics.c); a Tidal song's list is empty from the ask on (tidal.c ringnav_tidal_track).
         'LYRIC_GATE': ((0x53bf84, 0x240300f1, None), (0x53bf88, 0x1043ffd8, 0)),
+        # player_timer_tick's 500 ms update, with force 0.
+        'NP_TICK': ((0x53ebfc, 0x0411faad, 'ringnav_np_tick'),),
         # Now Playing's info page: show_player_face's bal to its fill (np_info, 0x53b840; $t9 is set
         # before it), as the Q2's one call.
         'NP_INFO_CALL': ((0x53dabc, 0x0411f760, 'ringnav_np_info'),),
@@ -567,6 +589,25 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'BT_STATUS': ((0x4d301c, 0x8f99f910, None), (0x4d3020, 0x0320f809, 'headset_status_register'),
                       (0x4d3024, 0x24844a68, None)),
         'BT_AUTOLINK': ((0x4d4814, 0x0411fd04, 'headset_bt_autolink'),),
+        # checkBluetoothStatus' two calls, for the player's own link and the incoming one.
+        'BT_SERVICE': ((0x4d6078, 0x0411f695, 'headset_bt_service'), (0x4d6310, 0x0411f5ef, 'headset_bt_service')),
+        # on_wm_timer_dialogresponse's navigator_to("bluetoothrecv_page"), with the argument in the delay slot.
+        'BT_RECEIVE_OPEN': ((0x4cf54c, 0x04110ad9, 'headset_bt_receive'), (0x4cf550, 0x2484e0b4, None)),
+        # Wi-Fi names (wifi_name.c): V2.3's copies of the Q2 table's four calls, the decoder's (networkGetWifiResult's
+        # jalr, networkGetConnectName's bal) and networkGetSsidList's two strchr jalrs for a closing quote.
+        'WIFI_NAME_CALLS': ((0x5daf7c, 0x0320f809, 'wifi_name_scan'),
+                            (0x5da3bc, 0x0411fac3, 'wifi_name_scan'),
+                            (0x5dc730, 0x0320f809, 'wifi_name_close'),
+                            (0x5dc8a4, 0x0320f809, 'wifi_name_close')),
+        # The prompt callback past its type 5 check: a j over its addiu $sp, as $ra is still its caller's.
+        'BT_PROMPT': ((0x4d264c, 0x24030005, None), (0x4d2650, 0x1483001b, None), (0x4d2654, 0, None),
+                      (0x4d2658, 0x27bdffe0, 'j headset_pair_prompt'), (0x4d265c, 0x8f82b478, None)),
+        # on_wm_timer_dialogresponse's navigator_to_with_context(confirminfo_dialog, $s1): the call and its delay slot move
+        # over the load of $t9, then b 0x4cfdc0 skips the answer's btctl_reply to stock's gp reload.
+        'BT_PAIR_CODE': ((0x4cfd84, 0x02202825, None), (0x4cfd8c, 0x8f848020, None),
+                         (0x4cfd90, 0x8f99a978, 'headset_pair_code'), (0x4cfd94, 0x041108b9, 0x24848840),
+                         (0x4cfd98, 0x24848840, 0x10000009), (0x4cfd9c, 0x2403000a, None),
+                         (0x4cfdb8, 0x0320f809, None), (0x4cfdbc, 0, None), (0x4cfdc0, 0x8fbc0018, None)),
         # 1.9.1's and 2.0.8's CARD_UMOUNTS: into_standby (V2.3's device_standby) runs system("umount /mnt/mmc") at its jalr,
         # the command loaded in the delay slot (0x4e7bfc), before toolsIntoStandby's suspend, and usbmode_page_init runs it
         # (0x547b04) with the card exported already: jal ringnav_card_umount.
@@ -648,6 +689,14 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
             (0x51e2e8, 0x0320f809, 'tidal_worker_end'), (0x51e2ec, 0xa2a20000, None), (0x51e2f0, 0x8fbc0020, 0x1000000b),
             (0x51e2f4, 0x8f82b964, 0), (0x51e304, 0x8f99b960, None), (0x51e314, 0x8f82b430, None),
             (0x51e318, 0xa2800000, None), (0x51e31c, 0xac400000, None), (0x51e320, 0x00001025, None)),
+        # parseplaycover_thd's jalr tidalDownloadImage(id, 320, 320, file) for the playing Tidal song -> jal
+        # tidal_cover_get (m1plus_tidal.c), which keeps the id for Home's art. Pinned: the call's lw $t9 and its slot,
+        # playcover_type = 1 while the picture loads.
+        'TIDAL_COVER': ((0x4dfc6c, 0x0320f809, 'tidal_cover_get'), (0x4dfc58, 0x8f99b8b0, None), (0x4dfc70, 0xaed50000, None)),
+        # The play button's update in show_player_face (0x53ca54), for the online types alone: its jalr mclGetCacheBuffer
+        # -> jal tidal_cache_buffer (m1plus_tidal.c). Pinned: the call's lw $t9, its slot and the blez on the answer.
+        'TIDAL_BUFFER': ((0x53cbc0, 0x0320f809, 'tidal_cache_buffer'), (0x53cb34, 0x8f99c294, None),
+                         (0x53cbc4, 0x00000000, None), (0x53cbc8, 0x18400031, None)),
         # on_wm_idle_status's stop of an online song with Wi-Fi gone: its jalr pthread_cancel(playurl_id) -> jal
         # tidal_fetch_end, which joins and clears the handle too, and its jalr pthread_join -> nop. Stock left the dead
         # handle. Pinned: the handle's lw, and both calls' lw $t9.
@@ -689,6 +738,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # then jalr atoi, its result stored to language (0xa0a1d8) in the next jalr's slot. V2.3's switch_language
         # takes en_US at 2, as V1.36's, and the M1 hides System Setting's Language row as the Q2 does (1.8.4).
         'LANGUAGE_EN': ((0x4e699c, 0x0320f809, 0x24020002),),
+        # 2.0.0's SHUTDOWN_KEEP at V2.3's twin: config_init's sltiu of [SYSSET] SAVEPOWERMODE, 5 -> SHUTDOWN_TIMES + 1.
+        'SHUTDOWN_KEEP': ((0x4e64c0, 0x2c430005, 0x2c43000b),),
         # 1.8.9's xfade_boot (crossfade.c), which the Q2 runs from ringnav_bootmode: V2.3's config_init reads [PLAYSET]
         # GAPLESS (0x4e59d8: toolsReadConfig, its lw $t9 pinned, the key's addiu in the jalr's slot), then atoi and
         # mclSetGaplessMode. The jalr becomes jal m1_gapless_read, which saves Gapless on for Crossfade saved on first,
@@ -801,6 +852,10 @@ CALL_SITE_PURPOSES = {
     'BT_PARAMS': 'Bluetooth state initialized before control thread',
     'BT_STATUS': 'Bluetooth: incoming link during a connect',
     'BT_AUTOLINK': 'Bluetooth: auto-link keeps an incoming link',
+    'BT_RECEIVE_OPEN': 'Bluetooth: ask before interrupting local music',
+    'BT_PROMPT': 'Bluetooth: publish the complete code',
+    'BT_PAIR_CODE': 'Bluetooth: pair code and reply',
+    'WIFI_NAME_CALLS': 'Wi-Fi names: escapes and quotes',
     'SCAN_REFRESH': 'folder scan refreshes existing tags',
     'FOLDER_NAME': 'folder names are literal text',
     'ID3_PATH': "a CUE track's file tags",
@@ -851,6 +906,8 @@ CALL_SITE_PURPOSES = {
     'TIDAL_URL_COPY': 'a Tidal URL too long for the player is none',
     'TIDAL_START': 'played Tidal songs are kept on the card',
     'TIDAL_WORKER_CALLS': "a cancelled Tidal worker changes nothing of the next song's",
+    'TIDAL_COVER': "Home shows the playing Tidal song's cover",
+    'TIDAL_BUFFER': 'a Tidal song played from the card has a play button, not the loading picture',
     'TIDAL_OFFLINE': 'the Tidal worker ended offline leaves no handle',
     'LOW_BATTERY': 'save before the final battery warning',
     'COVERINFO_CALL': "a card app's streamed song takes its cover's URL",
@@ -861,6 +918,7 @@ CALL_SITE_PURPOSES = {
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
     'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
+    'SHUTDOWN_KEEP': "a saved Auto-shutdown time past V2.3's four stays",
     'STOPPED_FAVOURITE': "a stopped player's heart still adds and removes",
     'LETTER_STRIP': "a drag on All Songs' letter strip lands on the letter touched",
     'PLAYLIST_ORDER': "a playlist's Time added is its stored order",
@@ -892,8 +950,10 @@ def dlna_cover_address(demo, library):
     return bytes(library)
 def call_site_words(m1plus, ps):
     """Each of the model's call-site words as (name, address, original, replacement), the
-    replacement resolved against the payload's symbols ps (a pin's is its original)."""
-    return [(name, address, old, old if new is None else 0x0c000000 | ps[new] >> 2 if isinstance(new, str) else new)
+    replacement resolved against the payload's symbols ps (a pin's is its original): a jal to the
+    routine it names, or a j for 'j name'."""
+    def call(new): return j(ps[new[2:]]) if new.startswith('j ') else jal(ps[new])
+    return [(name, address, old, old if new is None else call(new) if isinstance(new, str) else new)
             for name, words in call_sites(m1plus).items() for address, old, new in words]
 # The port report (test/m1plus/ports.py): each Q2 hook and call site the M1 doesn't have by the same
 # name, or for a hook the same payload symbol, as (status, why). ported: by another route; native: V2.3
@@ -906,11 +966,6 @@ M1PLUS_PORTS = {
                                        "has no such symbol, and its dmrStopService is at 0x4f15c4. The same commit's start "
                                        'only with an address is ported (DLNA_START)'),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
-    'BT_RECEIVE_OPEN': ('unported', '2.0.6: asked before a phone interrupts local playback; it goes with Receive Audio '
-                                    '(BT_SERVICE), unported'),
-    'BT_PROMPT': ('unported', "2.0.7: the pairing prompt's whole code, and a prompt that closes when the pairing "
-                              "ends (headset.c); V2.3's prompt site is at 0x4d2658"),
-    'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT); V2.3's code dialog is at 0x4cfd90"),
     'playing_page_resume_timer': ('ported', "V2.3's playing_page has no foreground handler: ringnav_playing binds its "
                                             'own (now_playing.c np_front_m1), which shows a paused seek\'s target again '
                                             '(2.0.6) and refreshes a page that another Now Playing covered'),
@@ -924,8 +979,6 @@ M1PLUS_PORTS = {
     'FOLDER_MEMORY': ('unported', '2.0.3: with Folder Album Cover on, the folder scroll keeps the image cache while '
                                   "memory is available (chapters.c mem_available_kb), not only free; V2.3's site is "
                                   'not mapped'),
-    'WIFI_NAME_CALLS': ('unported', "1.9.9: Wi-Fi names with escapes; V2.3's sites are 0x5daf7c, 0x5da3bc, 0x5dc730 "
-                                    'and 0x5dc8a4'),
     'DISC_ROWS': ('unported', "1.9.9: V2.3 keeps its stock album and song rows"),
     'ARTIST_ALBUM_MATCH': ('native', "V2.3's getAlbumByAlbumArtist matches ASCII case variants with LIKE and no second comparison"),
     'PLAYLIST_ADD_THREAD': ('native', "V2.3's playlist picker calls batch_add_file synchronously at 0x53f0d4"),
@@ -955,10 +1008,6 @@ M1PLUS_PORTS = {
     'toolsQueryContentDbTable': ('native', "an artist's albums tab's album-artist rewrite (1.2.9); V2.3's "
                                  'getAlbumByAlbumArtist queries through toolsQueryDbTable (0x4eb7ec), which '
                                  'ringnav_library_query rewrites'),
-    'write_int_config': ('native', "Bluetooth's own saved level (1.3.8); V2.3 keeps it apart, [PLAYSET] BTVOLUME, "
-                         '(m1plus_nav_btvol.c)'),
-    'mclSetOutputWay': ('native', "each output's own level on a switch (1.3.8); V2.3's set_devicevolume takes "
-                        "btsource_volume while the output is Bluetooth"),
     'localmusic_playlistsmore_page_init': ('ported', "V2.3 has no playlistsmore_page: a playlist row's hold opens "
                                            "the hold menu's playlist rows, whose More… is its editor "
                                            '(m1plus_nav_playlist_hold.inc, ipod-ui 4.4)'),
@@ -987,14 +1036,11 @@ M1PLUS_PORTS = {
     'folder_click': ('unported', "Folder view's row click, a folder entered pushing its list in (1.9.0 dropped its "
                      "videos); V2.3's folder row click is not yet found"),
     # 1.7.3
-    'systemset_wifi_page_init': ('unported', '1.7.3: Smart Wi-Fi; its stand-ins are m1plus_smart_wifi.c'),
-    'stream_row': ('unported', "1.7.3: Smart Wi-Fi's held Tidal row; Smart Wi-Fi is unported"),
-    'netservice_row': ('unported', "1.7.3: Smart Wi-Fi's held Network service rows; Smart Wi-Fi is unported"),
+    'stream_row': ('native', "1.7.3: Smart Wi-Fi's held Tidal row; the M1's Streaming is the payload's page, whose own row "
+                             'holds the press (m1plus_nav_library.c m1_tidal_row)'),
     # 1.8.8's 853726a6: Scan Folders' Cancel drops every kept tick (scan_folders.c ringnav_cancelchoice)
     'on_cancelchoice_onclick': ('q2only', "1.8.8: Scan Folders' Cancel; V2.3's page has none (its navbar holds Return, "
                                           'Now Playing and Select All): the kept ticks go when the page is left'),
-    # 1.7.6
-    'playermore_online': ('unported', "1.7.3: Smart Wi-Fi's held online match; Smart Wi-Fi is unported"),
     # 1.8.1's V1.36 sites. Most hold V1.36's own behaviour back to V1.34's: V2.3 behaves as V1.32 there.
     'ALBUM_LABELS': ('q2only', "V1.36's Albums rows set their labels' focus through set_hscroll_label_attribute; "
                                'V2.3 has no such function'),
@@ -1021,28 +1067,15 @@ M1PLUS_PORTS = {
     'systemset_language_page_init': ('unported', "1.9.1's Languages: the Language page's rows of the card's packs; "
                                                  "V2.3's page is its own (0x4a8b10), and the M1's System Setting hides "
                                                  'Language (1.8.4)'),
-    'BT_SERVICE': ('unported', "1.9.1's Receive Audio (c37ef8a9): V2.3's getBtService sites are in "
-                               "checkBluetoothStatus (0x4d6078, 0x4d6310); the M1's Bluetooth page has no row for it"),
-    # 1.9.2
-    'NP_TICK': ('unported', "1.9.2's 0cf5606d: Now Playing's update skipped while the screen is off. V2.3's twin is its "
-                            "500 ms player timer (0x53eb48, player_timer_start's), whose bal show_player_face (0x53d6b4) "
-                            "at 0x53ebfc passes no force; which of V2.3's flags (autochange_refresh, "
-                            "parsecover_finishflag, albumcover_finishflag) its update consumes isn't pinned, and the "
-                            "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
-                            'a new feature, not ported in a merge step'),
     # 2.0.0
     'systemset_datetime_page_init': ('native', "2.0.0's 295a38e1 Date & Time 24-Hour row: V2.3's page keeps its own "
                                                '(datetime_24h, TIME24H)'),
     'LOCK_CLOCK_FORMAT': ('native', "2.0.0's 295a38e1: V2.3's lock clock keeps its 12-hour pair (m1plus.py "
                                     'LOCK_CLOCK_12H) and follows its own 24-hour row'),
-    'setsavepower_time': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's is at 0x4d8134, its "
-                                      'mode numbers not mapped'),
-    'SHUTDOWN_KEEP': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's config_init read is not "
-                                  'mapped'),
-    'SHUTDOWN_ROWS': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's Standby rows are not pinned"),
-    'SHUTDOWN_LABEL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's label table is at 0x74fe6c"),
-    'SHUTDOWN_LABEL_CALL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's Standby rows are not "
-                                        'pinned'),
+    'SHUTDOWN_ROWS': ('native', "2.0.0's cba09d3d: V2.3's Power rows come from its page's asset; the added times are "
+                                "ringnav_powermanager's (m1plus_nav_power.c)"),
+    'SHUTDOWN_LABEL': ('native', "2.0.0's cba09d3d: V2.3's Power rows have their own labels, SHUTDOWN_ROWS"),
+    'SHUTDOWN_LABEL_CALL': ('native', "2.0.0's cba09d3d: V2.3's Power rows have their own labels, SHUTDOWN_ROWS"),
     'MORE_ARTIST_ROW': ('native', "2.0.0's 9b71dbfc: V2.3's loadAlbumList reads a Library record's album artist "
                                   'itself; Artist info shows only for DLNA and AirPlay (m1plus_playermore.c)'),
     'HOST_UART': ('native', "2.0.0's 384c0650: V2.3 has no AT command poll on a USB serial adapter (no ttyUSB0)"),
@@ -1069,9 +1102,9 @@ M1PLUS_PORTS = {
 #   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
 #     the flat look is held back from its Modern (m1_themes);
 #   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
-# 1.9.1's (BT_SERVICE, locale_info_tr and systemset_language_page_init are unported above; CARD_UMOUNTS and card apps
-# without root, CARD_MOUNT_M1PLUS below, are ported; the A2DP Sink default, BT_SINK_DEFAULT in patch_bluealsa and BT_KEEPALIVE's BTRECEIVE test, comes with them, and with no
-# Receive Audio row BTRECEIVE stays unset, so bluealsa starts as the Q2's with Receive Audio on):
+# 1.9.1's (locale_info_tr and systemset_language_page_init are unported above; CARD_UMOUNTS and card apps
+# without root, CARD_MOUNT_M1PLUS below, are ported; BT_SERVICE, BT_SINK_DEFAULT in patch_bluealsa and
+# BT_KEEPALIVE's BTRECEIVE test follow the Receive Audio row):
 #   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000 (V2.3 nothing past 0xa15738);
 #   FONT_GLYPH_LEAF: Languages' glyph fallback (script.c ringnav_font_glyph); V2.3's font_get_glyph (0x654ab0) is the
 #     same leaf, left unhooked with Languages;
@@ -1080,18 +1113,16 @@ M1PLUS_PORTS = {
 #   zero_pdr on stock's other executables and libraries, bluealsa, bluetoothd and libtag_c (2eb4894b): the M1 zeroes
 #     demo's alone (PDR_M1PLUS); its rootfs has 0.5 MB over ROOTFS_FREE_MIN, with the rebuilt third-party files in;
 #   the build summary's room line: m1plus.build prints none.
-# 1.9.2's (NP_TICK is unported above; LABELS' msg_lowarn and msg_actionnotsupport are in M1_LABELS, V2.3's en_US.bin
+# 1.9.2's (LABELS' msg_lowarn and msg_actionnotsupport are in M1_LABELS, V2.3's en_US.bin
 # holding both with the Q2's old text):
 #   LABELS' msg_noheadset and msg_no_storage: V2.3's en_US.bin has neither key;
-#   GLOBALS g_autochange_flag, g_forcerefresh_flag and g_playcover_finishflag: zero stubs, read only by
-#     ringnav_np_tick (NP_TICK).
 # 1.9.4's (LOCK_DARK_CALL and the Power switch callbacks are ported; BOOT_HOOK's takeover hand-over, TAKEOVER_FLAG for
 # ROCKBOX_FLAG, comes with BOOT_HOOK; saver_unlock is in M1PLUS_PRIVATE_FUNCTIONS):
 #   WHEEL_LOG_HOOK's new anchor: --dev's wheel log is the touch wheel's; the M1 takes no WHEEL_LOG_HOOK;
 #   GLOBALS g_standbyflag and g_savepower_mode: V2.3's standbyflag byte and savepowermode word.
 #   offsets.inc's CLOCK_EDGE (3376e0b6, the iPod bar's clock edge checked in test/build.py instead): gone from
 #     m1plus_offsets.inc too.
-# 2.0.6's (BT_TRACK and BT_RECEIVE_OPEN are unported
+# 2.0.6's (BT_TRACK is unported
 # above; link.ld's SCRATCH move to 0xc00000 follows, V2.3 mapping nothing past 0xa15738; the Auto-shutdown default is at
 # M1PLUS_CONFIG_EDITS):
 #   AIC (soc_aic.ko's clocks): V1.39's kernel module; the M1's kernel is another SoC's.
@@ -1099,10 +1130,10 @@ M1PLUS_PORTS = {
 #     (docs/m1plus-unported.md). PINYIN_APPENDS, CUE_SORT_PATHS and SORT_DIGITS are ported (SORT_SITES_M1PLUS, PINYIN_M1PLUS).
 #   GLOBALS bt_a2dp_direction: V2.3's own (headset.c headset_phone_link).
 #   LABELS' local_fav (Favourites): V2.3 has no such key; its fav is in M1_LABELS.
-#   thirdparty.py's WPA_RECONNECT: comes with the M1's rebuilt wpa_supplicant, which writes /run/q2-wifi-joined at a join;
-#     nothing makes its /run/q2-wifi-first (Smart Wi-Fi is unported).
+#   thirdparty.py's WPA_RECONNECT: comes with the M1's rebuilt wpa_supplicant, which writes /run/q2-wifi-joined at a join
+#     and takes smart_wifi.c's /run/q2-wifi-first.
 #   BOOT_HOOK's portable apps, Q2_APP_DIR and the splash's REDUCEMOTION test: the M1 takes BOOT_HOOK as it is.
-# 2.0.7's (BT_PROMPT and BT_PAIR_CODE are unported above):
+# 2.0.7's:
 #   DEQUE_STRINGS, DIRECTORY_BUFFER, DIRECTORY_FREE and patch_library_rows: V1.39's listing and queue speed-ups again,
 #     unplanned; PINYIN_APPENDS is ported (PINYIN_M1PLUS);
 #   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): it patches bluetoothd, V2.3's
@@ -1111,10 +1142,15 @@ M1PLUS_PORTS = {
 # 2.0.8's (dmr_mainscheduling is unported above; CARD_UMOUNTS' second call is ported; link.ld's SCRATCH move to 0xc10000 follows, V2.3 mapping nothing past 0xa15738):
 #   LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, IMAGE_SUFFIX and QUEUE_ROWS' push: V1.39's listing and queue speed-ups again,
 #     unplanned;
-#   DAC_HOOK and dac_no_boost (DAC Boost), KEYBOARDS (the extra layouts, Full Keyboard and Wheel Typing), assets/surround:
+#   DAC_HOOK and dac_no_boost (DAC Boost), KEYBOARDS (the extra layouts, Full Keyboard and Wheel Typing), assets/surround (Realistic Surround):
 #     unported with their settings rows (docs/m1plus-unported.md);
-#   Q2WLAN and WLAN_ON, patch_msc_remove, the clock module's cs43131_shutdown: V1.39's kernel modules; the M1's are another SoC's;
+#   Q2WLAN and WLAN_ON, patch_msc_remove: unported, and possible: V2.3's soc_msc.ko, rtl8733bs.sh and cmd_gpio are V1.39's,
+#     byte for byte, but its rtl8733bs.ko is an older driver, whose unbind and rebind need a trial on a device;
+#   the clock module's cs43131_shutdown: V1.39's soc_aic.ko; the M1's differs;
 #   STARTUP (q2startup): Startup Screen is unported, so BOOT_HOOK and LOGO_HOOK find no BOOT_PICK and pass over it.
+# build.py's NET_TYPE_READS, the same pair in networkStart and networkStop: lw $v1,-0xc5c($v0) off GOT page 0xa10000
+# (NET_TYPE 0xa0f3a4); li $v0,2.
+NET_TYPE_READS_M1PLUS = (0x8c43f3a4, 0x24020002)
 # build.py's TIDAL_HTTP at V2.3's strings (2.0.8): getTidalSubscriptionInfo, tidalAlbumDetailThd and
 # tidal_trackurl_thread ask over plain http with the login token in their headers. Each string has a NUL to spare before
 # the next and is snprintf'd into 255 bytes; httpRequest (0x4f7244), as for its https requests, checks no certificate.
@@ -1163,10 +1199,9 @@ esac
 '''.encode()
 ROCKBOX_CHARGE_M1PLUS = (b'/usr/bin/cmd_gpio set_func PE22 output0', f'echo 1 > {CHARGER_SYSFS_M1PLUS}'.encode())
 # The config a reset copies to /mnt/data, as build.py's default_config: Standby starts off (V2.3's config_init reads
-# STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0). V2.3's says COVERMODE=0 already,
-# WHEELMODE is ruled out above, and 2.0.6's Auto-shutdown default (SAVEPOWERMODE 4, the Q2's 10 minutes) waits for
-# V2.3's mode numbers to be mapped (docs/m1plus-unported.md).
-M1PLUS_CONFIG_EDITS = ((b'STANDBYMODE=1', b'STANDBYMODE=0'),)
+# STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0), and Auto-shutdown at 10 minutes (2.0.6;
+# V2.3's modes are the Q2's). V2.3's says COVERMODE=0 already, and WHEELMODE is ruled out above.
+M1PLUS_CONFIG_EDITS = ((b'STANDBYMODE=1', b'STANDBYMODE=0'), (b'SAVEPOWERMODE=0', b'SAVEPOWERMODE=4'))
 PDR_M1PLUS = (0x5f7f98, 0x660c0)  # demo's .pdr, as build.py's PDR
 M1PLUS_GLOBAL_ALIASES = {
     'g_usbmode': 'usb_mode',  # V2.1 usbmode_page_init's saved storage/DAC choice
@@ -1180,8 +1215,18 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_keylock_flag': 'keylock_flag',
     'g_keylock_mode': 'keylock_mode',
     'g_bluetoothflag': 'bluetoothflag',
+    'g_btcoding': 'btcoding',  # Bluetooth Quality's choice, an int below 8: its low byte (settings.c bt_options)
     # Wi-Fi's switch, which wifi_switch flips: automatic uploads stop with it off (scrobble_ui.c scrobble_auto, 2.0.9)
     'g_wififlag': 'wififlag',
+    # What Smart Wi-Fi keeps the radio on for (smart_wifi.c smart_needed, 1.7.3), and nothing else reads: AirPlay's and
+    # DLNA's switches (airplay_switch, dlna_switch), SyncLink's (2: over Wi-Fi) and its session, Wi-Fi transfer running
+    # (switch_wifitransport), and a time sync pending (the time zone row, networktime_adjust_thd). One left out reads 0.
+    'g_airplayflag': 'airplayflag',
+    'g_dlnaflag': 'dlnaflag',
+    'g_synclinkflag': 'synclinkflag',
+    'g_syncLink_status': 'syncLinkStatus',
+    'g_wifitransport_flag': 'wifitransport_flag',
+    'g_syncnettime_flag': 'sync_nettime_flag',
     'g_usblink_status': 'usblink_status',
     'g_equalizer_flag': 'equalizer_flag',
     'g_playcover_type': 'playcover_type',
@@ -1191,6 +1236,8 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_volume': 'volume',
     'g_po_status': 'po_status',
     'g_bal_status': 'bal_status',
+    # Line Out (headset.c headset_headphones), the byte V2.3's config_init reads from [SYSSET] OUTPUTWAY
+    'g_output_way': 'output_way',
     'g_usbvol_mode': 'usbvol_mode',
     'g_usbdac_chargeflag': 'usbdac_chargeflag',
     'g_memory_play': 'memory_play',
@@ -1212,6 +1259,10 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_carmode_state': 'carmode_startflag',
     # Controls' Double Tap to Turn On (m1plus_nav_display.c), as V2.3's System row flips it (0x4ae390)
     'g_doublewake_flag': 'doublewake_flag',
+    # show_player_face clears these three bytes; albumcover_finishflag is the grids' own.
+    'g_autochange_flag': 'autochange_refresh',
+    'g_forcerefresh_flag': 'force_refreshflag',
+    'g_playcover_finishflag': 'parsecover_finishflag',
     # Matched by their users in both firmwares (config_init's first-boot guide; folder_enter and
     # folder_back clear the navbar state).
     'g_guideflag': 'first_guideflag',
@@ -1237,7 +1288,8 @@ M1PLUS_GLOBAL_ALIASES = {
 # the volume dialog (on_volume_tsup_fun), status bar and set_devicevolume use it while headset_output
 # is 2, and `volume` stays the jacks'. on_wm_keyup_fun swaps Previous and Next, and the volume keys,
 # while rotate_mode is 1 (the rotated screen, 0x4cdc98). doublewake_flag is Double Tap to Turn On's (SYSSET DOUBLEWAKE).
-M1PLUS_GLOBALS = ['g_btvolume', 'g_rotate_mode', 'g_doublewake_flag']
+# standby_mode is 2 from poweroff_page_init on, where the Q2's g_poweroff_state is (smart_wifi.c smart_ready).
+M1PLUS_GLOBALS = ['g_btvolume', 'g_rotate_mode', 'g_doublewake_flag', 'standby_mode']
 # V2.3 data V1.32 lacks, read as CONTEXT_DATA is (sizes checked). The grid's cards (pdeq_choicemenu) left with the iPod
 # Home (ipod-ui 4.5); Tidal's session holds the saved login m1_tidal_login reads (TIDAL_SAVED_LOGIN).
 M1PLUS_CONTEXT_DATA = {'theTidal': 2628}
@@ -1262,6 +1314,8 @@ M1PLUS_CONTEXT_ALIASES = {
     'p_deque_playlist': 'pdeq_playlist',  # the playlists getAllPlayList loads (loadLocalClassList, 0x4eecfc)
     'p_vector_select_record': 'pvec_selectrecord',
     'g_play_id3_info': 'playsong_id3info',
+    'g_song_name': 'song_name',  # get_id3info writes both (0x4e07f0, 0x4e080c), and the lock window draws them (0x54137c)
+    'g_song_artist': 'song_artist',
     'p_deque_screensaverlist': 'pdeq_screensaverlist',
     'g_power_chargestate': 'pmucharge_status',  # get_battery_capacity keeps 0-2 in both
     # The pull-down (ipod-ui 4.7): on_wm_tsmove_fun and dropdown_dialog's handlers keep V1.32's states (1 and 2 dragged
@@ -1281,8 +1335,14 @@ M1PLUS_RAW_GLOBALS = {'g_power_longkey': 0xa088d8}
 M1PLUS_PRIVATE_FUNCTIONS = {
     'm1_home_click': 0x535780,  # V2.1 Home destination dispatcher; widget name is the native menu id
     'playlist_delete_click': 0x53f7cc,  # playlist_page's Delete button click (widget_on at 0x53f38c), hooked
+    # Two clicks that check the link once, hooked (Smart Wi-Fi's held presses): Network Services' Wi-Fi transfer row
+    # (listitem2, bound at 0x4a93e0), and Now Playing More's Download Cover & Lyrics (listitem3, bound at 0x479250), its
+    # window the ctx.
+    'netservice_row': 0x4a968c,
+    'playermore_online': 0x479cdc,
     'standby_row': 0x4aa224,  # Power's standby_listitem0 with the window as ctx
     'shutdown_row': 0x4aa0cc,  # Power's standby_listitem1, Auto-shutdown
+    'shutdown_pick': 0x4a9d04,  # Power's window and a mode: its mark moved to standby_imgchoice<mode + 1>, the mode saved
 
     # The status bar's 1 s tick (docs/m1plus-ipod-ui.md 4.2): systembar_timer_start (0x546fc8) arms a 1000 ms timer on
     # 0x546f94, which calls this with 0. It finds the bar's widgets by name from the system_bar global, as the Q2's
@@ -1309,6 +1369,8 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     'png_thumb': 0x5e2e40,  # stock's PNG and JPEG thumbnailers, hooked (M1PLUS_HOOKS) as on the Q2
     'jpeg_thumb': 0x5e1928,
     'btmenu_rows': 0x4a4194,  # the Bluetooth page's list: switch, name, quality, volume, search, devices
+    # Its rows' click, the row its ctx: by the row's name, 2 opens Quality and 3 Bluetooth Headset Volume Control.
+    'btmenu_row_click': 0x4a44dc,
     # Now Playing's info page: its labels from the playing track, "Label:value" (show_player_face's bal, NP_INFO_CALL)
     'np_info': 0x53b840,
     'volume_refresh': 0x47e0c4,  # the volume dialog's label, bar and slider from the output's level (on_volume_tsup_fun)
@@ -1356,7 +1418,6 @@ M1PLUS_UNRESOLVED = {
 # docs/m1plus-ipod-ui.md item that ports it. test/m1plus/ports.py reports them.
 # NAVIGATION files the M1 compiles an M1 file of stand-ins for: the feature is unported (M1PLUS_PORTS' rows of its hooks)
 M1PLUS_NAV_STANDINS = {
-    'smart_wifi.c': 'm1plus_smart_wifi.c',  # Smart Wi-Fi (1.7.3): the radio as the user left it
     'setup.c': 'm1plus_setup.c',  # first-run Setup (2.0.0): it never opens
     'sound_panel.c': 'm1plus_sound_panel.c',  # Centre + Return's DSP Panel (2.1.0): it never opens
     'glass.c': 'm1plus_glass.c',  # card themes' glass, cover_blur.c's backgrounds and album_header.c (2.1.2): never on
@@ -1364,8 +1425,8 @@ M1PLUS_NAV_STANDINS = {
 }
 # No V2.3 hooks or live callers for these new Q2 features yet.
 M1PLUS_UNPORTED_SOURCES = {
-    'album_header.c', 'albumskip.c', 'btmeta.c', 'cover_blur.c', 'discs.c', 'lastfm_link.c',
-    'tag_split.c', 'wifi_name.c', 'window_split.c',
+    'album_header.c', 'btmeta.c', 'cover_blur.c', 'discs.c', 'lastfm_link.c',
+    'tag_split.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {
     'buzzeer_switch': ('q2only', 'Key Tone; V2.1 has no buzzer command (progress 15)'),
@@ -1565,6 +1626,7 @@ M1PLUS_HOOKS = {
     'systemset_powermanager_page_init': (0x4aa778, 'ringnav_powermanager', 'power'),
     'standby_row': (0x4aa224, 'ringnav_m1_standby_row', 'standby_row'),
     'shutdown_row': (0x4aa0cc, 'ringnav_m1_shutdown_row', 'shutdown_row'),
+    'setsavepower_time': (0x4d8134, 'ringnav_shutdown_time', None),
     'playset_playset_page_init': (0x4a16e8, 'ringnav_audioset', 'audioset'),
     'mclStartPlayer': (0x5d791c, 'ringnav_start_player', 'start_player'),
     'mcl_tidalStartPlayer': (0x5d714c, 'tidal_start', 'tidal'),
@@ -1588,6 +1650,14 @@ M1PLUS_HOOKS = {
     'change_music': (0x4e411c, 'ringnav_change', 'change'),
     # Bluetooth absolute volume: V2.3 merged V1.32's mclSetLocalVol and mclSetBtVol into mclSetVol
     'mclSetVol': (0x5d6a84, 'ringnav_btvol', 'btvol'),
+    # A volume change is saved once it has settled (output_volume.c). Every other key goes straight to V2.3's writer.
+    'write_int_config': (0x4d7298, 'ringnav_write_config', 'write_config'),
+    # Smart Wi-Fi (1.7.3): the Wi-Fi page wakes the radio before it reads wififlag, and two presses wait for the link
+    'systemset_wifi_page_init': (0x4b1aac, 'ringnav_wifi_page', 'wifi_page'),
+    'netservice_row': (0x4a968c, 'ringnav_netservice_row', 'netservice_row'),
+    'playermore_online': (0x479cdc, 'ringnav_online_match', 'online_match'),
+    # Each Bluetooth device its own level, applied as the output changes (output_volume.c, bt_volume.c)
+    'mclSetOutputWay': (0x5d4d14, 'ringnav_output', 'output'),
     # The hold menu: its sortselect_dialog opens non-modal, as V1.32's init leaves it
     'dialog_sortselect_dialog_init': (0x47db48, 'qm_sortselect_init', 'sortselect'),
     # A manual Play/Pause (V2.3's playpause_quick_click, DLNA, the payload's own) is marked, so a
@@ -1971,11 +2041,12 @@ PLAYER_PLT_MACROS = (('PCM_STATE_ADDR', 'snd_pcm_state'), ('PCM_STATUS_ADDR', 's
                      ('PCM_STATUS_AVAIL_ADDR', 'snd_pcm_status_get_avail'), ('PCM_DRAIN_ADDR', 'snd_pcm_drain'),
                      ('PCM_DROP_ADDR', 'snd_pcm_drop'), ('PCM_WRITEI_ADDR', 'snd_pcm_writei'), ('PCM_PAUSE_ADDR', 'snd_pcm_pause'),
                      ('PCM_PREPARE_ADDR', 'snd_pcm_prepare'), ('PTHREAD_CREATE_ADDR', 'pthread_create'))
-# build.py's APP_URL_CALLS and V2.3's own Tidal player's data, at V2.3's symbols: m1plus_tidal.h's six routines,
+# build.py's APP_URL_CALLS and V2.3's own Tidal player's data, at V2.3's symbols: m1plus_tidal.h's eight routines,
 # player_set_coverinfo by its V2.3 name, and patch/m1plus_offsets.inc's addresses.
 APP_URL_CALLS_M1PLUS = {'mclSetPause': 0x5d4fc8, 'tidal_playurl': 0x5d40e4, 'curl_stop_httpget': 0x4e93d8,
                         'toolsFreeStSongInfo': 0x5eaaa0, 'setparsecover_info': 0x4df420,
-                        'tidalCheckIsUserFavorites': 0x51da34}
+                        'tidalCheckIsUserFavorites': 0x51da34, 'mclGetCacheBuffer': 0x5d69a8,
+                        'tidalDownloadImage': 0x518114}
 TIDAL_DATA_M1PLUS = {'playurl_id': 'PLAYURL_ID', 'onlinewait': 'ONLINEWAIT', 'autochange_refresh': 'AUTOCHANGE_REFRESH'}
 
 # libc/libcstl imports only the M1 payload uses, placed after peq.py's deque_pop_back.
@@ -1996,9 +2067,12 @@ def m1plus_libc(libc):
         if name == 'deque_pop_back': out.update(M1PLUS_LIBC)
     return out
 
+# peq.py's player files less Realistic Surround's two (m1plus_peq_player_room.c)
+PLAYER_SOURCES = ('peq.c', 'peq_player.c', 'crossfeed.c', 'stereo.c', 'night_listening.c', 'mp3_gapless.c', 'lavf_gapless.c')
+
 def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate block
     """peq.compile_common for V2.1: its imports, V2.1's symbols, and the player's addresses. defines: more -D flags."""
-    from peq import LIBC
+    from peq import AUDIO_FLAGS, LIBC, idle_add_alone
     got = {}
     for line in run('readelf', '-AW', binary).splitlines():
         words = line.split()
@@ -2010,6 +2084,9 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
     for name, (ret, args) in m1plus_libc(LIBC).items():
         # Unused I/O is removed by --gc-sections in the player payload.
         alias = {'fopen': 'fopen64', 'readdir': 'readdir64', 'pow': '__pow_finite'}.get(name, name) if player else name
+        if name == 'g_idle_add_alone' and not player:
+            header += idle_add_alone(out, got)
+            continue
         if name == 'localtime_r' and not player:
             libc = symbols(out/'libc-2.28.so')
             delta = libc['localtime_r@@GLIBC_2.0'] - libc['tzset@@GLIBC_2.0']
@@ -2078,9 +2155,9 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'persistence.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'm1plus_tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c', 'm1plus_cd_rip.c']:
+    for name in PLAYER_SOURCES if player else ['peq.c', 'peq_ui.c', 'persistence.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'm1plus_tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c', 'm1plus_cd_rip.c']:
         obj = out/(name+'.o')
-        run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
+        run('clang', *flags, *AUDIO_FLAGS.get(name, []), '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
     obj = out/'peq_imports.o'
     run('clang', *flags, '-c', out/'peq_imports.S', '-o', obj)
@@ -2095,7 +2172,7 @@ def player_defaults():
     """The address macros the player's C defaults to V1.32's values (#ifndef NAME / #define NAME 0x...), by name."""
     found = {}
     for path in (ROOT/'patch').glob('*.c'):
-        if path.name in ('peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c') or path.name.startswith('m1plus_peq_player_'):
+        if path.name in PLAYER_SOURCES or path.name.startswith('m1plus_peq_player_'):
             for name, value in re.findall(r'^#ifndef (\w+)\n#define \1 (0x[0-9a-fA-F]+)\b', path.read_text(), re.M):
                 found[name] = int(value, 16)
     return found
@@ -2350,7 +2427,7 @@ def compile_payload(out):  # pragma: no mutate block
     extra = compile_common(out, out/'stock-demo')  # also writes the libc/libcstl imports navigation.c uses
     # -Wno-unused-function: the Q2 pages M1 replaces (ringnav_display) are out, and their iPod helpers (setting_click) with no caller
     flags = [*FLAGS, '-DM1PLUS=1', '-Wno-unused-function']
-    # navigation.c and the files 1.7.3 split from it; Smart Wi-Fi is unported, its stand-ins in smart_wifi.c's place
+    # navigation.c and the files 1.7.3 split from it
     sources = [M1PLUS_NAV_STANDINS.get(name, name) for name in NAVIGATION if name not in M1PLUS_UNPORTED_SOURCES]
     nav = [out/f'{name[:-2]}.o' for name in sources]
     for name, o in zip(sources, nav):
@@ -2382,10 +2459,11 @@ def compile_payload(out):  # pragma: no mutate block
     run('clang',*flags,'-c',out/'trampoline.S','-o',out/'trampoline.o')
     leaf_paint = WM_PAINT_LEAF_M1PLUS
     undefined = [f'--undefined={name}' for _, name, _ in active_hooks.values()]
-    undefined += [f'--undefined={leaf_paint[2]}', f'--undefined={GRADIENT_LEAF_M1PLUS[2]}', '--undefined=ringnav_audio_extension', '--undefined=ringnav_bootmode', '--undefined=playback_set',
+    undefined += [f'--undefined={leaf_paint[2]}', f'--undefined={GRADIENT_LEAF_M1PLUS[2]}', f'--undefined={QUEUE_LEAF_M1PLUS[2]}',
+                  '--undefined=ringnav_audio_extension', '--undefined=ringnav_bootmode', '--undefined=playback_set',
                   '--undefined=ringnav_boot', '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy', '--undefined=ringnav_sort_file']
     # every call site's payload routine: a jal from stock code is no reference the linker sees
-    undefined += [f'--undefined={new}' for words in CALL_SITES['m1plus'].values() for _, _, new in words if isinstance(new, str)]
+    undefined += [f'--undefined={new.split()[-1]}' for words in CALL_SITES['m1plus'].values() for _, _, new in words if isinstance(new, str)]
     # and each pinned site's, which nothing reaches until its word is switched on: test/m1plus/playback.py runs it in V2.3's code
     run('ld.lld','-m','elf32ltsmip','--gc-sections','-O2','--icf=safe','-T',ROOT/'patch/link.ld','-e','ringnav',
         *undefined, *nav,out/'trampoline.o',*extra,'-o',out/'patch.elf')
@@ -2629,6 +2707,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     def cat(path): return subprocess.check_output(['unsquashfs', '-cat', str(sq), path])
     raw_demo = cat('release/bin/demo')
     (out/'libc-2.28.so').write_bytes(cat('lib/libc-2.28.so'))
+    btctl = cat('usr/lib/libbtctl.so')
+    check(sha(btctl) == BTCTL_SHA, 'Unexpected Bluetooth control library for the pairing reply loop')
+    (out/'libbtctl.so').write_bytes(btctl)
     from ipod import PNG_OUT, imagemagick, patch_word, sized_art
     import m1plus_ipod
     m1plus_names(sq, out)  # every V2.3 name the payload uses is in V2.3's rootfs
@@ -2701,7 +2782,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         check(syms[name] == address, f'{name}: callback address mismatch')
         check(pic_gp(patched, address) == M1PLUS_GP, f'{name}: unexpected PIC prologue or GOT base')
         jump(fileoff(patched, address), replacement)
-    for name, address, replacement, words in [WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS]:
+    for name, address, replacement, words in [WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS]:
         off = fileoff(patched, address)
         check(syms[name] == address and struct.unpack_from('<III', patched, off) == words, f'{name}: unexpected code')
         jump(off, replacement)
@@ -2736,6 +2817,13 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(load >> 16 == 0x8f86 and hi >> 16 == 0x8f99 and got_word(hi) == syms['widget_on'] and call == 0x0320f809 and
           low >> 16 == 0x24c6 and got_word(load) + ((low & 0xffff) ^ 0x8000) - 0x8000 == target and
           pic_gp(raw_demo, target) == M1PLUS_GP, "playlist_seconditem_layout: unexpected Import click")
+    # btmenu_rows binds a row's click to btmenu_row_click ($s4) with the row as its ctx; Bluetooth Options does too.
+    load, = struct.unpack_from('<I', raw_demo, fileoff(raw_demo, 0x4a4248))
+    low, = struct.unpack_from('<I', raw_demo, fileoff(raw_demo, 0x4a4254))
+    on, *bind = struct.unpack_from('<6I', raw_demo, fileoff(raw_demo, 0x4a42d0))
+    check(load >> 16 == 0x8f94 and low >> 16 == 0x2694 and got_word(load) + (low & 0xffff) == syms['btmenu_row_click'] and
+          on >> 16 == 0x8f99 and got_word(on) == syms['widget_on'] and
+          bind == [0x2405010c, 0x02003825, 0x02803025, 0x0320f809, 0x02002025], "btmenu_rows: unexpected row click")
     # A card app's URL queue (m1plus_tidal.c): stock's routines and data by symbol; get_tidal_trackurl's worker and
     # its record's id (lw $a0, REC_TIDAL_ID($s3)); mclGetChangeFlag's byte.
     for name, address in APP_URL_CALLS_M1PLUS.items():
@@ -2754,6 +2842,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(struct.unpack_from('<I', raw_demo, fileoff(raw_demo, ret - 8))[0] == 0x0320f809 and
           entry[0] == 0x10000000 | ((ret - 8 - (0x4d0044 + 4)) >> 2) & 0xffff and entry[1] >> 16 == 0x8f99 and
           got_word(entry[1]) == syms['next_music'], 'on_wm_timer_dialogresponse: unexpected unplayable skip')
+    check_words(raw_demo, 0x5d957c, NET_TYPE_READS_M1PLUS, 'networkStart type test')
+    check_words(raw_demo, 0x5d9888, NET_TYPE_READS_M1PLUS, 'networkStop type test')
     raw_player = cat('usr/bin/hciplayer')
     audio = patch_player(raw_player, out/'peq')
     check(sha(cat(BLUEALSA)) == BLUEALSA_SHA, 'Unexpected bluealsa')
@@ -2763,6 +2853,11 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     bluealsa2 = cat(BLUEALSA2)
     check(bluealsa2.count(BT_KEEPALIVE[0]) == 1, 'Unexpected bluealsa2')
     (out/'bluealsa2').write_bytes(bluealsa2.replace(*BT_KEEPALIVE))
+    # bt_usb_output's jack command, loaded in the branch's delay slot. USB uses plug:hw:1.
+    jack = 'default'
+    check_words(raw_demo, 0x4d5a34, (0x8f868020, 0x1000ffee, 0x24c6e874), 'Bluetooth receiver jack')
+    command = f'bluealsa-aplay -D {jack} %s &\0'.encode()
+    check(raw_demo[fileoff(raw_demo, 0x74e874):][:len(command)] == command, 'Unexpected Bluetooth receiver jack')
     # A connection the other side opens gets its stream in 1 s, not 30 (1.8.8): V2.3's bluetoothd is V1.39's binary
     bluetoothd = cat(BLUETOOTHD)
     check(bluetoothd.count(BT_GRACE[0]) == 1, 'Unexpected bluetoothd')
@@ -2958,6 +3053,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # so font_quotes maps the quotes to the straight glyphs and fits ♡ to ♥, as on the Q2. V2.3's libtag.so is V1.39's
     # (bed4f264), so its ID3v2 frames take the Q2's three words (patch_id3_frames, 1.9.9's 2b3769c5).
     patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'), (TAGLIB, patch_id3_frames, 'libtag.so.2.0.1'), (DMR, lambda d: dmr, 'libdmr_notqplay.so'), (FONT, lambda d: font_letters(font_quotes(d)), 'default.ttf'),
+                  (BLUEALSA_APLAY, lambda d: patch_bt_receive(d, jack), 'bluealsa-aplay'),
                   (DEFAULT_CONFIG, lambda d: default_config(d, M1PLUS_CONFIG_EDITS), 'config.ini'),
                   *((w, lambda d, w=w: web_page(w, d), w.rsplit('/', 1)[-1]) for w in WEB)]
     for path, fix, name in patch_list:
@@ -3033,8 +3129,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         p = swap_inode(p, path.encode(), target)
         changed_assets[path] = dict(original_sha256=sha(original), sha256=sha(data))
     # Shanling's outdated OpenSSL, curl, zlib and the rest, rebuilt from upstream (docs/third-party.md), as build.py's
-    from thirdparty import install as install_thirdparty
-    p, thirdparty = install_thirdparty(p, out, cat, swap_inode, sq)
+    p, thirdparty = m1_thirdparty().install(p, out, cat, swap_inode, sq)
     pseudo.write_bytes(p)
     (out/'empty').mkdir(exist_ok=True)
     newsq = out/'rootfs.squashfs'

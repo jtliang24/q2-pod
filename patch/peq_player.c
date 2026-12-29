@@ -48,7 +48,6 @@ static struct {
 } carry;
 static int last_id;       /* the instance that played the last block, filtered or passed through */
 static long long last_at; /* now_ns of the last block filtered near its track's end */
-#if !M1PLUS
 /* The stereo stage also runs with EQ off. Only the last played instance can leave its
  * history behind. Move the convolution buffer, never copy it on the audio thread. */
 static stereo_dsp feed_carry;
@@ -84,11 +83,8 @@ static void feed_adopt(player_state *s) {
         stereo_discard(&feed_carry);
     feed_carry_id = 0;
 }
-#endif
 static void leave(player_state *s) {
-#if !M1PLUS
     feed_leave(s);
-#endif
     if (s->id != last_id || s->fresh) return;
     carry.id = 0;
     if (!s->ending || s->dsp.ramp || s->dsp.waiting || s->dsp.current.bypass || !s->dsp.channels)
@@ -97,9 +93,7 @@ static void leave(player_state *s) {
     carry.rate = s->dsp.rate, carry.channels = s->dsp.channels, carry.id = s->id;
 }
 static void adopt(player_state *s) {
-#if !M1PLUS
     feed_adopt(s);
-#endif
     int id = carry.id;
     s->fresh = 0, carry.id = 0; /* one track takes it */
     if (id && id == last_id && carry.rate == s->dsp.rate && carry.channels == s->dsp.channels &&
@@ -126,9 +120,7 @@ static int control(af_instance *af, int command, void *arg) {
          * (0x42b244: at full volume Bluetooth's mute adds the volume filter). Nothing carries. */
         if (!same) s->ending = 0, leave(s);
         *af->data = *in;
-#if !M1PLUS
         if (!same) stereo_reset(&s->stereo, in->rate);
-#endif
         if (in->rate < 8000 || in->rate > 384000 || (in->format & ~63) || dsd()) {
             s->dsp.channels = 0; /* play leaves every block alone */
             return 1;
@@ -136,9 +128,7 @@ static int control(af_instance *af, int command, void *arg) {
         if (!same) {
             peq_load_active(&s->preset);
             peq_reset(&s->dsp, in->rate, in->nch, &s->preset);
-#if !M1PLUS
             if (in->nch == 2) room_setup(&s->stereo, feed_continues(s));
-#endif
             s->fresh = 1;
         }
         af->data->format = AF_FORMAT_FLOAT_LE;
@@ -629,25 +619,18 @@ static af_data *play(af_instance *af, af_data *data) {
         unsigned frames = (unsigned)data->len / (4 * data->nch);
         int fresh = s->fresh;
         if (fresh) adopt(s);
-#if M1PLUS
-        /* only a track played to its end hands its memory on (the EQ's) */
-        if (!s->dsp.current.bypass || s->dsp.ramp || s->dsp.waiting) {
-#else
         static watched feed = { 0, ~0u };
         int level = watch(&feed, CROSSFEED_FILE, data->rate, frames);
         if (!s->dsp.current.bypass || s->dsp.ramp || s->dsp.waiting || level ||
             stereo_on(&s->stereo)) {
-#endif
             double pts = decoded();
             /* A seek, resume or overlapping tail breaks continuity. Drop the old sound
              * from both sides of an EQ slide, keeping the slide and the room buffer. */
             if (sought || (fresh && xf.len)) {
                 memset(s->dsp.current.z, 0, sizeof s->dsp.current.z);
                 if (s->dsp.ramp) memset(s->dsp.next.z, 0, sizeof s->dsp.next.z);
-#if !M1PLUS
                 if (s->stereo.feed.on) xfeed_reset(&s->stereo.feed, data->rate);
                 s->stereo.started = 0;
-#endif
             }
             s->ending = LENGTH > 0 && pts >= 0 && pts > LENGTH - XF_LEAD_S;
             if (s->ending) last_at = now_ns();
@@ -683,7 +666,6 @@ static af_data *play(af_instance *af, af_data *data) {
                 a[0] = a[1];
                 a[1] = left;
             }
-#if !M1PLUS
         /* Process each track once, before crossfade. Don't let the side filter
          * put a stereo tail back into Mono Audio. */
         if ((mixed || !s->stereo.started) && shaping(&s->stereo))
@@ -694,12 +676,10 @@ static af_data *play(af_instance *af, af_data *data) {
             stereo_reset(&s->stereo, data->rate);
             s->stereo.unavailable = unavailable;
         }
-#endif
         /* What may play over full scale here, as the volume after this brings it under. AirPlay's
          * tap comes before that volume. */
         float room = cast ? 1 : volume_after(af);
         s->stereo.cut = 1 - room;
-#if !M1PLUS
         if (data->nch == 2 && !mute) stereo_run(&s->stereo, data->audio, frames, mixed ? 0 : level);
         /* Night Listening (night_listening.c), last of what shapes a track's own sound, so a held
          * tail isn't lifted twice. One lift for every instance: a gapless join carries on. Mute
@@ -711,7 +691,6 @@ static af_data *play(af_instance *af, af_data *data) {
         int quiet = watch(&lift, NIGHT_LISTENING_FILE, data->rate, frames);
         if (mute) quiet = night.on = 0;
         night_run(&night, data->audio, frames, data->nch, data->rate, quiet);
-#endif
         frames = crossfade(s, data->audio, frames, data->nch, data->rate);
         data->len = (int)(frames * 4 * data->nch);
         /* The volume may have risen since Crossfade held these frames back. */
@@ -720,18 +699,13 @@ static af_data *play(af_instance *af, af_data *data) {
         tap(data->audio, frames, data->nch, data->rate);
         if (mute) memset(data->audio, 0, (unsigned)data->len);
     } else if (!s->dsp.channels) {
-#if !M1PLUS
         if (feed_carry_id) feed_adopt(s); /* discard any pending stereo history across DSD */
-#endif
         xf.len = xf.total =
             0; /* DSD or the like plays between: the tail has nothing to mix under */
         cast_tap *cast = cast_live(data->rate, 4096);
         if (cast) cast->dsd = 1; /* played untouched: the app says so */
-    }
-#if !M1PLUS
-    else if (shaping(&s->stereo))
+    } else if (shaping(&s->stereo))
         s->stereo.started = 0; /* a block outside the negotiated format broke continuity */
-#endif
     /* Nothing held (a mix done, a tail dropped, DSD between): the ring goes back, and the next hold
      * callocs it again. ponytail: freed at the first block that finds nothing held, so a tail no
      * block drops (a stop in the hold with nothing played after it, a hold whose next track was
@@ -1628,6 +1602,7 @@ unsigned id3_int(const unsigned char *p, int syncsafe) {
                     : (unsigned)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
 }
 #include "m1plus_peq_player_id3.c"
+#include "m1plus_peq_player_room.c"
 #if !M1PLUS
 void id3_gain(void *s, int size) {
     long long at =

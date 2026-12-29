@@ -259,6 +259,8 @@ MBEDTLS_UNSET = '''
     MBEDTLS_KEY_EXCHANGE_RSA_PSK_ENABLED MBEDTLS_KEY_EXCHANGE_ECDH_ECDSA_ENABLED MBEDTLS_KEY_EXCHANGE_ECDH_RSA_ENABLED
     MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_PSK_ENABLED MBEDTLS_SSL_RENEGOTIATION
 '''.split()
+# Features to add to its default configuration: none for the Q2. tools/m1plus.py turns on thread support.
+MBEDTLS_SET: list[str] = []
 
 
 def build_mbedtls(src, stage, env, log):
@@ -267,6 +269,8 @@ def build_mbedtls(src, stage, env, log):
     # or years off, and past 2038 its 32-bit time wraps.
     for option in MBEDTLS_UNSET:
         run('python3', 'scripts/config.py', 'unset', option, cwd=src, log=log)
+    for option in MBEDTLS_SET:
+        run('python3', 'scripts/config.py', 'set', option, cwd=src, log=log)
     run('make', f'-j{JOBS}', '-C', 'library', 'static', cwd=src,
         env=dict(env.vars, CFLAGS='-O2 -fPIC -ffunction-sections -fdata-sections'), log=log)
     for d in ('include', 'lib'):

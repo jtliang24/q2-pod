@@ -163,7 +163,6 @@ if is_m1plus:
         ('g_power_chargestate', 'pmucharge_status'),
         ('g_screensaver_picture', 'screensaver_picture'),
         ('p_deque_screensaverlist', 'pdeq_screensaverlist'),
-        ('g_playcover_finishflag', 'albumcover_finishflag'),
     ):
         if new in syms:
             syms[old] = syms[new]
@@ -6200,40 +6199,53 @@ for row,pos,closed in ((0,0,True),(1,0,False),(1,2,True)):
     assert (m.sent==[(9,b'{mcl-closegapless\\null}',23,0)] and m.mcl('MCL_PRELOAD')==-1) if closed else (not m.sent and m.mcl('MCL_PRELOAD')==1)
     passed()
 demo=(B/'demo').read_bytes()
-if not is_m1plus and 'WIFI_NAME_CALLS' in SITES:
-    from build import WIFI_NAME_CALLS
-    # Wi-Fi names: the two decoder calls and a saved name's and password's closing quote are the payload's
-    # (patch/wifi_name.c). Stock's own code around each call, on what wpa_supplicant writes for a name: its row on the
-    # Wi-Fi page, the network joined (which stock compares with the row) and the saved name are the name's own bytes.
-    def wifi_names():
-        for address, _, name in WIFI_NAME_CALLS: assert struct.unpack_from('<I',demo,fileoff(demo,address))[0]==jal(payload_syms[name])
-        m=Machine(); sp,gp=0x70008000,GP
-        def run(start,end,saved_gp,**regs):  # part of a stock function: its frame at sp, its gp, the registers it holds there
-            m.word(sp+saved_gp,gp)
-            for r,v in dict(regs,SP=sp,GP=gp).items(): m.u.reg_write(globals()['UC_MIPS_REG_'+r],v)
-            m.u.emu_start(start,end,count=100_000); assert m.u.reg_read(UC_MIPS_REG_PC) in (end-4,end)  # unicorn may name the last one run
-        for escaped,name in ((b'Home',b'Home'),(b'A',b'A'),(b' two words ',b' two words '),(b'x'*32,b'x'*32),(b'100%s',b'100%s'),
-                             (b'a\\"b',b'a"b'),(b'\\"',b'"'),(b'\\"Home\\"',b'"Home"'),(b'a\\\\b',b'a\\b'),(b'end\\\\',b'end\\'),
-                             (b'\\\\x41',b'\\x41'),(b'\\\\\\"',b'\\"'),(b'Sam\\xe2\\x80\\x99s',b'Sam\xe2\x80\x99s'),
-                             (b'\\xd0\\x96'*16,b'\xd0\x96'*16),(b'\\xc4\\xe3',b'\xc4\xe3'),(b'a\\tb\\e',b'a\tb\x1b'),
-                             (b'',b''),(b'\\x00'*8,b'')):  # the last two are hidden networks
+# Wi-Fi names: the two decoder calls and a saved name's and password's closing quote are the payload's
+# (patch/wifi_name.c). Stock's own code around each call, on what wpa_supplicant writes for a name: its row on the
+# Wi-Fi page, the network joined (which stock compares with the row) and the saved name are the name's own bytes.
+# A name with no escape but \xHH and no quote comes out of stock's code, unpatched, as the same bytes.
+def wifi_names():
+    from m1plus import M1PLUS_GP
+    site_patched('WIFI_NAME_CALLS')
+    # V2.3's copies of the four stretches of code are V1.39's, 0x13cd0 up, its frames the same
+    shift,decoder,gp,state=(0x13cd0,0x5d8ecc,M1PLUS_GP,0xa0f3a4) if is_m1plus else (0,0x5c51fc,0xa40120,0xa55d14)
+    ours,stock=Machine(),Machine(patched=False); sp=0x70008000
+    # stock's own C library calls, which the payload's machine never makes: its closing-quote search, and its
+    # decoder's toupper table, indexed from -128
+    table=stock.alloc(4*384); loc=stock.alloc(4); stock.word(loc,table+4*128)
+    for i in range(-128,256): stock.word(table+4*(i+128),ord(chr(i).upper()) if 0<=i<128 else i&0xffffffff)
+    def strchr(a,c): i=stock.raw(a).find(bytes([c])); return a+i if i>=0 else 0
+    for libc,does in (('strchr',strchr),('__ctype_toupper_loc',lambda a,c: loc)):
+        def call(u,address,size,_,does=does):
+            u.reg_write(UC_MIPS_REG_V0,does(u.reg_read(UC_MIPS_REG_A0),u.reg_read(UC_MIPS_REG_A1)))
+            u.reg_write(UC_MIPS_REG_PC,u.reg_read(UC_MIPS_REG_RA))
+        at=next(syms[n] for n in syms if n.split('@')[0]==libc); stock.u.hook_add(UC_HOOK_CODE,call,begin=at,end=at)
+    def run(m,start,end,saved_gp,**regs):  # part of a stock function: its frame at sp, its gp, the registers it holds there
+        m.word(sp+saved_gp,gp)
+        for r,v in dict(regs,SP=sp,GP=gp).items(): m.u.reg_write(globals()['UC_MIPS_REG_'+r],v)
+        m.u.emu_start(start+shift,end+shift,count=100_000)
+        assert m.u.reg_read(UC_MIPS_REG_PC) in (end+shift-4,end+shift)  # unicorn may name the last one run
+    for escaped,name in ((b'Home',b'Home'),(b'A',b'A'),(b' two words ',b' two words '),(b'x'*32,b'x'*32),(b'100%s',b'100%s'),
+                         (b'a\\"b',b'a"b'),(b'\\"',b'"'),(b'\\"Home\\"',b'"Home"'),(b'a\\\\b',b'a\\b'),(b'end\\\\',b'end\\'),
+                         (b'\\\\x41',b'\\x41'),(b'\\\\\\"',b'\\"'),(b'Sam\\xe2\\x80\\x99s',b'Sam\xe2\x80\x99s'),
+                         (b'\\xd0\\x96'*16,b'\xd0\x96'*16),(b'\\xc4\\xe3',b'\xc4\xe3'),(b'a\\tb\\e',b'a\tb\x1b'),
+                         (b'',b''),(b'\\x00'*8,b'')):  # the last two are hidden networks
+        as_stock=b'"' not in name and not re.search(rb'\\[^x]',escaped)
+        for m in (ours,stock) if as_stock else (ours,):
             row=b'aa:bb:cc:dd:ee:ff\t2412\t-40\t[WPA2-PSK-CCMP][ESS]\t'+escaped+b'\n'
-            m.u.mem_write(sp+0x40,row+b'\0'); m.word(sp+0x31c,0x5c51fc)
-            run(0x5c7284,0x5c72e8,0x38,S3=sp+0x40,S6=sp+0x40+row.rindex(b'\t'),S4=0)
+            m.u.mem_write(sp+0x40,row+b'\0'); m.word(sp+0x31c,decoder)
+            run(m,0x5c7284,0x5c72e8,0x38,S3=sp+0x40,S6=sp+0x40+row.rindex(b'\t'),S4=0)
             assert m.raw(sp+0x144)==name,(escaped,m.raw(sp+0x144))
             m.u.mem_write(syms['g_wifiStatus'],bytes(0xf8)); m.u.mem_write(syms['g_wifiStatus']+0x12,escaped)
-            m.word(0xa55d14,2); out=m.alloc(256)
+            m.word(state,2); out=m.alloc(256)
             assert m.call(address=syms['networkGetConnectName'],args=(out,0,0,0),gap=0)==1 and m.raw(out)==name,(escaped,m.raw(out))
             if not name or min(name)<32 or max(name)>126: continue  # the supplicant saves such a name in hex, stock's to read
             for key,start,end,ptr in ((b'ssid="',0x5c8a48,0x5c8aa8,'S2'),(b'psk="',0x5c8bc4,0x5c8c18,'V0')):
                 block=b'network={\n\t'+key+name+b'"\n\tkey_mgmt=WPA-PSK\n}\nnetwork={\n\tssid="B"\n}\n'
                 conf=m.alloc(256); m.u.mem_write(conf,block+b'\0')
-                run(start,end,0x10,**{'V0':0,'S0':sp+0x98,ptr:conf+block.index(key)})
+                run(m,start,end,0x10,**{'V0':0,'S0':sp+0x98,ptr:conf+block.index(key)})
                 assert m.raw(sp+0x98)==name,(key,name,m.raw(sp+0x98))
-        passed()
-    wifi_names()
-else:
-    not_ported('Wi-Fi names with backslashes and quotes (WIFI_NAME_CALLS is Q2 only)')
+    passed()
+wifi_names()
 if 'SHUFFLE_CALL' in SITES:
     # Shuffle: the patched mclNextSong call runs the stock pick, then plays the Play next track once.
     site_patched('SHUFFLE_CALL')
@@ -6329,13 +6341,156 @@ if 'BT_INIT' in SITES:  # with BT_PARAMS, BT_STATUS and BT_AUTOLINK
     assert 'checkPairDev' not in [c[0] for c in link.calls]; passed()
 else:
     not_ported('Bluetooth callbacks before the control thread, and a link that comes in during a connect (BT_INIT, BT_STATUS not patched in V2.3)')
-    not_ported("2.0.6 the receiver prompt's ask before a phone interrupts (BT_RECEIVE_OPEN) and Hide Track Info (BT_TRACK): V2.3's sites not pinned")
+if is_m1plus:
+    not_ported("2.0.6 Hide Track Info (BT_TRACK): V2.3's sites not pinned")
+    site_patched('BT_SERVICE'); site_patched('BT_RECEIVE_OPEN')
+    class BtReceiveMachine(BtLinkMachine):
+        def __init__(self,answer=4,change=''):
+            super().__init__([(a_mac,3)])
+            self.answer=answer; self.change=change; self.asks=0
+            self.present.add('/mnt/data/config.ini')
+            self.byte(syms['g_bluetoothflag'],1); self.byte(syms['bt_linkstatus'],1)
+            self.word(syms['bt_showcoding'],3); self.word(PLAY_STATUS,2); self.word(O['MCL_TYPE'],1)
+            self.handlers.pop(syms['mclGetPlayStatus'],None)
+            self.handlers[syms['strcmp@GLIBC_2.0']]='strcmp'
+            self.handlers[payload_syms['confirm_over']]='stock_receive_prompt'
+            self.handlers[syms['navigator_to']]='one:receive'
+        def hook(self,u,addr,size,_):
+            if addr==syms['getBtService']:
+                self.returns(self.service,clobber=True); return
+            if addr==payload_syms['confirm_over']:
+                self.asks+=1
+                assert self.text(u.reg_read(REGS[0]))=='Receive Bluetooth audio?' and self.text(u.reg_read(REGS[1]))=='Accept'
+                assert not self.get(syms['bt__recv_pageflag']) and not self.get(syms['bt_showcoding'])
+                if self.change=='disconnect':
+                    self.links.clear(); self.byte(syms['bt_linkstatus'],0)
+                elif self.change=='replacement':
+                    self.links=[[b_mac,3]]; self.word(syms['bt_showcoding'],7)
+                elif self.change=='reconnect':
+                    self.service=1
+                    self.nested(payload_syms['headset_bt_service'],self.string(a_mac),0,0,0)
+                self.returns(self.answer,clobber=True); return
+            super().hook(u,addr,size,_)
+        def receive(self):
+            self.byte(syms['bt__recv_pageflag'],1)
+            self.call(address=payload_syms['headset_bt_receive'],args=(self.string('bluetoothrecv_page'),0,0,0),gap=0)
+            return [self.text(c[1]) for c in self.calls if c[0]=='one:receive']
+    for enabled,want in ((1,[0,1,2,3]),(0,[0,0,2,2])):
+        receiver=BtReceiveMachine(); receiver.config['BTRECEIVE']=str(enabled)
+        for receiver.service,expected in enumerate(want):
+            assert receiver.call(address=payload_syms['headset_bt_service'],args=(receiver.string(a_mac),0,0,0),gap=0)==expected
+        passed()
+    for answer,change,coding in ((4,'',0),(0,'',0),(10,'',3),(10,'disconnect',0),(10,'replacement',7),(10,'reconnect',0)):
+        receiver=BtReceiveMachine(answer,change)
+        assert receiver.call(address=syms['judge_outputdevice'],args=(0,0,0,0),gap=0)==2
+        assert receiver.receive()==(['bluetoothrecv_page'] if answer==10 and not change else [])
+        assert receiver.asks==1 and receiver.get(syms['bt_showcoding'])==coding
+        if answer!=10:
+            assert not receiver.receive() and receiver.asks==1
+            # The stock fallback uses bt_linkstatus and bt_showcoding to choose Bluetooth (2).
+            assert receiver.call(address=syms['judge_outputdevice'],args=(0,0,0,0),gap=0)==0
+        passed()
+    receiver=BtReceiveMachine(); receiver.word(PLAY_STATUS,3)
+    assert receiver.receive()==['bluetoothrecv_page'] and not receiver.asks; passed()
+    # Pairing (2.0.7): the prompt callback hands over the whole code, the dialog closes when its pairing ends, and the
+    # answer goes to the agent on libbtctl's own loop. V2.3's callback and timer run around the payload's two sites.
+    site_patched('BT_PROMPT'); site_patched('BT_PAIR_CODE')
+    from build import fileoff; from m1plus import M1PLUS_GP; built=(B/'demo').read_bytes()
+    assert struct.unpack_from('<I',built,fileoff(built,0x4d2658))[0]==0x08000000|payload_syms['headset_pair_prompt']>>2  # a j: $ra is the caller's
+    assert 0x4cfd98+4+4*(struct.unpack_from('<I',built,fileoff(built,0x4cfd98))[0]&0xffff)==0x4cfdc0  # past btctl_reply
+    btctl_syms=symbols(B/'libbtctl.so'); BTCTL_AT=0x6000000
+    def import_slot(name): return next(int(l.split()[0],16) for l in run('readelf','-AW',B/'stock-demo').splitlines() if l.split()[-1:]==[name])
+    REPLY_SLOT,PROMPT_SLOT=import_slot('btctl_reply'),import_slot('btctl_set_prompt_callback')
+    class PairMachine(BtLinkMachine):
+        def __init__(self,answer=10,during=lambda pm:None):
+            super().__init__([]); self.answer=answer; self.during=during; self.idle=[]
+            self.mock('dialog_quit','awake_screen','getFormatString')
+            self.u.mem_map(BTCTL_AT,0x50000)  # libbtctl as loaded: the payload finds its loop from demo's resolved slot
+            self.word(PROMPT_SLOT,BTCTL_AT+btctl_syms['btctl_set_prompt_callback']); self.word(BTCTL_AT+btctl_syms['main_context'],1)
+            self.handlers[BTCTL_AT+btctl_syms['g_idle_add_alone']]='idle_add'
+            self.word(REPLY_SLOT,0x1000020); self.handlers[0x1000020]='btctl_reply'
+            self.handlers[syms['navigator_to_with_context']]='pair_dialog'
+            self.handlers[int(manifest['patch_symbols']['stock_ui_load_trampoline'],16)]='pair_load'  # the dialog's asset
+            self.dialog=self.node('dialog','confirminfo_dialog'); self.other=self.node('window','screensaver_page'); self.top=self.other
+        def hook(self,u,addr,size,_):
+            name=self.handlers.get(addr)
+            if name=='idle_add': self.idle.append((u.reg_read(REGS[0]),u.reg_read(REGS[1]))); self.returns(1,clobber=True); return
+            if name=='pair_load': self.returns(self.dialog,clobber=True); return
+            if name=='pair_dialog':
+                self.calls.append((name,self.text(u.reg_read(REGS[0])),u.reg_read(REGS[1])))
+                self.top=self.dialog; self.nested(HOOKS['ui_loader_load_widget_with_parent'][0],u.reg_read(REGS[0]),0)
+                self.during(self); self.top=self.other; self.returns(self.answer,clobber=True); return
+            super().hook(u,addr,size,_)
+        running=False
+        def reached(self,f,*args):  # on its own, or from the dialog's own loop
+            if self.running: self.nested(f,*args)
+            else: self.call(address=f,args=(*args,0,0,0,0)[:4],gap=0,clear=False)
+        def status(self,kind,mac): self.reached(payload_syms['headset_bt_status'],kind,self.string(mac),0,0)
+        def prompt(self,code='012345'): self.reached(O['BT_PROMPT_CB'],5,self.string(code),0,0)
+        def poll(self): self.reached(payload_syms['headset_poll'])
+        def timer(self):  # on_wm_timer_dialogresponse from its read of the pending byte, its frame at sp, to past the prompt
+            sp=0x70008000; self.word(sp+0x18,M1PLUS_GP); self.running=True
+            for r,v in ((UC_MIPS_REG_SP,sp),(UC_MIPS_REG_GP,M1PLUS_GP),(UC_MIPS_REG_S1,0),(UC_MIPS_REG_S2,0x5a5a)): self.u.reg_write(r,v)
+            self.u.emu_start(0x4cfcd0,0x4cfdc8,count=self.budget); self.running=False
+            assert self.u.reg_read(UC_MIPS_REG_PC) in (0x4cfdc4,0x4cfdc8) and self.u.reg_read(UC_MIPS_REG_SP)==sp and self.u.reg_read(UC_MIPS_REG_GP)==M1PLUS_GP
+        def control(self):  # libbtctl's loop runs what was queued; the replies it sends
+            before=len(self.calls)
+            while self.idle:
+                fn,data=self.idle.pop(0); assert self.call(address=fn,args=(data,0,0,0),gap=0,clear=False)==0
+            return [(c[1],self.text(c[2])) for c in self.calls[before:] if c[0]=='btctl_reply']
+        def shown(self): return [c for c in self.calls if c[0]=='pair_dialog']
+        def closed(self): return [c[1:3] for c in self.calls if c[0]=='dialog_quit']
+        def replied(self): return [c for c in self.calls if c[0]=='btctl_reply']
+    INFO=syms['promptinfo_bt']
+    # Another prompt type leaves the record alone; the code's pending byte is set after its digits, all six.
+    pm=PairMachine(); published=[]
+    assert pm.call(address=O['BT_PROMPT_CB'],args=(1,pm.string('123456'),0,0),gap=0)==0 and not pm.get(INFO)
+    pm.u.hook_add(UC_HOOK_MEM_WRITE,lambda u,*_:published.append(pm.text(INFO+8)),begin=INFO,end=INFO)
+    assert pm.call(address=O['BT_PROMPT_CB'],args=(5,pm.string('012345'),0,0),gap=0)==1
+    assert published==['012345'] and pm.get(INFO)==1 and pm.get(INFO+4)==5 and pm.get(payload_syms['bt_pairing'])==2; passed()
+    # Accept and Cancel, by stock's timer: one dialog with stock's page, no reply from the UI thread, one from the loop.
+    # Back's answers (0 pressed, 4 held) refuse as Cancel does.
+    for answer in (10,11,4,0):
+        pm=PairMachine(answer); pm.status(3,a_mac); pm.prompt(); pm.timer()
+        assert [c[1] for c in pm.shown()]==['dialog/confirminfo_dialog'] and pm.shown()[0][2]==0x70008020 and not pm.replied()
+        assert pm.control()==[(5,'yes' if answer==10 else 'no')] and not pm.closed()
+        pm.timer(); assert len(pm.shown())==1; passed()  # the byte is taken: nothing shows twice
+    # The other side leaves: Disconnected (4), its removal (2: Bluetooth turned off), or both. The dialog closes once,
+    # as Return, and nothing is answered. Under another window it waits to be on top again.
+    for events in ((4,),(2,),(4,2)):
+        def leave(k):
+            top,k.top=k.top,k.other
+            for e in events: k.status(e,a_mac)
+            k.poll(); assert not k.closed()
+            k.top=top; k.poll(); k.poll()
+        pm=PairMachine(4,leave); pm.status(3,a_mac); pm.prompt(); pm.timer()
+        assert pm.closed()==[(pm.dialog,4)] and not pm.idle and not pm.replied(); passed()
+        # ... before the timer shows it: no dialog at all
+        pm=PairMachine(); pm.status(3,a_mac); pm.prompt(); [pm.status(e,a_mac) for e in events]; pm.timer()
+        assert not pm.shown() and not pm.idle; passed()
+        # ... after Accept, before the loop runs the answer: not sent
+        pm=PairMachine(); pm.status(3,a_mac); pm.prompt(); pm.timer(); [pm.status(e,a_mac) for e in events]
+        assert pm.control()==[]; passed()
+    # The removal frees its own link alone: a's, already disconnected, comes late, when b holds a's slot and its prompt
+    # is up, and c, a device found by the search, was never linked. b's prompt stays and its answer goes.
+    def late(k): k.status(2,a_mac); k.status(2,'CC:CC:CC:CC:CC:CC'); k.poll()
+    pm=PairMachine(10,late); pm.status(3,a_mac); pm.status(4,a_mac); pm.status(3,b_mac); pm.prompt(); pm.timer()
+    assert len(pm.shown())==1 and not pm.closed() and pm.control()==[(5,'yes')]
+    links=[pm.text(payload_syms['bt_pairing']+12+18*i) for i in range(2)]; assert sorted(links)==['',b_mac]; passed()
+    # A link removed with no Disconnected gives its slot back, so a later prompt still knows whose it is.
+    pm=PairMachine(4,lambda k:(k.status(4,b_mac),k.poll())); pm.status(3,a_mac); pm.status(2,a_mac); pm.status(3,b_mac); pm.prompt(); pm.timer()
+    assert pm.closed()==[(pm.dialog,4)]; passed()
+    # A second code while the first is up closes it unanswered; the next timer pass shows the new one and answers it.
+    def again(k): k.during=lambda _:None; k.prompt('654321'); k.poll()
+    pm=PairMachine(10,again); pm.status(3,a_mac); pm.prompt(); pm.timer()
+    assert pm.closed()==[(pm.dialog,4)] and not pm.idle and pm.text(INFO+8)=='654321'
+    pm.timer(); assert len(pm.shown())==2 and pm.control()==[(5,'yes')]; passed()
 # Bluetooth volume runs through the shared hook, on M1 Plus too, where V2.3's
 # mclSetVol sets the DAC and Bluetooth's gain in one (HOOKS['mclSetBtVol'] is that entry). Mock only
 # headset I/O and stock gain; device_set_volume itself executes its native output routing.
 # V2.3 keeps Bluetooth's level apart from the jacks' g_volume (test/m1plus/build.py pins it).
 BTVOL='g_btvolume' if is_m1plus else 'g_volume'
-if 'mclSetOutputWay' in HOOKS:  # with write_int_config
+if not is_m1plus:  # with write_int_config; M1 Plus's two levels: VolumeSaveMachine and OutMachine, below
     class OutputVolumeMachine(Machine):
         def __init__(self,config=(),links=()):
             super().__init__(); self.way=0; self.config.update(config); self.present.add('/mnt/data/config.ini')
@@ -6389,9 +6544,6 @@ if 'mclSetOutputWay' in HOOKS:  # with write_int_config
         ov=OutputVolumeMachine({'BT_VOLUME':value}); assert ov.output(1)==20; passed()
     ov=OutputVolumeMachine(); ov.output(1); ov.save(7,'OTHER','VOLUME'); ov.save(8,'PLAYSET','OTHER')
     assert ov.config=={'VOLUME':'7','OTHER':'8'}; passed()  # other writes keep their section/key
-else:
-    not_ported('1.9.6 Per-device Bluetooth volume: V2.3 keeps a native Bluetooth level in BTVOLUME')
-# M1 Plus: native, V2.3 keeps Bluetooth's level apart ([PLAYSET] BTVOLUME, btsource_volume), above.
 
 class BtVolumeMachine(Machine):
     def __init__(self,link=True):
@@ -6416,6 +6568,7 @@ class BtVolumeMachine(Machine):
             if ret==0: self.absolute=a
         self.returns(ret)
     def volume(self,left,right):
+        if is_m1plus and max(left,right)<=100: self.byte(syms[BTVOL],max(0,left,right))  # V2.3 stores Bluetooth's level, then applies it
         self.call(address=HOOKS['mclSetBtVol'][0],args=(left,right,0,0),gap=0)
         return [(signed(c[1]),signed(c[2])) for c in self.calls if c[0]=='stock_btvol']
     def writes(self): return [c[1] for c in self.calls if c[0]=='btctl_transport_set_volume']
@@ -6495,6 +6648,151 @@ for way,soft in ((0,0),(1,0),(2,0),(2,1)):
     assert usb==([(20,20)] if soft else [(100,100)]) if way==2 else not usb
     assert b.writes()==([25] if way==1 else [])
     assert any(c[0]=='notifyVolume' for c in b.calls); passed()
+
+if is_m1plus:
+    # A volume change is saved once it has settled (output_volume.c): V2.3's volume dialog saves each step through
+    # write_int_config, whose hook holds PLAYSET VOLUME and BTVOLUME for 3 s (VOLUME_SAVE_MS). V2.3 names the level, so
+    # the jacks' and Bluetooth's are held apart whatever the output. Every other key goes straight to V2.3's writer.
+    STEP_UP,STEP_DOWN=0x47e968,0x47eacc  # on_volume_tsup_fun's two, pinned in test/m1plus/build.py
+    CONFIG_INI='/mnt/data/config.ini'
+    class VolumeSaveMachine(BtVolumeMachine):
+        def __init__(self,way=1,jacks=20,bt=20,link=False,config=(),links=()):
+            super().__init__(link=link); self.way=way; self.config.update(config); self.present.add(CONFIG_INI)
+            self.links=[list(x) for x in links]; self.saved=[]; self.sent=[]; self.fail=0
+            self.word(syms['g_volume'],jacks); self.word(syms['g_btvolume'],bt); self.word(syms['g_headset_output'],2 if way==1 else 0)
+            self.word(syms['g_maxvolume'],100); self.byte(syms['g_output_way'],0)
+            self.handlers.pop(syms['write_int_config'])
+            for name,label in (('write_int_config','write_config'),('mclSetOutputWay','output')): self.handlers[syms[name]+12]='lv:'+label  # past a hook
+            for name in ('standby','reboot','checkfw'): self.handlers[payload_syms[f'stock_{name}_trampoline']]='lv:'+name
+            for name in ('getBtLinkSize','getBtLinkItem'): self.handlers[syms[name]]='lv:'+name
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if name=='stock_btvol': self.sent.append((self.way,signed(u.reg_read(REGS[0])),signed(u.reg_read(REGS[1]))))
+            if not name.startswith('lv:'): return super().hook(u,address,size,unused)
+            a,b,c=[u.reg_read(r) for r in REGS[:3]]; name=name[3:]; ret=0; self.calls.append((name,a,b,c))
+            if name=='write_config':  # past the hook: V2.3's writer, as it hands a value to toolsWriteConfig
+                if self.fail: ret=1
+                else: self.saved.append((self.text(b),self.text(c),signed(a))); self.config[self.text(c)]=str(signed(a))
+            elif name=='output': self.way=a; ret=1
+            elif name=='getBtLinkSize': ret=len(self.links)
+            elif name=='getBtLinkItem' and 0<=signed(a)<len(self.links): self.word(b,self.links[a][1]); self.u.mem_write(c,self.links[a][0].encode()+b'\0')
+            self.returns(ret)
+        def step(self,entry,clear=True): self.call(address=entry,args=(self.top or self.node('dialog','volume_dialog'),0,0,0),gap=0,clear=clear)
+        def write(self,value,section,key):
+            return self.call(address=syms['write_int_config'],args=(value,self.string(section),self.string(key),0),gap=0)
+        def flush(self): self.call(address=payload_syms['volume_save_flush'],args=(0,0,0,0),gap=0)
+        def level(self,name): return self.get(syms[name])
+        def take(self): got,self.saved=self.saved,[]; return got
+    for way,name,key in ((1,'g_btvolume','BTVOLUME'),(0,'g_volume','VOLUME')):
+        lev=VolumeSaveMachine(way,jacks=39,bt=39)
+        for _ in range(3): lev.step(STEP_UP); lev.poll(100)
+        assert lev.level(name)==42 and lev.take()==[]  # three steps: none on the flash yet
+        lev.poll(2800); assert lev.take()==[]
+        lev.poll(100); assert lev.take()==[('PLAYSET',key,42)]  # then the last one, once
+        lev.poll(4000); assert lev.take()==[]; passed()
+        lev.step(STEP_DOWN); lev.present.discard(CONFIG_INI); lev.poll(4000); assert lev.take()==[]  # Reset Settings: no file of this one key
+        lev.present.add(CONFIG_INI); lev.poll(4000); assert lev.take()==[]; passed()
+        lev.step(STEP_UP); lev.fail=1; lev.poll(3000); lev.fail=0; lev.poll(2900); assert lev.take()==[]  # a failed write is tried again
+        lev.poll(100); assert lev.take()==[('PLAYSET',key,42)]; passed()
+    # The jacks' level saved while Bluetooth plays (SyncLink, the Max Volume page) stays the jacks', and both are held.
+    lev=VolumeSaveMachine(1); lev.write(55,'PLAYSET','VOLUME'); lev.write(35,'PLAYSET','BTVOLUME'); lev.take(); lev.flush()
+    lev2=VolumeSaveMachine(1); lev2.write(35,'PLAYSET','BTVOLUME'); lev2.write(55,'PLAYSET','VOLUME'); lev2.write(36,'PLAYSET','BTVOLUME'); lev2.poll(3000)
+    assert lev.config['VOLUME']==lev2.config['VOLUME']=='55' and lev.config['BTVOLUME']=='35' and lev2.config['BTVOLUME']=='36'; passed()
+    # Every other key is written as it was: at once, V2.3's result returned, Wi-Fi's switch included (Smart Wi-Fi's own toggles aside).
+    lev=VolumeSaveMachine(1)
+    for section,key in (('SYSSET','WIFI'),('PLAYSET','MAXVOLUME'),('PLAYSET','BOOTVOLUME'),('OTHER','VOLUME'),('OTHER','BTVOLUME'),('Q2POD','AIRVOL')):
+        assert lev.write(7,section,key)==0 and lev.take()==[(section,key,7)],key
+        lev.fail=1; assert lev.write(7,section,key)==1 and lev.take()==[],key; lev.fail=0
+        hint=['/run/q2-wifi-first']*(key=='WIFI')  # the user's Wi-Fi switch drops Smart Wi-Fi's first channel, in RAM
+        assert [lev.text(c[1]) for c in lev.calls if c[0].startswith(('unlink','remove','access'))]==hint,key
+    passed()
+    # Each ordinary end writes a change made just before it: power-off (into_poweroff's save), Restart, the card update's dialog
+    # and Standby, before stock's part runs.
+    for entry in ('save_memoryplay_info','device_reboot','dialog_cardupdate_dialog_init','toolsIntoStandby'):
+        for way,key in ((1,'BTVOLUME'),(0,'VOLUME')):
+            lev=VolumeSaveMachine(way); lev.handlers.pop(syms['save_memoryplay_info'],None); lev.handlers[payload_syms['stock_savequeue_trampoline']]='lv:savequeue'
+            for n in ('wdt_set','rtc_alarm','resume_checkpoint'):
+                if n in payload_syms: lev.handlers[payload_syms[n]]=n
+            lev.step(STEP_UP); lev.poll(50); assert lev.take()==[]
+            lev.call(address=HOOKS[entry][0],args=(0,0,0,0),gap=0)
+            assert lev.take()==[('PLAYSET',key,21)],(entry,key)
+            did_=[c[0] for c in lev.calls if c[0] in ('write_config','standby','reboot','checkfw')]
+            assert did_==['write_config']+({'device_reboot':['reboot'],'dialog_cardupdate_dialog_init':['checkfw'],'toolsIntoStandby':['standby']}.get(entry,[])),did_; passed()
+
+if is_m1plus:
+    # Each Bluetooth device keeps its own level (bt_volume.c, output_volume.c). V2.3's set_outputchannel, set_devicevolume,
+    # SyncLink's responseSetVolume and the volume dialog run as they are; sent: each level past the hook on mclSetVol, with
+    # the output it went to. set_outputchannel sets no volume itself, so what an output change sends is the hook's.
+    KEY_A,KEY_B='BTVA0A1A2A3A4A5','BTVB0B1B2B3B4B5'
+    DEV_A,DEV_B=('A0:A1:A2:A3:A4:A5',3),('B0:B1:B2:B3:B4:B5',3); LEVELS={'BTVOLUME':'90',KEY_A:'60',KEY_B:'20'}
+    class OutMachine(VolumeSaveMachine):
+        def __init__(self,way=0,jacks=30,links=(),config=LEVELS,**k):
+            super().__init__(way,jacks=jacks,links=links,config=config,**k)
+            self.handlers.pop(syms['config_outputchannel'],None); self.mock('mclSetHeadsetMode','mclSetDacPwr','mclSetPcmMode','mclSetMute','freeCommonDataStruct')
+        def out(self,output):  # headset_output: 0 the 3.5 mm jack, 2 Bluetooth
+            self.word(syms['g_headset_output'],output); self.sent=[]
+            self.call(address=syms['config_outputchannel'],args=(output,2,1,0),gap=0); return self.sent
+        def set(self,level): self.sent=[]; self.call(address=syms['device_set_volume'],args=(level,1,0,0),gap=0); return self.sent
+        def mcl(self,left,right): self.sent=[]; self.call(address=HOOKS['mclSetBtVol'][0],args=(left,right,0,0),gap=0); return self.sent
+        def pass_(self,ms): self.sent=[]; self.poll(ms); return self.sent
+    # Bluetooth comes and goes, one device and the other: each its own level, the jacks theirs, V2.3's variables apart
+    lev=OutMachine(links=[DEV_A]); assert lev.out(2)==[(1,60,60)] and lev.level('g_btvolume')==60 and lev.level('g_volume')==30
+    assert lev.out(2)==[]  # no change: nothing sent
+    assert lev.out(0)==[(0,30,30)]; lev.links=[list(DEV_B)]; assert lev.out(2)==[(1,20,20)] and lev.out(0)==[(0,30,30)]
+    lev.links=[list(DEV_A)]; assert lev.out(2)==[(1,60,60)]; lev.poll(4000); assert lev.take()==[]; passed()  # known devices: nothing to save
+    # Another device linked in with the output still Bluetooth: V2.3 applies the last one's level, which never gets through
+    lev=OutMachine(links=[DEV_A]); lev.out(2); lev.poll(600); lev.links=[list(DEV_B)]
+    assert lev.set(60)==[(1,20,20)] and lev.level('g_btvolume')==20 and all(max(s[1:])<=20 for s in lev.pass_(600))
+    lev.links=[list(DEV_A)]; assert lev.set(20)==[(1,20,20)] and lev.pass_(600)==[(1,60,60)] and lev.pass_(600)==[]; passed()  # a louder one's at the next look
+    lev.links=[list(DEV_B)]; assert lev.pass_(600)==[(1,20,20)]; lev.links=[]; assert lev.pass_(600)==[] and lev.level('g_btvolume')==20; passed()
+    # A change still held as its device drops, or is replaced, goes under that device; the next device's own is left alone
+    for after in ((),(DEV_B,)):
+        lev=OutMachine(links=[DEV_A]); lev.out(2); lev.step(STEP_UP); lev.poll(50); lev.links=[list(x) for x in after]; assert lev.take()==[]
+        if after: lev.poll(600)
+        else: assert lev.out(0)==[(0,30,30)]
+        assert lev.take()==[('Q2POD',KEY_A,61)] and lev.config[KEY_B]=='20'; passed()
+    lev=OutMachine(links=[DEV_A]); lev.out(2); lev.poll(600); lev.links=[list(DEV_B)]; lev.sent=[]; lev.step(STEP_UP); lev.poll(4000)  # the step lands on B, at B's level
+    assert lev.config[KEY_A]=='60' and lev.config[KEY_B]=='20' and all(s[1]<=20 for s in lev.sent); passed()
+    # A device with no level yet: the lower of BTVOLUME and the jacks' level as it is now (Startup Volume isn't saved), which
+    # stays its own however loud the jacks are later
+    for shared,jacks,want in (('90',30,30),('10',30,10),(None,80,50)):
+        lev=OutMachine(links=[DEV_A],jacks=jacks,config={'VOLUME':'95',**({'BTVOLUME':shared} if shared else {})})
+        assert lev.out(2)==[(1,want,want)]; lev.poll(3000); assert lev.take()==[('Q2POD',KEY_A,want)]
+        lev.out(0); lev.word(syms['g_volume'],95); assert lev.out(2)==[(1,want,want)]; passed()
+    # Not known yet, then known: the lower level until the look, then its own
+    lev=OutMachine(jacks=30); assert lev.out(2)==[(1,30,30)]; lev.links=[list(DEV_A)]; assert lev.pass_(600)==[(1,60,60)] and lev.take()==[]; passed()
+    # Max Volume caps what is loaded; the cap isn't saved as the device's level, known or new
+    lev=OutMachine(links=[DEV_A]); lev.word(syms['g_maxvolume'],40); assert lev.out(2)==[(1,40,40)]; lev.poll(4000); lev.out(0)
+    assert lev.take()==[]; lev.word(syms['g_maxvolume'],100); assert lev.out(2)==[(1,60,60)]
+    lev=OutMachine(links=[DEV_A],jacks=80,config={'BTVOLUME':'70'}); lev.word(syms['g_maxvolume'],40); lev.out(2); lev.poll(4000); assert lev.level('g_btvolume')==40 and lev.take()==[]; passed()
+    # On Bluetooth no more than the device's level: the jacks' from SyncLink, DLNA or the USB volume mode page. Lower passes
+    # (AirPlay's receiver scales it), and so does the player's full scale. The jacks' output is not held.
+    lev=OutMachine(links=[DEV_B],jacks=90); lev.out(2)
+    assert lev.mcl(90,90)==[(1,20,20)] and lev.mcl(10,10)==[(1,10,10)] and lev.mcl(0,90)==[(1,0,20)] and lev.mcl(255,255)==[(1,255,255)]
+    req=lev.alloc(0x20); lev.word(req+0xc,100); lev.word(req+0x10,90); lev.sent=[]
+    lev.call(address=0x50f59c,args=(req,0,0,0),gap=0); assert lev.sent==[(1,20,20)] and lev.level('g_volume')==90  # responseSetVolume
+    lev.poll(3000); assert lev.config['VOLUME']=='90' and lev.config[KEY_B]=='20' and lev.level('g_btvolume')==20
+    lev.out(0); assert lev.mcl(90,90)==[(0,90,90)] and lev.mcl(90,40)==[(0,90,40)]; passed()
+    # A jack pulled while stopped: Bluetooth's level is stepped before it plays, and the DAC stays at the jacks'
+    lev=OutMachine(links=[DEV_A]); lev.out(2); lev.out(0); lev.word(syms['g_headset_output'],2); lev.sent=[]; lev.step(STEP_UP)
+    assert lev.sent==[(0,30,30)] and lev.level('g_btvolume')==61 and lev.out(2)==[(1,61,61)] and lev.config[KEY_A]=='61'; passed()
+    # A helper's gain on Bluetooth (stations, sources, card games) is Bluetooth's, not the jacks', Control Device Volume on or off
+    bt_gain=lambda lv: lev.call(address=payload_syms['headset_gain'],args=(0,0,0,0),gap=0)
+    for link,want in ((False,20),(True,100)):
+        lev=OutMachine(links=[DEV_B],jacks=90,link=link); lev.out(2); lev.poll(600); assert bt_gain(lev)==want,link
+        lev.out(0); assert bt_gain(lev)==90
+    lev.out(2); lev.sent=[]; lev.call(address=payload_syms['dac_take'],args=(0,0,0,0),gap=0); assert lev.absolute==25  # 20 of 100, never 90
+    lev=OutMachine(links=[DEV_A],jacks=10); lev.out(2); lev.sent=[]; lev.call(address=payload_syms['dac_take'],args=(0,0,0,0),gap=0); assert lev.sent==[(1,60,60)]; passed()
+    # Control Device Volume on: a new headset's own volume is not read as a key press, and it is sent its saved level
+    lev=OutMachine(links=[DEV_A],link=True); lev.out(2); lev.poll(600); assert lev.absolute==76
+    lev.links=[list(DEV_B)]; lev.absolute=127; lev.poll(450); lev.poll(450); assert lev.absolute==25; lev.poll(4000)
+    assert lev.take()==[] and lev.config[KEY_A]=='60' and lev.config[KEY_B]=='20'
+    lev.absolute=38; lev.poll(450); lev.poll(3000); assert lev.take()==[('Q2POD',KEY_B,30)]; passed()  # its own keys then are
+    # Power-off, Restart, an update and Standby with a held change: under the device's key
+    for entry in ('save_memoryplay_info','device_reboot','dialog_cardupdate_dialog_init','toolsIntoStandby'):
+        lev=OutMachine(links=[DEV_A]); lev.out(2); lev.handlers.pop(syms['save_memoryplay_info'],None); lev.handlers[payload_syms['stock_savequeue_trampoline']]='lv:savequeue'
+        lev.step(STEP_DOWN); assert lev.take()==[]; lev.call(address=HOOKS[entry][0],args=(0,0,0,0),gap=0)
+        assert lev.take()==[('Q2POD',KEY_A,59)],entry; passed()
 
 # Screen off, the UI loop idles SCREEN_OFF_SLEEP_MS before stock's own pacing; screen on, stock alone.
 sleep_hook=HOOKS['main_loop_sleep_default'][0]
@@ -10011,6 +10309,8 @@ if is_m1plus:
                 if url.startswith('file://') and url not in self.art_sources:
                     self.calls.append(('widget_load_image',u.reg_read(UC_MIPS_REG_A0),u.reg_read(UC_MIPS_REG_A1)))
                     self.returns(-1,clobber=True); return
+            if self.handlers.get(address)=='access@GLIBC_2.0':
+                self.returns(0 if 'file://'+self.text(u.reg_read(UC_MIPS_REG_A0)) in self.art_sources else -1,clobber=True); return
             return super().hook(u,address,size,unused)
     m=HomeArtworkMachine(); m.open(); m.top=m.home
     record=m.items(m.get(syms['mcl_pdeqplaylist']))[0]
@@ -10043,6 +10343,19 @@ if is_m1plus:
     m.word(record+O['REC_PATH'],m.string(book))
     assert home_cover(book,4)==placeholder
     passed()
+    # A Tidal song (play type 0xf1): V2.3's album_tidal.jpg once the cover thread's fetch was of this song's image and is
+    # done; before that the last album's cover never shows.
+    TIDAL='file:///tmp/album_tidal.jpg'; TIDAL_ROWS=(('11','aa-1'),('12','aa-1'),('13','bb-2'))
+    m=HomeArtworkMachine(); m.open(); m.top=m.home; m.art_sources={TIDAL,'file:///tmp/coverpic.jpg'}
+    record=m.items(m.get(syms['mcl_pdeqplaylist']))[0]; m.handlers[syms['tidalDownloadImage']]='tidalDownloadImage'
+    m.mock('access@GLIBC_2.0'); m.word(O['MCL_TYPE'],0xf1)
+    def tidal_song(i,kind=7,fetch=True):
+        m.word(record+O['REC_TIDAL_ID'],m.string(TIDAL_ROWS[i][0])); m.word(record+O['REC_COVER'],m.string(TIDAL_ROWS[i][1])); m.word(record+O['REC_ALBUM'],m.string('Album '+TIDAL_ROWS[i][1]))
+        if fetch: m.call(address=payload_syms['tidal_cover_get'],args=(m.string(TIDAL_ROWS[i][1]),320,320,m.string('/tmp/x')),gap=0)
+        m.word(record+O['REC_PATH'],m.string('https://cdn/'+TIDAL_ROWS[i][0])); return home_cover('',kind)
+    assert tidal_song(0,1)==placeholder and tidal_song(0)==TIDAL
+    assert tidal_song(1)==TIDAL and tidal_song(2,7,fetch=False)==placeholder and tidal_song(2,1)==placeholder and tidal_song(2)==TIDAL
+    m.word(O['MCL_TYPE'],1); m.word(record+O['REC_PATH'],m.string(album)); assert home_cover('',7)==placeholder and home_cover(album,2)=='file:///tmp/coverpic.jpg'; passed()
 
 # Now Playing: stock init runs first, then "n of m", the album and "-remaining" (slider max less
 # value, in seconds) fill in; later paints rewrite a label only when its source changed.
@@ -11615,7 +11928,7 @@ if is_m1plus:
     def np_shows(m,w):
         return [m.nodes[w[n]].get(k) for n,k in (('scrlabel_title','text'),('scrlabel_artist','text'),('label_ipod_album','text'),
                 ('label_ipod_pos','text'),('btn_fav','style'),('label_ipod_remain','text'),('img_playcover','image'))]
-    for destroy_first in (False,True):
+    for destroy_first in (None,False,True):
         m=QueueMachine(queue=3,pos=1); m.handlers[playing+12]='stock_playing'
         m.handlers.pop(syms['show_player_face'],None); m.mock('playing_timer_start'); m.playtime=100
         m.mock('widget_use_style','hscroll_label_stop','hscroll_label_start','hscroll_label_set_speed','widget_load_image',
@@ -11630,6 +11943,61 @@ if is_m1plus:
         m.present|={'/tmp/coverpic.jpg','/tmp/externpic.jpg'}
         playing_song(1,'B','Artist B',2); first,w=np_open(m)
         assert not did(m,'show_player_face') and not [c for c in m.calls if c[0]=='hscroll_label_stop']  # open refreshes once
+        if destroy_first is None:
+            # Run the timer's bal and delay slot, stopping at its gp reload. Count real stock updates.
+            updates=[]
+            face=syms['show_player_face']
+            hook=m.u.hook_add(UC_HOOK_CODE,lambda u,a,n,_: updates.append(u.reg_read(UC_MIPS_REG_A1)),begin=face,end=face)
+            def tick(kind=1):
+                updates.clear(); m.word(O['MCL_TYPE'],kind); m.handlers.pop(syms['mclGetPlayType'],None)
+                m.u.reg_write(UC_MIPS_REG_S0,first); m.u.reg_write(UC_MIPS_REG_A1,0)
+                m.u.reg_write(UC_MIPS_REG_T9,face)
+                m.u.emu_start(0x53ebfc,0x53ec04,count=m.budget)
+                assert m.u.reg_read(UC_MIPS_REG_PC)==0x53ec04
+                return updates
+            m.byte(syms['g_backlight_status'],0)
+            assert tick()==[] and tick(0xf2)==[]
+            for flag in ('autochange_refresh','force_refreshflag','parsecover_finishflag'):
+                m.byte(syms[flag],1)
+                assert tick()==[0] and m.u.mem_read(syms[flag],1)==b'\0',flag
+            assert tick(0xf0)==[0] and tick(0xf1)==[0]
+            m.byte(syms['g_backlight_status'],1); assert tick()==[0]
+            # View Queue over the page: a song change writes the whole page behind it, once
+            m.top=m.node('window','playerqueue_page'); playing_song(0,'A','Artist A',2); m.byte(syms['force_refreshflag'],1)
+            assert tick()==[0] and np_shows(m,w)[:4]==['A','Artist A','Album 0','1 of 3'],np_shows(m,w)
+            m.calls.clear(); tick(); assert not [c for c in m.calls if c[0]=='widget_set_text_utf8' and c[1] in (w['label_ipod_pos'],w['label_ipod_album'])]
+            m.top=first; playing_song(1,'B','Artist B',2)
+            m.byte(syms['g_backlight_status'],0); assert tick()==[]
+            playing_song(2,'C','Artist C',3); m.playtime=30
+            # V2.3 reads the scroll view's child array and each row's lrc_time to pick its style.
+            lines=[m.node('label') for _ in range(3)]
+            lrc=m.node('scroll_view','scroll_lrc',lines)
+            m.nodes[first]['children'].append(m.node('list_view','view_lrc',[lrc]))
+            arr,items=m.alloc(12),m.alloc(12); m.word(lrc+O['W_CHILDREN'],arr)
+            m.word(arr,3); m.word(arr+8,items)
+            for i,row in enumerate(lines): m.word(items+4*i,row)
+            def lyric_prop(u,address,size,_):
+                row=u.reg_read(UC_MIPS_REG_A0)
+                if address==syms['widget_get_prop']:
+                    assert m.text(u.reg_read(UC_MIPS_REG_A1))=='lrc_time'
+                    m.word(u.reg_read(UC_MIPS_REG_A2),20*lines.index(row))
+                    m.returns(0)
+                elif address==syms['value_int32']: m.returns(m.get(row))
+                else: m.returns(row)
+            for n in ('widget_get_prop','value_int32','scroll_view_cast'):
+                m.handlers.pop(syms[n],None)
+                m.u.hook_add(UC_HOOK_CODE,lyric_prop,begin=syms[n],end=syms[n])
+            m.mock('list_view_cast','widget_invalidate'); m.lyric_size=3
+            vt=m.alloc(16); m.word(m.wm+WM_VT_SLOT,vt); m.word(vt+0xc,0x400100)
+            m.handlers[0x400100]='wm_vt_paint'; m.byte(syms['g_backlight_status'],1)
+            for expected in ([1],[]):
+                updates.clear(); m.call(address=WM_PAINT_LEAF[1],args=(m.wm,0,0,0),gap=0)
+                assert updates==expected and did(m,'wm_vt_paint')==[m.wm]
+                assert np_shows(m,w)[:4]==['C','Artist C','Album 2','3 of 3'] and np_shows(m,w)[5]=='-03:15',np_shows(m,w)
+                # V2.3's branch at 0x53c9a0 keeps navbar_lyric_style on the current row.
+                assert [m.nodes[r].get('style') for r in lines]==['navbar_sellyric_style','navbar_lyric_style','navbar_sellyric_style']
+            m.u.hook_del(hook); passed()
+            continue
         second,_=np_open(m); assert not did(m,'playing_timer_start')
         m.favs={'C'}; playing_song(2,'C','Artist C',3); m.playtime=30
         np_close(m,first,second,destroy_first)
@@ -18969,7 +19337,7 @@ def m1_entry_pages():
     stream=m.top; assert m.nodes[stream]['name']=='streaming_page'
     m.page=stream; stream_rows=m.nodes[m.find('scroll_view')]['children']
     assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in stream_rows]==['Tidal','Tidal Downloads','AirPlay','Configuration']
-    assert m.handler(stream_rows[0],O['EVT_CLICK'])==(syms['m1_home_click'],stream_rows[0]) and m.nodes[stream_rows[0]]['name']=='1'
+    assert m.handler(stream_rows[0],O['EVT_CLICK'])==(payload_syms['m1_tidal_row'],stream_rows[0]) and m.nodes[stream_rows[0]]['name']=='1'
     assert m.text(m.get(0x980fd0+4))=='tidal'
     assert m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0)==0 and m.top==stream
     m=library(TOKEN='tok',**shown); m.card=[('Audiobooks',4),('Books',4)]  # Books is no media row (1.9.0)
@@ -21339,6 +21707,18 @@ def m1_card_games():
         for key in ('KEY_POWER','KEY_PLAY',next_key):
             assert not dispatch('EVT_KEY_UP',O[key],stock=True)
         assert enter('ringnav_knob_nav')==0  # Power goes to stock without a Centre remap
+        # A dark hold of Next, the music's key over a game without the sound, seeks (side_seek.c), and V2.3's record of held
+        # keys gets its release; Previous is the game's from its press on, so V2.3 sees neither end.
+        game.byte(syms['g_backlight_status'],0); game.handlers.pop(syms['mclGetPlayStatus'],None); game.word(PLAY_STATUS,2)
+        game.mock('player_playtime_and_length','player_seek_time'); game.playtime,game.length=60,200
+        def dark_hold(key,stock):
+            dispatch('EVT_KEY_DOWN',O[key],stock=stock)
+            game.call(O[key],address=HOOKS['on_wm_keylong_fun'][0],args=(0,game.event,0,0),event_type=O['EVT_KEY_LONG'],gap=0)
+            for _ in range(2): dispatch('EVT_KEY_DOWN',O[key])
+            dispatch('EVT_KEY_UP',O[key],stock=stock)
+            return [c[1] for c in game.calls if c[0]=='player_seek_time']
+        for _ in range(2): assert dark_hold(next_key,True)==[70]
+        game.byte(syms['g_backlight_status'],1)
         assert dispatch('EVT_KEY_DOWN',O[back])==[f'k d {O[back]}']
         game.record_syscalls()
         game.now+=699; enter('addon_poll'); assert not game.syscalls
@@ -22631,7 +23011,7 @@ if 'usbmode_page_init' in HOOKS:
     expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
               b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying library '
               b'sections art window field more fieldtext places typing covers coverat options playernow urls now wake fav')
-    expected+=b' bt secrets'
+    expected+=b' bt secrets wifiplay wifihold'
     if not is_m1plus:
         expected+=b' sort'
     assert set(caps.split())==set(expected.split()),caps
@@ -24437,6 +24817,9 @@ if 'usbmode_page_init' in HOOKS:
     m.byte(syms['savestartbt'],1); m.byte(TICK,0); m.calls=[]; m.call(address=start,args=(job,0,0,0),gap=0,clear=False)
     assert [m.text(c[1]) for c in m.calls if c[0]=='stock_tidal']==['https://jf/a.flac?ApiKey=k'] and 'mclSetPause' in [c[0] for c in m.calls]
     assert m.u.mem_read(syms['savestartbt'],1)[0]==0 and m.u.mem_read(TICK,1)[0]==1
+    if is_m1plus:  # the word left from before it was asked for is another song's: a paused one restarted on the card
+        m.byte(syms['savestartbt'],1); track(0); start,job=m.threads[0]; m.calls=[]; m.call(address=start,args=(job,0,0,0),gap=0,clear=False)
+        assert 'stock_tidal' in [c[0] for c in m.calls] and 'mclSetPause' not in [c[0] for c in m.calls] and m.u.mem_read(syms['savestartbt'],1)[0]==0; passed()
     assert track(0)[0]==1; first=m.threads[0]; assert track(2)[0]==1; m.calls=[]
     m.call(address=first[0],args=(first[1],0,0,0),gap=0,clear=False); assert 'stock_tidal' not in [c[0] for c in m.calls]
     m.call(address=m.threads[0][0],args=(m.threads[0][1],0,0,0),gap=0,clear=False)
@@ -24593,6 +24976,7 @@ if 'usbmode_page_init' in HOOKS:
         passed()
         # get_id3info itself, through its patched cover call: each song's title and cover though no song has a path, asked for
         # once; the cover by its URL (2), a Tidal song's by its image id (4), DLNA's by its URL.
+        m.handlers.pop(syms['get_id3info'],None)  # V2.3's own runs, not the mock lock_titles' call gets
         def id3(pos,kind=0xf1):
             m.word(O['MCL_TYPE'],kind); m.word(O['MCL_POS'],pos); m.calls=[]; m.call(address=syms['get_id3info'],args=(0,0,0,0),gap=0,clear=False,count=2_000_000)
             covers=[(m.text(c[1]),c[3]) for c in m.calls if c[0]=='player_set_coverinfo']; m.word(O['MCL_TYPE'],0xf1)
@@ -24611,7 +24995,7 @@ if 'usbmode_page_init' in HOOKS:
         m.calls=[]; m.call(address=payload_syms['app_fav_load'],args=(0,0,0,0),gap=0,clear=False)
         held=[(c[0].split('@')[0],c[1]) for c in m.calls if c[0].split('@')[0] in LOCKS]
         AU=payload_syms['au']; assert held==[(LOCKS[0],AU),(LOCKS[1],AU),(LOCKS[0],AU+144),(LOCKS[1],AU+144)],[(n,hex(a-AU)) for n,a in held]; passed()
-        # A Tidal song's start is stock's: the same calls in the same order and the same stores as V2.3's own demo, with a
+        # A Tidal song's start, once an earlier song's pending pause is dropped, is stock's: the same calls in the same order and the same stores as V2.3's own demo, with a
         # worker running and without, offline too; then onlinewait, V2.3's worker's own first store, while one runs. HiFi
         # Music starts its songs through no hook but tidal_start.
         SEEN={'networkGetConnectStatus':0,'mclGetPlayPos':0,'tidal_playurl':1,'mclStop':0,'pthread_cancel':1,'pthread_join':2,'pthread_create':4,'pthread_detach':1,'sem_post':1}
@@ -24632,7 +25016,7 @@ if 'usbmode_page_init' in HOOKS:
             t=StockStart(patched,net); t.word(PLAYURL,handle); t.byte(WAIT,1); t.log.clear()
             return t.call(address=syms['get_tidal_trackurl'],args=(0,0,0,0),gap=0),t.log
         for net,handle in ((1,0),(1,77),(0,77)):
-            want=stock_start(False,net,handle); got=stock_start(True,net,handle); assert got[1].pop()==('store',WAIT,1,1) and got==want,(net,handle,want,got)
+            want=stock_start(False,net,handle); got=stock_start(True,net,handle); assert got[1].pop(0)==('store',syms['savestartbt'],1,0) and got[1].pop()==('store',WAIT,1,1) and got==want,(net,handle,want,got)
             assert [c[0] for c in want[1] if c[0]!='store']==(['networkGetConnectStatus'] if not net else ['networkGetConnectStatus','mclGetPlayPos','tidal_playurl',*(ENDS if handle else []),'pthread_create','pthread_detach']),want
         from build import fileoff
         ours,theirs=((B/n).read_bytes() for n in ('demo','stock-demo'))
@@ -25741,14 +26125,14 @@ PSET_ICONS=('pset_gain','pset_filter','pset_eq','pset_playmode','pset_maxvol','p
             'pset_memplay','pset_gapless','pset_replaygain','pset_digital','pset_balance','pset_covermode','playset_foldercover','pset_jumpfolder')
 # M1 Plus: Playback's pages by group (m1plus_nav_audioset.c, upstream 2.0.7's by role): V2.3's rows by icon, ours by text
 PLAYBACK_PAGES=(('pset_playmode','pset_eq','pset_gapless','Crossfade: Off','Resume & Skip','Volume','Channels','Audio Output','Library & Folders'),
-                ('pset_memplay','Resume Songs: 30 min','pset_jumpfolder'),
-                ('pset_maxvol','pset_bootvol','pset_gain','pset_replaygain'),
-                ('pset_balance','Mono Audio: Off','Swap L/R'),
+                ('pset_memplay','Resume Songs: 30 min','pset_jumpfolder','Album Skip'),
+                ('pset_maxvol','pset_bootvol','pset_gain','pset_replaygain','Night Listening: Off'),
+                ('pset_balance','Mono Audio: Off','Crossfeed: Off','Stereo Width: 100%','Smart Width: Off','Dynamics: Off','Swap L/R'),
                 ('pset_filter','pset_dsdoutput','pset_usbaudiovol','pset_digital','MQA'),
                 ('Artist View: Cover Flow','Playlist View: Cover Flow','Recently Added: Songs','Show in Library','Tags & Sorting','Folder Root: Card','playset_foldercover'))
 # Sub-pages of V2.3's display_page (navigation.h) and playset_page (settings.c)
 PLAY_RESUME,PLAY_VOLUME,PLAY_CHANNELS,PLAY_OUTPUT,PLAY_LIBRARY=range(1,6)
-def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,via_row=False,cls=QueueMachine,sub=0,mock=()):
+def settings_page(hook,view_name,config={},stock_rows=2,boot=False,cls=QueueMachine,sub=0,mock=()):
     m=cls(); m.config.update(config); m.restack=True; m.mock(*mock)
     m.present.add('/mnt/data/config.ini')  # a slider page's close writes only into a settings file that is there
     if hook=='display' and sub: m.word(payload_syms['display_sub'],sub)  # 3: Display's Controls page (Q2 only)
@@ -25756,7 +26140,6 @@ def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,via_row=
     if boot:
         m.handlers[payload_syms['peq_boot']]='stock_peq_boot'  # FP64 storage checked by test/peq.py
         m.call(address=payload_syms['ringnav_bootmode'],args=(3,0,0,0),gap=0)  # config_init's play mode
-    if hook=='btrows': m.byte(syms['g_bluetoothflag'],bt)
     m.handlers[int(manifest['patch_symbols'][f'stock_{hook}_trampoline'],16)]='stock_'+hook
     if is_m1plus and hook=='audioset': stock_rows=len(PSET_ICONS)  # V2.3's 16 rows, as its builder draws them
     entries=[m.entry(0) for _ in range(stock_rows)]
@@ -25774,9 +26157,8 @@ def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,via_row=
     lv=m.node('list_view','list_view',[view]); m.top=m.node('window','page',[lv])
     if is_m1plus and hook=='audioset': m.nodes[m.top]['children'].insert(0,m.node('label','label_title'))  # its title bar's
     m.word(view+O['W_PARENT'],lv); m.word(lv+O['W_PARENT'],m.top)
-    target={'power':'systemset_powermanager_page_init','audioset':'playset_playset_page_init','btrows':'btmenu_rows','display':'systemset_display_page_init'}[hook]
-    arg=entries[0] if via_row else m.top  # V2.3's Bluetooth builder is also called with a row
-    assert m.call(address=HOOKS[target][0],args=(arg,5,0,0),gap=0)==0 and [c[:3] for c in m.calls if c[0]==f'stock_{hook}']==[('stock_'+hook,arg,5)]
+    target={'power':'systemset_powermanager_page_init','audioset':'playset_playset_page_init','display':'systemset_display_page_init'}[hook]
+    assert m.call(address=HOOKS[target][0],args=(m.top,5,0,0),gap=0)==0 and [c[:3] for c in m.calls if c[0]==f'stock_{hook}']==[('stock_'+hook,m.top,5)]
     m.init_calls=list(m.calls)
     rows=sorted(r for r in set(m.nodes[view]['children'])-set(entries)
                 if is_m1plus or m.nodes[r]['children'] and m.nodes[m.nodes[r]['children'][0]]['type']=='button')  # ours, as made (the page may restack)
@@ -25956,15 +26338,19 @@ if is_m1plus:
     fit=[]
     for hook,view_name,window,sub,name,clicks in (
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_LIBRARY,'Playlist View: Cover Flow',0),
+            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Crossfeed: Medium',2),
+            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Stereo Width: 100%',0),
+            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Dynamics: High',2),
+            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_VOLUME,'Night Listening: High',2),
             ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'Standby Limit: Standby Off',0),
             ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'USB DAC Charging: Never',2)):  # Off, On, Never
         m,view=m1_page(hook,view_name,window,sub=sub); row=by_text(m,view,name.split(':')[0]); t=row_label(m,row)
         for _ in range(clicks):
             f,ctx=row_click(m,row); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
         W=signed(m.get(t+O['W_W'])); fit.append((m.nodes[t]['text'],text_w(name),W))
-        assert m.nodes[t]['text']==name and not any(m.nodes[c].get('image') in ('switch_on','switch_off','right_arrow') for c in m.nodes[row]['children']), m.nodes[t]['text']
+        assert m.nodes[t]['text']==name and not any(m.nodes[c].get('image') in ('switch_on','switch_off')+('right_arrow',)*(not name.startswith('Stereo Width')) for c in m.nodes[row]['children']), m.nodes[t]['text']
     assert all(w+4<=W for _,w,W in fit), fit
-    assert [W for _,_,W in fit]==[216,274,274], fit
+    assert [W for _,_,W in fit]==[216,216,188,216,216,274,274], fit
     print('M1 names that now fit (name, text, box):',fit)
     passed()
     # Lists that aren't settings keep V2.3's cut: Streaming's card apps, the Library's rows, and any list with an item height
@@ -26102,12 +26488,13 @@ if is_m1plus:
     # M1 Plus, Power (m1plus_nav_power.c): upstream's rows first on V2.3's standby list (Idle's second page, its row
     # Power), iconless as V2.3's rows: Sleep Timer (its page's cases are below), Standby Limit, Charge Limit, Full Charge
     # Once, USB DAC Charging (usb_charge.c's; both rows' cases with the guard's), Battery History (battery.c), in view
-    # among the six rows, then In-Vehicle Mode
+    # among the six rows, Smart Wi-Fi (smart_wifi.c), then In-Vehicle Mode
     # (V2.3's own string); Boot to appears only with a takeover app on the card. V2.3's rows after. No Wake row (V2.3 has its own; the knob's press is not Centre), no Volume Guard (the touch wheel's).
-    POWER=['powerm_sleep','Standby Limit: Standby Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'Full Charge Once','USB DAC Charging: Off','Battery History','sset_carmode']
-    assert texts()==POWER and icons==[None]*7 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
-    assert m.nodes[m.settings_view]['children']==rows+m.entries and texts().index('Battery History')<6
-    assert [switch_image(m,rows[i]) for i in (2,3,6)]==['switch_off']*3
+    POWER=['powerm_sleep','Standby Limit: Standby Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'Full Charge Once','USB DAC Charging: Off','Battery History','Smart Wi-Fi','sset_carmode',
+           '15min','20min','25min','30min','45min','1h']  # Auto-shutdown's added times, over V2.3's last row (its note)
+    assert texts()==POWER and icons==[None]*14 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
+    assert m.nodes[m.settings_view]['children']==rows[:8]+m.entries[:-1]+rows[8:]+m.entries[-1:] and texts().index('Battery History')<6
+    assert [switch_image(m,rows[i]) for i in (2,3,6,7)]==['switch_off']*4
     assert click(2)==[(1,'Q2POD','CHARGELIMIT')] and switch_image(m,rows[2])=='switch_on'
     assert click(2)==[(0,'Q2POD','CHARGELIMIT')] and texts()==POWER; passed()
     # In-Vehicle Mode: as V2.3's System row (on_syssetback_onclick's case 6, 0x4ae2ac; test/m1plus/build.py), the switch
@@ -26115,14 +26502,14 @@ if is_m1plus:
     assert syms['g_carmode']==syms['car_mode'] and syms['g_carmode_state']==syms['carmode_startflag']
     def carmode(): return m.u.mem_read(syms['car_mode'],1)[0],m.get(syms['carmode_startflag'])
     m.word(syms['carmode_startflag'],2)
-    assert click(6)==[(1,'SYSSET','CARMODE')] and carmode()==(1,0) and switch_image(m,rows[6])=='switch_on'
+    assert click(7)==[(1,'SYSSET','CARMODE')] and carmode()==(1,0) and switch_image(m,rows[7])=='switch_on'
     m.word(syms['carmode_startflag'],1)
-    assert click(6)==[(0,'SYSSET','CARMODE')] and carmode()==(0,0) and switch_image(m,rows[6])=='switch_off'
+    assert click(7)==[(0,'SYSSET','CARMODE')] and carmode()==(0,0) and switch_image(m,rows[7])=='switch_off'
     assert texts()==POWER; passed()
     class CarMachine(QueueMachine):  # V2.3's config_init read CARMODE=1
         def __init__(self): super().__init__(); self.byte(syms['car_mode'],1)
     m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=CarMachine)
-    assert texts()==POWER and switch_image(m,rows[6])=='switch_on'; passed()
+    assert texts()==POWER and switch_image(m,rows[7])=='switch_on'; passed()
 else:
     WAKE_ROW=['Wake: Single Press','Volume Guard']
     assert all(switch_image(m,rows[i])=='switch_off' for i in (0,2))
@@ -26368,10 +26755,10 @@ if is_m1plus:
         ROWS=(0x4aa224,0x4aa0cc,0x4aa714,0x4aa6b0,0x4aa64c,0x4aa5e8)
         def __init__(self,mode=0):
             super().__init__(); self.word(syms['g_savepower_mode'],mode); self.byte(syms['g_standbyflag'],0); self.asked=0
-            self.mock('reset_poweroptions_timer',prefix='sleep:')
+            self.mock('reset_poweroptions_timer',prefix='sleep:'); self.resets=[]; self.handlers.pop(syms['shutdown_pick'],None)
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,'')
-            if name=='sleep:reset_poweroptions_timer': return self.returns(0)
+            if name=='sleep:reset_poweroptions_timer': self.resets.append(tuple(u.reg_read(r) for r in REGS[:3])); return self.returns(0)
             if name=='sleep:navigator_to_with_context' and self.text(u.reg_read(REGS[0]))=='dialog/confirminfo_dialog':
                 self.asked+=1; return self.returns(10)
             super().hook(u,address,size,unused)
@@ -26379,7 +26766,7 @@ if is_m1plus:
             on=self.mode()>0; rows=[]
             for i in range(7):
                 kids=[self.node('hscroll_label',text=('Auto-standby','Auto-shutdown','1min','3min','5min','10min','note')[i])]
-                if i<6: kids.append(self.node('image',('imgswitch_standby','imgswitch_saver')[i] if i<2 else f'standby_imgchoice{i-1}'))
+                if i<6: kids.append(self.node('image',('imgswitch_standby','imgswitch_saver')[i] if i<2 else f'standby_imgchoice{i}'))
                 w=self.node('list_item',f'standby_listitem{i}',kids,visible=int(i<2 or on and i<6)); rows.append(w)
                 if i<6: self.nodes[w]['handlers']=[(O['EVT_CLICK'],self.ROWS[i],0)]
             return rows
@@ -26398,8 +26785,8 @@ if is_m1plus:
         def tap(self,name):
             f,ctx=self.handler(self.hit(self.row(name)),O['EVT_CLICK']); self.call(address=f,args=(ctx,self.event,0,0),gap=0)
     def misses(p): return [(p.nodes[p.nodes[r]['children'][0]].get('text'),p.nodes[p.nodes[p.hit(r)]['children'][0]].get('text')) for r in p.place() if p.hit(r)!=r]
-    for mode,count in ((0,0),(2,4)):
-        p=TapMachine(mode).open(); assert len(p.place())==len(p.nodes[p.list]['children'])-(5-count)
+    for mode,hidden in ((0,11),(2,1),(9,1)):
+        p=TapMachine(mode).open(); assert len(p.place())==len(p.nodes[p.list]['children'])-hidden
         assert not misses(p),misses(p); passed()
     p=TapMachine().open(); p.tap('Charge Limit'); assert [p.text(c[3]) for c in p.writes()]==['CHARGELIMIT'] and p.mode()==0 and not p.asked,p.writes(); passed()
     # Auto-shutdown asks with Charge Limit on, then its minutes show and take their taps; off, they take none again, nor
@@ -26409,6 +26796,25 @@ if is_m1plus:
     p.tap('Auto-shutdown'); assert p.asked==1 and p.mode()==0 and not misses(p)
     p.tap('Auto-standby'); assert p.asked==2 and p.nodes[p.stock[6]]['visible'] and not misses(p)
     p.tap('Auto-standby'); p.tap('Auto-shutdown'); assert p.asked==3 and p.mode()==1 and not p.nodes[p.stock[6]]['visible'] and not misses(p); passed()
+    # Auto-shutdown's added times (2.0.0) follow V2.3's four, over the note, and show with them. V2.3's own routine marks and
+    # saves each, and the idle countdown starts again; the page opens with the saved one marked and writes nothing.
+    TIMES=['1min','3min','5min','10min','15min','20min','25min','30min','45min','1h']
+    def times(p): return [p.nodes[p.nodes[w]['children'][0]].get('text') for w in p.place()][-10:]
+    def marked(p): return [n['name'] for n in p.nodes.values() if n['type']=='image' and n.get('image')==CHECK]
+    CHECK='selected'
+    for mode in range(11):
+        p=TapMachine(mode).open(); assert (times(p)==TIMES)==(mode>0) and marked(p)==([f'standby_imgchoice{mode+1}'] if mode else []),(mode,times(p),marked(p))
+        assert p.mode()==mode and not p.writes() and p.nodes[p.nodes[p.list]['children'][-1]]['name']=='standby_listitem6'
+    p=TapMachine(1).open()
+    for mode in (5,6,7,8,9,10,4,10,1):
+        p.calls=[]; p.tap(TIMES[mode-1])
+        assert p.mode()==mode and marked(p)==[f'standby_imgchoice{mode+1}'],(mode,p.mode(),marked(p))
+        assert [(c[1],p.text(c[2]),p.text(c[3])) for c in p.writes()]==[(mode,'SYSSET','SAVEPOWERMODE')] and p.resets==[(0,1,0)],(mode,p.calls)
+        p.resets=[]; assert not misses(p),misses(p)
+    # Off, on again (1 min), and Auto-standby, which turns it off: the added rows hide and show with V2.3's.
+    p=TapMachine(10).open(); p.tap('Auto-shutdown'); assert p.mode()==0 and not marked(p) and not set(times(p))&set(TIMES) and not misses(p)
+    p.tap('Auto-shutdown'); assert p.mode()==1 and times(p)==TIMES and marked(p)==['standby_imgchoice2'] and not misses(p); p.tap('45min')
+    p.tap('Auto-standby'); assert p.mode()==0 and not marked(p) and not set(times(p))&set(TIMES) and not misses(p); passed()
 # Standby limit (its alarm with the power poll's tests): with Auto-standby on, each click steps to the next
 # limit, then Off. Off, a click only toasts (test/fw/test_nav_painters.py).
 class AutoStandby(QueueMachine):
@@ -26430,6 +26836,20 @@ if is_m1plus:
     assert graph and m.nodes[graph]['type']=='view' and m.get(graph+O['W_W'])==O['UI_W']==320
     assert m.get(lv+O['W_W'])==O['UI_W'] and m.get(lv+O['W_Y'])==m.get(graph+O['W_Y'])+m.get(graph+O['W_H'])
     assert [t for t in m.texts() if t and '%' in t]==['90% | +0:00','80% | +1:00']; passed()
+    # A new row takes V2.3's voltage_now, in uV, and only the log shows it: a missing or odd reading leaves the row plain. The
+    # record is read back with it after a restart, and one from before the voltages (808 bytes) keeps its levels.
+    VOLTAGE,HISTORY='/sys/class/power_supply/battery/voltage_now','/mnt/data/q2-battery'
+    def fall(uv,levels=(99,98),history=None):
+        b=AlbumRateMachine({p:v for p,v in ((VOLTAGE,uv),(HISTORY,history)) if v is not None}); b.mock('ferror@GLIBC_2.0'); b.wall=(600,600)
+        for level in levels: b.call(address=payload_syms['battery_tick'],args=(level,0,0,0),gap=0)
+        return b
+    def battery_rows(b):
+        out=b.alloc(8192); b.call(address=payload_syms['battery_log'],args=(out,8192,0,0),gap=0); return b.text(out).split('\n')[1:-1]
+    for uv,mv in ((b'3912000\n',' | 3912 mV'),(b'4199999',' | 4199 mV'),(None,''),(b'',''),(b'0\n',''),(b'-3912000\n',''),(b'39x2000\n',''),
+                  (b'391200\n',''),(b'9000000\n',''),(b'1999999\n',''),(b'39120000\n','')):
+        b=fall(uv); assert battery_rows(b)==[f'99% | +0:00{mv}',f'98% | +0:00{mv}'],(uv,battery_rows(b))
+        kept=b.files[HISTORY]; b=fall(None,(98,97),kept); assert battery_rows(b)==[f'99% | +0:00{mv}',f'98% | +0:00{mv}','97% | +0:00']
+    b=fall(b'3700000\n',(98,97),kept[:808]); assert len(kept)==1008 and battery_rows(b)==['99% | +0:00','98% | +0:00','97% | +0:00 | 3700 mV']; passed()
 # Wake (docs/internals.md#wake): screen off, a lone centre press and its release never reach the UI;
 # a second press within WAKE_MS passes, press and release. Other keys, the screen on, or the
 # setting off pass untouched, except one more centre press within WAKE_MS of the waking one (#45).
@@ -27131,14 +27551,126 @@ if 'KEY_EMITTED' in SITES:
 else:
     not_ported('Hold released in a modal loop (KEY_EMITTED)')
 
-if is_m1plus: not_ported('Crossfeed in Playback Settings (Q2 only)')
-# Swap L/R uses its own persistent flag, immediately below Mono Audio.
+# Crossfeed under Mono Audio and Night Listening under ReplayGain (settings.c channel_step, crossfade.c crossfeed_sync and
+# night_listening_sync): a tap steps and saves; one the card refuses changes nothing. Each word has its own file under
+# /tmp, made the first time it isn't 0. Crossfeed's follows the output at the 500 ms poll (headset.c headset_headphones):
+# Bluetooth, or the jack last plugged in with its plug still in and not Line Out. Night Listening's is on every output.
+class LevelMachine(QueueMachine):
+    refuse=False; way=0
+    def __init__(self):
+        super().__init__(); self.word(syms['g_equalizer_flag'],1); self.shared={}; self.opened_at=''  # the filter is in
+        for n in ('open','write','rename','mmap','close','access'): self.handlers[syms[n+'@GLIBC_2.0']]='lv:'+n
+        self.handlers[syms['mclGetOutputWay']]='lv:way'
+    def hook(self,u,address,size,unused):
+        name=self.handlers.get(address,''); a=u.reg_read(REGS[0])
+        if name=='write_int_config' and self.refuse: self.returns(-1); return
+        if not name.startswith('lv:'): return super().hook(u,address,size,unused)
+        ret=0
+        if name=='lv:open': self.opened_at=self.text(a); ret=3
+        elif name=='lv:write': ret=4
+        elif name=='lv:mmap': ret=self.alloc(4); self.shared[self.opened_at]=ret; self.word(ret,0)
+        elif name=='lv:rename': self.shared[self.text(u.reg_read(REGS[1]))]=self.shared.pop(self.text(a))
+        elif name=='lv:access': ret=0 if self.text(a) in (*self.shared,'/mnt/data/config.ini') else -1
+        elif name=='lv:way': ret=self.way
+        self.returns(ret)
+    def level(self,name): return self.get(self.shared[name]) if name in self.shared else None
+    def poll(self): self.call(address=payload_syms['headset_eq_poll'],args=(0,0,0,0),gap=500); return self.level(FEED),self.level(LIFT)
+FEED,LIFT='/tmp/q2crossfeed','/tmp/q2nightlisten'
+def level_page(sub,config={}):
+    out=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15,cls=LevelMachine,sub=sub)
+    out[0].byte(syms['g_headset_output'],0); out[0].byte(syms['g_po_status'],1); return out  # 3.5 mm, its plug in
+if is_m1plus:
+    for sub,title,key,names,icon,path in ((PLAY_CHANNELS,'Crossfeed','CROSSFEED',('Off','Low','Medium','High'),'pset_balance',FEED),
+                                          (PLAY_VOLUME,'Night Listening','NIGHTLISTEN',('Off','Low','High'),'pset_replaygain',LIFT)):
+        for v,name in enumerate(names):
+            m,rows,texts,icons,click=level_page(sub,{key:str(v)})
+            at=next((i for i,t in enumerate(texts()) if t.startswith(title)),None)
+            assert at is not None and texts()[at]==f'{title}: {name}' and icons[at]==icon,(title,name,texts())
+        m,rows,texts,icons,click=level_page(sub)
+        assert m.poll()==(None,None)  # no file for an effect never on
+        # A step starts the selected row's marquee again, at its new width; another row's runs on.
+        for row in rows[at],rows[at-1]:
+            m.word(payload_syms['mq'],row); assert len(click(at))==1 and m.get(payload_syms['mq'])==(0 if row==rows[at] else row),title
+        m,rows,texts,icons,click=level_page(sub)
+        for v in (*range(1,len(names)),0):
+            assert click(at)==[(v,'Q2POD',key)] and texts()[at]==f'{title}: {names[v]}',(title,v,texts())
+            m.poll(); assert m.level(path)==v,(title,v)
+        m.refuse=True; assert click(at)==[] and texts()[at]==title+': Off' and m.toasts[-1][3]=='Could not save setting'
+        m.poll(); assert m.level(path)==0; passed()
+    # The output: (way, the jack last plugged in, 3.5 mm in, 4.4 mm in, Line Out, a phone linked), then whether Crossfeed plays
+    for case,on in (((0,0,1,0,0,0),1),((0,1,0,1,0,0),1),((0,0,0,0,0,0),0),((0,1,1,0,0,0),0),((0,0,0,1,0,0),0),((0,0,1,0,1,0),0),((0,1,0,1,1,0),0),
+                    ((2,0,1,1,0,0),0),((1,0,0,0,0,0),1),((1,0,1,0,1,0),1),((1,0,0,0,0,'linking'),0),((1,0,0,0,0,'plays'),0),((1,0,0,0,0,'refused'),0)):
+        way,jack,po,bal,line,phone=case
+        m=LevelMachine(); m.config.update(CROSSFEED='2',NIGHTLISTEN='1'); assert m.poll()==(None,1) and m.level(FEED) is None
+        m.way=way; m.byte(syms['g_headset_output'],jack); m.byte(syms['g_po_status'],po); m.byte(syms['g_bal_status'],bal); m.byte(syms['g_output_way'],line)
+        m.byte(syms['bt_linkstatus'],1 if way==1 else 0); m.byte(syms['g_bluetoothflag'],1 if way==1 else 0)
+        if phone=='linking': m.word(syms['bt_a2dp_direction'],2)
+        elif phone=='plays': m.byte(syms['bt__recv_pageflag'],1)
+        elif phone: m.word(payload_syms['receive_phone'],1)  # its audio refused: the link stays, showing no codec (item 33)
+        assert m.poll()==(2 if on else None,1),(case,m.shared)
+        m.way=1; m.word(syms['bt_a2dp_direction'],1); m.byte(syms['bt__recv_pageflag'],0); m.word(payload_syms['receive_phone'],0)
+        assert m.poll()==(2,1); m.way=2; assert m.poll()==(0,1),case  # headphones, then the USB DAC
+    passed()
+    # Smart Width and Dynamics step as Crossfeed does, and play on every output, in its file's word: the width's ID + 1 in
+    # bits 3-7 (none at 100%), Smart Width in 8, only over 100%, and Dynamics in 9-10 (hciplayer's stereo.c reads it).
+    for title,key,names,icon,config,word in (('Smart Width','WIDTHMODE',('Off','On'),'pset_balance',{'STEREOWIDTH':'6'},lambda v:7<<3|v<<8),
+                                             ('Dynamics','DYNAMICS',('Off','Low','High'),'pset_replaygain',{},lambda v:v<<9)):
+        m,rows,texts,icons,click=level_page(PLAY_CHANNELS,config); at=texts().index(title+': Off'); assert icons[at]==icon
+        for way in 0,1,2:
+            m.way=way
+            for v in (*range(1,len(names)),0):
+                m.word(payload_syms['mq'],rows[at])
+                assert click(at)==[(v,'Q2POD',key)] and texts()[at]==f'{title}: {names[v]}' and m.level(FEED)==word(v),(title,way,v)  # at once
+                assert m.get(payload_syms['mq'])==0,(title,way,v)  # its marquee from the start, as above
+        m.refuse=True; assert click(at)==[] and texts()[at]==title+': Off' and m.toasts[-1][3]=='Could not save setting' and m.level(FEED)==word(0); passed()
+    for config,want in (({},None),({'STEREOWIDTH':'5','WIDTHMODE':'1'},None),({'STEREOWIDTH':'0'},1<<3),({'STEREOWIDTH':'0','WIDTHMODE':'1'},1<<3),
+                        ({'STEREOWIDTH':'16','WIDTHMODE':'1','DYNAMICS':'2','CROSSFEED':'3'},2<<9|1<<8|17<<3|3),({'SURROUND':'1','DSEXROOM':'1'},None)):
+        m=LevelMachine(); m.config.update(config); m.way=1; assert m.poll()[0]==want,(config,m.poll())  # Realistic Surround has no key here
+        if 'CROSSFEED' in config: m.way=2; assert m.poll()[0]==want-3
+    for v,percent in ((0,50),(5,100),(11,55),(10,150),(18,125)): assert 'Stereo Width: %d%%'%percent in level_page(PLAY_CHANNELS,{'STEREOWIDTH':str(v)})[2]()
+    for v in '21','99','-1','x','':  # past the table, or no number: 100%, on the row and to the filter
+        m,_,texts,_,_=level_page(PLAY_CHANNELS,{'STEREOWIDTH':v}); assert 'Stereo Width: 100%' in texts() and m.poll()[0] is None,(v,texts(),m.shared)
+    passed()
+    # Stereo Width's row opens V2.3's Boot volume page, titled so and without its switch, 50-150% by fives: +/-, the slider
+    # and the knob are heard at once, and the page's close saves the last one. One the card refuses goes back to the saved.
+    def width_page(config={}):
+        m,rows,texts,icons,click=level_page(PLAY_CHANNELS,config); at=next(i for i,t in enumerate(texts()) if t.startswith('Stereo Width'))
+        assert any(m.nodes[c].get('image')=='right_arrow' for c in m.nodes[rows[at]]['children'])
+        m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
+        page=m.prepare_bootvol(); assert click(at)==[] and m.top==page
+        def press(x,kind='EVT_CLICK'):
+            m.calls=[]; f,ctx=m.handler(x,O[kind]); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+            return [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']
+        def shows(percent):
+            step=(percent-50)//5; v=step//2+(11 if step%2 else 0)
+            return m.nodes[m.vol]['text']==f'{percent}%' and texts()[at]==f'Stereo Width: {percent}%' and (m.level(FEED) or 0)==(0 if v==5 else v+1<<3|256*(percent>100 and config.get('WIDTHMODE')=='1'))
+        return m,page,press,shows,lambda: texts()[at]
+    m,page,press,shows,row=width_page()
+    assert m.nodes[m.title]['text']==m.nodes[m.switch_label]['text']=='Stereo Width' and m.nodes[m.switch_icon].get('visible',1)==0
+    assert [m.nodes[m.slider][k] for k in ('min','max','step','value')]==[0,20,1,10] and shows(100)
+    assert press(m.switch)==[] and shows(100) and press(m.add)==[] and shows(105) and press(m.dec)==[] and press(m.dec)==[] and shows(95)
+    for v in (*range(21),13): m.nodes[m.slider]['value']=v; assert press(m.slider,'EVT_VALUE_CHANGING')==[] and shows(50+5*v),v
+    assert press(m.slider,'EVT_VALUE_CHANGED')==[] and m.call(O['KEY_VOLUMEUP'])==11 and shows(120) and m.call(O['KEY_VOLUMEDOWN'])==11 and shows(115)
+    for v,button,percent in ((20,m.add,150),(0,m.dec,50)):  # an end stays
+        m.nodes[m.slider]['value']=v; press(m.slider,'EVT_VALUE_CHANGING'); assert press(button)==[] and shows(percent)
+    m.nodes[m.slider]['value']=13; press(m.slider,'EVT_VALUE_CHANGING')
+    assert press(page,'EVT_DESTROY')==[(17,'Q2POD','STEREOWIDTH')] and shows(115); passed()
+    m,page,press,shows,row=width_page(); m.call(O['KEY_VOLUMEUP']); m.call(O['KEY_VOLUMEDOWN']); assert press(page,'EVT_DESTROY')==[]; passed()  # as it was: no write
+    m,page,press,shows,row=width_page({'STEREOWIDTH':'18','WIDTHMODE':'1'}); assert shows(125) or m.poll() and shows(125); press(m.add); assert shows(130)
+    m.refuse=True; assert press(page,'EVT_DESTROY')==[] and row()=='Stereo Width: 125%' and m.level(FEED)==1<<8|19<<3 and m.toasts[-1][3]=='Could not save setting'; passed()
+    m,page,press,shows,row=width_page(); assert m.call(O['KEY_POWER'])==11; m.advance(DC,clear=False)  # its press goes back
+    assert [c[0] for c in m.calls].count('navigator_back')==1 and shows(100); passed()
+    # The knob in Knob: Volume keeps V2.3's keys here too
+    m,page,press,shows,row=width_page({'KNOB':'0'}); m.mock('navigator_to_with_context')
+    assert m.call(O['KEY_VOLUMEUP'])==0 and shows(100); passed()
+else: not_ported('Crossfeed and Night Listening rows (test/fw/test_nav_painters.py)')
+# Swap L/R uses its own persistent flag, below Mono Audio and the effects.
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15,cls=MonoMachine,sub=PLAY_CHANNELS)
-assert texts()[1]=='Swap L/R'
-assert click(1)==[(1,'Q2POD','SWAPLR')] and texts()[1]=='Swap L/R' and m.get(m.flag)==1
-assert click(1)==[(0,'Q2POD','SWAPLR')] and texts()[1]=='Swap L/R' and m.get(m.flag)==0
+swap=texts().index('Swap L/R'); assert swap==len(rows)-1
+assert click(swap)==[(1,'Q2POD','SWAPLR')] and texts()[swap]=='Swap L/R' and m.get(m.flag)==1
+assert click(swap)==[(0,'Q2POD','SWAPLR')] and texts()[swap]=='Swap L/R' and m.get(m.flag)==0
 m,rows,texts,*_=settings_page('audioset',NAMES['VIEW_PLAYSET'],{'SWAPLR':'1'},stock_rows=15,sub=PLAY_CHANNELS)
-assert texts()[1]=='Swap L/R'; passed()
+assert texts()[swap]=='Swap L/R'; passed()
 # MQA (crossfade.c mqa_click): off by default, saved as Q2POD MQA, and sent to a connected hciplayer
 # at once: 2 skips its start-of-track probe, 0 is its default. No player socket, nothing sent.
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15,sub=PLAY_OUTPUT)
@@ -27925,47 +28457,124 @@ for clock,hooked in (((22,0),True),((6,59),True),((7,0),False),('localtime',Fals
     m,fb,end=tint_machine({'NIGHTSHIFT':'2'},clock=clock); m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
     assert (m.get(m.lcd+0x7c)==payload_syms['night_end'])==hooked,clock
 passed()
-# Bluetooth's list (btmenu_rows, rebuilt on every search) gains Resume on connect, Control Device Volume,
-# Receive Audio and Auto Reconnect with Bluetooth on, right after its fourth row, Bluetooth Headset Volume Control, as
-# stock's rows: no icon, 78 high (V2.3's 64, its label at 12 as V2.3's rows place it). The first two off unless Q2POD
-# RESUME / BTVOLLINK is 1 (docs/internals.md#resume-on-connect, #headset-controls-and-volume); off, the Q2's volume is
-# its own gain and the device keeps its own volume. Receive Audio on unless BTRECEIVE is 0
-# (docs/internals.md#bluetooth-receive-audio), Auto Reconnect unless BTAUTO is 0 (docs/internals.md#bluetooth-boot-reconnect);
-# the M1 has neither row (BT_SERVICE is unported; it stores BTAUTO with no row). V2.3's builder takes any widget of the page, the window here.
-m,rows,texts,icons,click=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7)  # 5 rows, 2 devices
-names=['Resume on Connect','Control Device Volume']+([] if is_m1plus else ['Receive Audio','Auto Reconnect'])
-assert len(rows)==len(names) and icons==[None]*len(names) and texts()==names
-for k,row in enumerate(rows):
-    kids=m.nodes[row_button(m,row)]['children']  # the label and its switch
-    assert len(kids)==2 and m.get(kids[0]+O['W_X'])==(12 if is_m1plus else 10) and m.get(row+O['W_H'])==O['BT_ROW_H']
-    assert switch_image(m,row)==('switch_on' if k>=2 else 'switch_off')
-    assert m.nodes[named(m,m.top,NAMES['VIEW_BLUETOOTH'])]['children'].index(row)==4+k
-assert click(0)==[(1,'Q2POD','RESUME')] and switch_image(m,rows[0])=='switch_on'
-assert click(0)==[(0,'Q2POD','RESUME')] and switch_image(m,rows[0])=='switch_off'
-assert click(1)==[(1,'Q2POD','BTVOLLINK')] and switch_image(m,rows[1])=='switch_on'
-assert click(1)==[(0,'Q2POD','BTVOLLINK')] and switch_image(m,rows[1])=='switch_off'
-if is_m1plus: not_ported("1.9.1 Bluetooth's Receive Audio row (BT_SERVICE: V2.3's checkBluetoothStatus sites not pinned)")
-else:
-    assert click(2)==[(0,'Q2POD','BTRECEIVE')] and switch_image(m,rows[2])=='switch_off'
-    assert m.toasts[-1][3]=='Turn Bluetooth off and on to apply'  # bluealsa's A2DP Sink changes at its next start
-    assert click(2)==[(1,'Q2POD','BTRECEIVE')] and switch_image(m,rows[2])=='switch_on'
-    assert click(3)==[(0,'Q2POD','BTAUTO')] and switch_image(m,rows[3])=='switch_off'
-    assert click(3)==[(1,'Q2POD','BTAUTO')] and switch_image(m,rows[3])=='switch_on'
-assert texts()==names; passed()
-m,rows,texts,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],{'RESUME':'1','BTVOLLINK':'1','BTRECEIVE':'0'},stock_rows=7)
-assert [switch_image(m,r) for r in rows]==['switch_on','switch_on']+([] if is_m1plus else ['switch_off']); passed()
-m,rows,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=1,bt=0)  # just the switch
-assert rows==[]; passed()
-if is_m1plus:  # from a row's click (the switch's, the search's), as V2.3 rebuilds the list
-    m,rows,texts,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7,via_row=True)
-    assert texts()==['Resume on Connect','Control Device Volume']
-    assert [m.nodes[named(m,m.top,NAMES['VIEW_BLUETOOTH'])]['children'].index(r) for r in rows]==[4,5]; passed()
-    # A headset linked: Headset Button Test follows ours, a row of the list's height; the list keeps its own size and place
-    m=QueueMachine(); m.byte(syms['bt_linkstatus'],1)
-    m,rows,texts,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7,cls=lambda:m)
-    view=m.settings_view; lv=m.get(view+O['W_PARENT'])
-    assert texts()==['Resume on Connect','Control Device Volume','Headset Button Test'] and m.get(view+O['W_H'])==240  # node()'s
-    assert m.nodes[lv]['children']==[view] and m.nodes[view]['children'].index(rows[2])==6 and m.get(rows[2]+O['W_H'])==O['BT_ROW_H']; passed()
+# Bluetooth's list (btmenu_rows, rebuilt on every search and link change): with Bluetooth on the switch, Bluetooth
+# Options, Scan now, then the devices; Options, a Display sub-page, holds the rest (2.0.7). V2.3's own builder, row
+# builders and row click run here, so a row still answers its tap from its new place.
+if is_m1plus:
+    DISPLAY_BT_OPTIONS=16
+    PREFS=['Resume on Connect','Control Device Volume','Receive Audio','Auto Reconnect']; TEST_ROW='Headset Button Test'
+    class BluetoothPages(RowMachine):
+        way=0; devices=2
+        def __init__(self):
+            super().__init__(); self.restack=True; self.handlers[int(manifest['patch_symbols']['stock_display_trampoline'],16)]='stock_display'
+            self.mock('btStartSearch','btdevice_listitem_layout','getBluetoothNum','getBtMessageIndex','get_bluetoothcoding_text')
+            for name in ('btname_listitem_layout','bluetoothquality_listitem_layout','btvoladj_listitem_layout','btmenu_row_click'): self.handlers.pop(syms.get(name),0)
+            self.present.add('/mnt/data/config.ini'); self.byte(syms['g_bluetoothflag'],1)
+            self.bt_view=self.node('scroll_view',NAMES['VIEW_BLUETOOTH'],[]); lv=self.node('list_view','list_view',[self.bt_view])
+            self.bt_page=self.top=self.node('window','bluetooth_page',[lv]); self.word(self.bt_view+O['W_PARENT'],lv); self.word(lv+O['W_PARENT'],self.bt_page)
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,''); a,b=[u.reg_read(r) for r in REGS[:2]]
+            if name=='mclGetOutputWay': self.returns(self.way); return
+            if name=='getBluetoothNum': self.returns(6+self.devices if self.u.mem_read(syms['g_bluetoothflag'],1)[0] else 1,clobber=True); return
+            if name=='getBtMessageIndex': self.word(a,5); self.word(b,0xffffffff); self.returns(0,clobber=True); return  # Paired's heading
+            if name=='get_bluetoothcoding_text': self.u.mem_write(b,b'coding%d\0'%a); self.returns(0,clobber=True); return
+            if name=='getFormatString': self.u.mem_write(b,self.text(a).encode()+b':%s\0'); self.returns(0,clobber=True); return
+            if name=='btdevice_listitem_layout':  # named by its place in V2.3's list, as V2.3 does
+                self.nodes[a]['name']=str(b); self.word(a+0x10,self.string(str(b))); self.nodes[a]['device']=b
+                self.returns(0,clobber=True); return
+            if name=='widget_set_name': self.word(a+0x10,self.string(self.text(b)))  # V2.3's click reads the field
+            super().hook(u,address,size,unused)
+        def page_rows(self,via=None):
+            """The Bluetooth page, built through the hook by V2.3's own code, from its window or from a row's click."""
+            self.calls=[]; self.call(address=HOOKS['btmenu_rows'][0],args=(via or self.bt_page,0,0,0),gap=0,count=5_000_000)
+            return self.nodes[self.bt_view]['children']
+        def options(self):
+            self.sub_page,self.rows,_=open_over(self,DISPLAY_BT_OPTIONS); self.top=self.sub_page; self.word(self.top+O['W_PARENT'],self.wm)
+            self.options_view=self.get(self.rows[0]+O['W_PARENT']); return self.labels()
+        def children(self): return self.nodes[self.options_view]['children']
+        def labels(self): return [[self.nodes[c]['text'] for c in self.nodes[r]['children'] if self.nodes[c]['type']=='hscroll_label'] for r in self.children()]
+        def watch(self): self.calls=[]; self.call(address=payload_syms['bt_options_poll'],gap=0,args=(0,0,0,0)); return self.labels()
+        def tap(self,row):
+            f,ctx=row_click(self,row); self.calls=[]; n,top,stack=len(self.opened),self.top,list(self.stack)
+            assert self.call(address=f,args=(ctx,self.event,0,0),gap=0)==0; self.top=top; self.stack[:]=stack; return self.opened[n:]
+        def headset(self,on=1): self.byte(syms['bt_linkstatus'],on); self.word(syms['bt_showcoding'],3*on)
+    OPTIONS=[['bt_quality','coding0']]+[[t] for t in PREFS]; LINKED=OPTIONS+[['bt_adjvol'],[TEST_ROW]]
+    m=BluetoothPages(); rows=list(m.page_rows()); kids=lambda r: [m.nodes[c] for c in m.nodes[r]['children']]
+    texts=lambda r: [k['text'] for k in kids(r) if k['type']=='hscroll_label']
+    assert [m.nodes[r].get('name') for r in rows]==['0','','4','','6','7'] and texts(rows[1])==['Bluetooth Options']
+    assert [k.get('image') for k in kids(rows[1])][1:]==['right_arrow'] and m.get(rows[1]+O['W_H'])==O['BT_ROW_H']==m.get(rows[2]+O['W_H'])
+    assert row_click(m,rows[1])==(payload_syms['display_open'],DISPLAY_BT_OPTIONS) and m.tap(rows[1])==[('systemset/display_page',None)]
+    assert m.tap(rows[2])==[] and [c[0] for c in m.calls if c[0]=='btStartSearch']==['btStartSearch']
+    assert [m.nodes[r]['device'] for r in rows[4:]]==[6,7]  # a device's click takes its number from that name
+    assert row_click(m,rows[4])==(0x4a44dc,rows[4]); passed()
+    # Rebuilt from a row's own click or the page's timer, once each time; off, just the switch
+    for via in (rows[0],m.bt_page):
+        rows=list(m.page_rows(via)); assert len(rows)==6 and texts(rows[1])==['Bluetooth Options']
+    m.byte(syms['g_bluetoothflag'],0); assert [m.nodes[r]['name'] for r in m.page_rows()]==['0']
+    m.devices=0; m.byte(syms['g_bluetoothflag'],1); assert texts(m.page_rows()[1])==['Bluetooth Options']; passed()
+    # Options with nothing linked: Quality, then the four preferences, off, off, on and on, each its own key
+    m=BluetoothPages(); m.page_rows(); assert m.options()==OPTIONS
+    rows=m.children(); switches=lambda: [switch_image(m,r) for r in rows[1:5]]
+    for r in rows[1:5]: assert len(m.nodes[r]['children'])==2 and m.get(m.nodes[r]['children'][0]+O['W_X'])==12  # no icon, as V2.3's rows here
+    assert switches()==['switch_off','switch_off','switch_on','switch_on']
+    for k,(key,first) in enumerate((('RESUME',1),('BTVOLLINK',1),('BTRECEIVE',0),('BTAUTO',0))):
+        for value in (first,1-first):
+            assert row_tap(m,rows[1+k])==[(value,'Q2POD',key)] and switches()[k]==('switch_on' if value else 'switch_off')
+            if key=='BTRECEIVE' and not value: assert m.toasts[-1][3]=='Turn Bluetooth off and on to apply'  # bluealsa's A2DP Sink changes at its next start
+    assert m.labels()==OPTIONS; passed()
+    m=BluetoothPages(); m.config.update(RESUME='1',BTVOLLINK='1',BTRECEIVE='0'); m.options()
+    assert [switch_image(m,r) for r in m.children()[1:5]]==['switch_on','switch_on','switch_off','switch_on']; passed()
+    # While Bluetooth plays, either way Control Device Volume applies Bluetooth's level, not the jacks'
+    m=BluetoothPages(); m.way=1; m.options(); m.word(syms['g_volume'],90); m.word(syms['g_btvolume'],20)
+    for on in (1,0): assert row_tap(m,m.children()[2])==[(on,'Q2POD','BTVOLLINK')] and [c[1] for c in m.calls if c[0]=='device_set_volume']==[20]
+    passed()
+    # A headset linked and the radio named: Headset Volume Control, the Button Test and the name last. Quality and Volume
+    # open V2.3's pages; the name's row has no name of its own and no click, which would read it.
+    m=BluetoothPages(); m.headset(); m.u.mem_write(syms['localBtName'],b'M1 Plus\0')
+    assert m.options()==LINKED+[['bt_name:M1 Plus']]
+    rows=list(m.children()); assert m.tap(rows[0])==[('systemset/btquality_page',None)] and m.tap(rows[5])==[('systemset/btvolume_page',None)]
+    assert not [h for h in m.nodes[rows[7]].get('handlers',[]) if h[0]==O['EVT_CLICK']] and not m.nodes[rows[7]]['name']
+    assert all(m.nodes[r]['visible'] for r in rows); passed()
+    # The poll leaves the rows until something changed: Quality, the link or the name; never under a finger, nor while
+    # another page covers it. The Button Test ends as the link goes, even under a finger.
+    assert m.watch()==LINKED+[['bt_name:M1 Plus']] and m.children()==rows
+    m.word(syms['g_btcoding'],2); m.top=m.bt_page; m.watch(); assert m.children()==rows
+    m.top=m.sub_page; m.pressed=1; m.watch(); assert m.children()==rows
+    m.pressed=0; assert m.watch()[0]==['bt_quality','coding2'] and not set(m.children())&set(rows)
+    test=m.children()[6]; m.tap(test); assert m.labels()[6]==['Press a headset button']
+    assert m.call(address=payload_syms['headset_button_test'],args=(163,0,0,0),gap=0)==1 and m.labels()[6]==['1 · Next (163)']
+    m.pressed=1; m.headset(0); m.watch(); assert m.children()[6]==test and m.labels()[6]==[TEST_ROW]
+    assert m.call(address=payload_syms['headset_button_test'],args=(163,0,0,0),gap=0)==0
+    m.pressed=0; assert m.watch()==[['bt_quality','coding2']]+OPTIONS[1:]+[['bt_name:M1 Plus']]
+    m.u.mem_write(syms['localBtName'],bytes(8)); assert m.watch()==[['bt_quality','coding2']]+OPTIONS[1:]; passed()
+    # Covered by another page, the test ends; closed, the page is forgotten and the poll writes nothing.
+    m=BluetoothPages(); m.headset(); m.options(); m.tap(m.children()[6]); m.top=m.bt_page; m.watch(); assert m.labels()[6]==[TEST_ROW]
+    m.top=m.sub_page; m.tap(m.children()[6]); shut_page(m,m.sub_page); m.top=m.bt_page; m.headset(0)
+    assert m.call(address=payload_syms['headset_button_test'],args=(163,0,0,0),gap=0)==0
+    m.calls=[]; m.call(address=payload_syms['bt_options_poll'],args=(0,0,0,0),gap=0); assert not m.calls; passed()
+    # A phone that was refused stays linked with its codec cleared (headset_bt_receive): no headset rows, and Quality,
+    # which is the setting, unchanged. A headset that takes its place brings them; AirPods' reports add no row (unported).
+    m=BluetoothPages(); m.byte(syms['bt_linkstatus'],1); m.word(syms['bt_showcoding'],0); m.word(payload_syms['receive_phone'],1); m.word(syms['g_btcoding'],1)
+    assert m.options()==[['bt_quality','coding1']]+OPTIONS[1:]; rows=list(m.children())
+    m.watch(); assert m.children()==rows and m.get(syms['bt_showcoding'])==0 and m.get(syms['g_btcoding'])==1
+    m.word(payload_syms['receive_phone'],0); m.headset(); assert m.watch()==[['bt_quality','coding1']]+LINKED[1:]
+    m.call(address=payload_syms['airpods_update'],args=(0x02323232,0,0,0),gap=0); assert m.labels()==[['bt_quality','coding1']]+LINKED[1:]
+    m.word(syms['g_btcoding'],0); assert m.watch()==LINKED; passed()
+    # Laid out, Quality's two lines stay inside its row, one over the other, at each of V2.3's codecs. A label longer than its
+    # box in English is a row's first, resting on its start for the marquee: only V2.3's own Volume Control's.
+    en=dict(read_table((B/'en_US.bin').read_bytes())); too_long=[]
+    m=BluetoothPages(); m.headset(); m.u.mem_write(syms['localBtName'],b'M1 Plus\0'); m.options(); laid(m,m.options_view,'display_page')
+    lines=lambda r: [c for c in m.nodes[r]['children'] if m.nodes[c]['type']=='hscroll_label']
+    title,detail=lines(m.children()[0]); (ty,th),(dy,dw,dh)=[m.get(title+O[k]) for k in ('W_Y','W_H')],[m.get(detail+O[k]) for k in ('W_Y','W_W','W_H')]
+    assert 0<=ty and ty+th<=dy and dy+dh<=m.get(m.children()[0]+O['W_H'])==SET['ROW'], (ty,th,dy,dh)
+    codecs=[m.text(p) for p in struct.unpack('<8I',m.u.mem_read(0x981098,32))]; assert 'btcode_ldacauto' in codecs, codecs
+    assert m.nodes[detail]['style']=='srlabel_item_gray18_style' and all(text_w(en[c])*18/21+4<=dw for c in codecs)  # 18 px of text_w's 21
+    for r in m.children():
+        for c in lines(r):
+            name,_,value=m.nodes[c]['text'].partition(':'); name=en.get(name,name).replace('%s',value)
+            if text_w(name)+4<=signed(m.get(c+O['W_W'])): continue
+            too_long.append(name); assert c==lines(r)[0] and m.u.mem_read(c+O['HSCROLL_ONLY_FOCUS'],1)[0]==1 and m.get(c+XOFF)==0 and dotted(m,c), name
+    assert too_long==['Bluetooth Headset Volume Control'], too_long; passed()
 
 # Lock screen (docs/internals.md#lock-screen). The picture list gains the six built-ins between
 # stock's default and the card images, once however often it is rebuilt, and a picked built-in
@@ -28867,6 +29476,20 @@ if is_m1plus:
 inp_hook=HOOKS['window_manager_dispatch_input_event'][0]
 m=PowerMachine()
 m.byte(syms['g_backlight_status'],0); assert m.pass_(1)[1]==[O['SCREEN_OFF_SLEEP_MS']] and not m.writes and not m.opens; passed()
+if is_m1plus:
+    m=PowerMachine(); m.handlers.pop(syms['mclGetPlayStatus'],None)
+    m.byte(syms['g_backlight_status'],0); m.word(syms['g_dacoff_time'],0xffffffff)
+    m.play=(20,100)
+    for tap,delay in ((0,1000),(1,250)):
+        m.byte(syms['doublewake_flag'],tap)
+        for status in (3,2):
+            m.word(PLAY_STATUS,status)
+            assert m.pass_(1)[1]==[delay],(status,tap,m.calls); passed()
+        m.play=(92,100)
+        assert m.pass_(1)[1]==[100]; passed()
+        m.play=(20,100)
+    m.call(address=payload_syms['loop_wake'],args=(0,0,0,0),gap=0)
+    assert m.pass_(1)[1]==[] and m.pass_(1)[1]==[250]; passed()
 # Dark with nothing playing and the DAC off (check_dacoff_state's -1), a pass idles DARK_IDLE_SLEEP_MS,
 # Low power or not; playing, a DAC still counting, or a Wake press that may get its second, SCREEN_OFF_SLEEP_MS.
 for config in ({},{'LOWPOWER':'1'}):
@@ -28958,7 +29581,21 @@ if 'toolsIntoStandby' in HOOKS:
     # and reads a later one as off. Stock's Standby rows (0x4d211c) and its row builder, run as stock with Auto-shutdown on,
     # list Auto-standby, Auto-shutdown and the ten times, the mode's row selected; a click on the last time row, through
     # ringnav_standby_row to stock's handler, picks the last mode and moves the selection there.
-    if is_m1plus: not_ported("2.0.0 Auto-shutdown's added times (setsavepower_time, SHUTDOWN_KEEP, SHUTDOWN_ROWS unported)")
+    # V2.3's config_init (0x4e64b0, its atoi) and the time left that reset_poweroptions_timer stores; its page's rows are TapMachine's.
+    if is_m1plus:
+        n=O['SHUTDOWN_TIMES']
+        for k,seconds in zip(range(-1,n+2),(0,0,60,180,300,600,900,1200,1500,1800,2700,3600,0)):
+            m=Machine(); m.handlers.pop(syms['reset_poweroptions_timer'],None); m.word(syms['g_savepower_mode'],k&0xffffffff); m.word(syms['savepower_time'],77)
+            assert m.call(address=syms['setsavepower_time'],args=(k,0,0,0),gap=0)==seconds
+            m.call(address=syms['reset_poweroptions_timer'],args=(0,1,0,0),gap=0); assert m.get(syms['savepower_time'])==seconds,(k,m.get(syms['savepower_time']))
+        passed()
+        for held in ('0','4','5','10','11','-1'):
+            for patched in (True,False):
+                c=Machine(patched); c.word(syms['g_savepower_mode'],0x7f); at=c.alloc(0x100); c.u.mem_write(at,held.encode()+b'\0')
+                for r,v in ((UC_MIPS_REG_SP,0x7000f000),(UC_MIPS_REG_S0,at)): c.u.reg_write(r,v)
+                c.word(0x7000f000+0x18,M1PLUS_GP); c.u.emu_start(0x4e64a8,0x4e64e0,count=100000)
+                assert c.u.reg_read(UC_MIPS_REG_PC)==0x4e64e0 and c.get(syms['g_savepower_mode'])==(int(held) if 0<=int(held)<=(n if patched else 4) else 0),(held,patched)
+        passed()
     else:
         n=O['SHUTDOWN_TIMES']; m=Machine()
         assert [m.call(address=syms['setsavepower_time'],args=(k,0,0,0),gap=0) for k in range(-1,n+2)]==[0,0,60,180,300,600,900,1200,1500,1800,2700,3600,0]; passed()
@@ -29186,26 +29823,27 @@ if not is_m1plus:
 
 
 
-if is_m1plus: not_ported('1.7.3 Smart Wi-Fi (m1plus_smart_wifi.c: the radio as the user left it)')
-if not is_m1plus:
+if HOOKS['systemset_wifi_page_init']:
     # Smart Wi-Fi (docs/internals.md#smart-wi-fi): with Power's row on and the user's Wi-Fi on, the radio
     # goes off once nothing has needed the network for SMART_IDLE_MS, through stock's own switch (wifi_switch
     # runs here, as Quick Settings and the Wi-Fi page call it) with its WIFI= write dropped in the payload's
     # write_int_config hook, and comes back when something needs it. The link and its signal are mocked;
-    # everything else is stock's or the payload's.
+    # everything else is stock's or the payload's. The M1 Plus's pages, stream types and rows are V2.3's.
+    STREAMING,MORE,WAS5,LATCH=('streaming_page','playmore_dialog',0xa0a9ee,0xa0a9ed) if is_m1plus else ('stream_page','playermore_page',0xa5377a,0xa53779)
     class SmartMixin:
         def __init__(self,*a,smart='1',**k):
             super().__init__(*a,**k)
             if smart: self.config['SMARTWIFI']=smart
             self.handlers.pop(syms['write_int_config'],None)  # the payload's hook runs; the write past it is recorded
             self.handlers[HOOKS['write_int_config'][0]+12]='w:write'
-            self.mock('remove@GLIBC_2.0','stop_wifisynclink','networkStart','networkStop')
+            self.mock('remove@GLIBC_2.0','stop_wifisynclink','networkStart','networkStop',*['dlna_servicestop']*is_m1plus)
             for n in ('networkGetConnectStatus','get_wifisignal'): self.handlers[syms[n]]='w:'+n
             self.link=0; self.status=None  # status: stock's connect status when not the link's (its own poll)
             self.nodes[self.wm]=dict(type='window_manager',name='',children=[],visible=1,enable=1)
             self.byte(syms['g_wififlag'],1); self.word(O['NET_TYPE'],2)  # the user's Wi-Fi on, the module up
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,'')
+            if name.split('@')[0].endswith('unlink') and self.text(u.reg_read(REGS[0]))=='/run/q2remote-used': self.returns(0xffffffff); return  # no mark
             if not name.startswith('w:'): return super().hook(u,address,size,unused)
             if name=='w:write':  # stock's write past the hook (its trampoline jumps, no t9): recorded as the mock's
                 self.calls.append(('write_int_config',*[u.reg_read(r) for r in REGS[:3]])); self.returns(0); return
@@ -29224,19 +29862,19 @@ if not is_m1plus:
     SW_WAIT='Connecting to Wi-Fi…'
     def wifi_calls(m):  # wifi_switch's own: its file, SyncLink, the name, the network and the write; the first argument
         calls=[(c[0].split('@')[0],c[1]) for c in m.calls]
-        keep=lambda c: (c[0] in ('networkStop','networkStart','write_int_config','stop_wifisynclink') or
+        keep=lambda c: (c[0] in ('networkStop','networkStart','write_int_config','stop_wifisynclink','dlna_servicestop') or
                         (c[0] in ('access','remove') and m.text(c[1])==SW_INIT) or (c[0]=='memset' and c[1]==syms['wifi_name']))
         return [c if c[0] in ('access','remove','memset','write_int_config') else c[:1] for c in calls if keep(c)]
     def wifi_state(m):
-        return [m.u.mem_read(a,1)[0] for a in (syms['g_wififlag'],syms['wifi_connectstatus'],syms['wifi_initstatus'],0xa5377a,
+        return [m.u.mem_read(a,1)[0] for a in (syms['g_wififlag'],syms['wifi_connectstatus'],syms['wifi_initstatus'],WAS5,
                                                syms['wifilink_timeout'])]+[bytes(m.u.mem_read(syms['wifi_name'],4))]
     def connected(m):  # stock's state on a link: its name, the connect state, the init file, SyncLink over Bluetooth
         m.files[SW_INIT]=b''; m.byte(syms['g_synclinkflag'],1); m.byte(syms['wifi_connectstatus'],2)
-        m.byte(0xa5377a,5); m.byte(syms['wifilink_timeout'],7); m.u.mem_write(syms['wifi_name'],b'Home\0')
+        m.byte(WAS5,5); m.byte(syms['wifilink_timeout'],7); m.u.mem_write(syms['wifi_name'],b'Home\0')
     # The user's switch, for the record: Quick Settings' tap with Wi-Fi on, saved through the hook.
     user=SmartMachine(smart=''); connected(user); user.calls=[]
     assert user.call(address=syms['wifi_switch'],args=(1,0,0,0),gap=0)==0; user_calls=wifi_calls(user)
-    assert [c[0] for c in user_calls]==['access','remove','stop_wifisynclink','memset','networkStop','write_int_config']
+    assert [c[0] for c in user_calls]==['access','remove',*(['dlna_servicestop','memset','networkStop'] if is_m1plus else ['stop_wifisynclink','memset','networkStop']),'write_int_config']
     assert [(c[1],user.text(c[2]),user.text(c[3])) for c in user.calls if c[0]=='write_int_config']==[(0,'SYSSET','WIFI')]; passed()
     # Smart Wi-Fi: armed on the first poll, nothing before SMART_IDLE_MS (no link here, as an unassociated
     # radio), then exactly that switch, in its order, without the write; the same state after.
@@ -29244,11 +29882,11 @@ if not is_m1plus:
     m.pass_(1); assert not m.switch()
     m.pass_(SW_IDLE-SW_POLL); assert not m.switch() and m.flag()==1
     m.pass_(SW_POLL); assert wifi_calls(m)==user_calls[:-1]
-    assert wifi_state(m)==wifi_state(user)==[0,0,0,0,30,b'\0\0\0\0']; passed()
+    assert wifi_state(m)==wifi_state(user)==[0,0,0,0,15 if is_m1plus else 30,b'\0\0\0\0']; passed()
     # network_checkstatus (stock's 500 ms timer) then finds Wi-Fi's flag clear and no link, and with the
     # latch its connect set (it sent ips=0 and lps=0) sends ips=1, as after the user's switch.
-    m.byte(0xa53779,1); m.calls=[]; m.call(address=syms['network_checkstatus'],args=(0,0,0,0),gap=0)
-    assert [m.text(c[1]) for c in m.calls if c[0]=='system@GLIBC_2.0']==['rtwpriv wlan0 pm_set ips=1'] and m.u.mem_read(0xa53779,1)==b'\0'; passed()
+    m.byte(LATCH,1); m.calls=[]; m.call(address=syms['network_checkstatus'],args=(0,0,0,0),gap=0)
+    assert [m.text(c[1]) for c in m.calls if c[0]=='system@GLIBC_2.0']==['rtwpriv wlan0 pm_set ips=1'] and m.u.mem_read(LATCH,1)==b'\0'; passed()
     # A page needing the network wakes it at the next poll: the switch's on branch, networkStart's
     # background connect, still without the write. Tidal Downloads (the card's) does not.
     m.windows('home_page','tidal_downloads'); m.pass_(SW_POLL); assert not m.switch() and m.flag()==0
@@ -29266,19 +29904,21 @@ if not is_m1plus:
     # Any other write passes the hook untouched, Smart Wi-Fi's radio off or not.
     m.calls=[]; assert m.call(address=syms['write_int_config'],args=(3,m.string('SYSSET'),m.string('BACKLIGHT'),0),gap=0)==0
     assert [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(3,'SYSSET','BACKLIGHT')] and m.flag()==0; passed()
-    # The row after USB DAC Charging: off by default and saved as SMARTWIFI. Turned off while Smart Wi-Fi has
+    # The row after USB DAC Charging (M1 Plus: after Battery History, sixth): off by default and saved as SMARTWIFI. Turned off while Smart Wi-Fi has
     # the radio off, the user's Wi-Fi comes back, unsaved, and is left alone.
-    m,rows,texts,icons,click=settings_page('power','scroll_view_powermanager',cls=SmartMachine,config={'SMARTWIFI':'0'})
-    assert texts()==['Standby Limit: Standby Off','Charge Limit (80%)','Full Charge Once','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History'] and icons[4]=='wifiset_wifi'
-    assert switch_image(m,rows[4])=='switch_off' and click(4)==[(1,'Q2POD','SMARTWIFI')] and switch_image(m,rows[4])=='switch_on'
+    m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=SmartMachine,config={'SMARTWIFI':'0'})
+    at=texts().index('Smart Wi-Fi')
+    if is_m1plus: assert texts()[4:7]==['USB DAC Charging: Off','Battery History','Smart Wi-Fi'] and icons[at] is None
+    else: assert texts()==['Standby Limit: Standby Off','Charge Limit (80%)','Full Charge Once','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History'] and icons[4]=='wifiset_wifi'
+    assert switch_image(m,rows[at])=='switch_off' and click(at)==[(1,'Q2POD','SMARTWIFI')] and switch_image(m,rows[at])=='switch_on'
     m.pass_(1); m.pass_(SW_IDLE); assert m.flag()==0
-    assert click(4)==[(0,'Q2POD','SMARTWIFI')] and switch_image(m,rows[4])=='switch_off'
+    assert click(at)==[(0,'Q2POD','SMARTWIFI')] and switch_image(m,rows[at])=='switch_off'
     m.pass_(SW_POLL); assert m.switch()==['networkStart'] and m.flag()==1
     m.pass_(SW_IDLE); m.pass_(SW_IDLE); assert not m.switch(); passed()
     # The user's own off: saved, and Smart Wi-Fi never brings it back.
     m=SmartMachine(); m.pass_(1); m.calls=[]; m.call(address=syms['wifi_switch'],args=(1,0,0,0),gap=0)
     assert m.switch()==['networkStop','write_int_config'] and m.flag()==0
-    m.windows('stream_page'); m.pass_(SW_IDLE); m.pass_(SW_IDLE); assert not m.switch(); passed()
+    m.windows(STREAMING); m.pass_(SW_IDLE); m.pass_(SW_IDLE); assert not m.switch(); passed()
     # Off by default: nothing, however long.
     m=SmartMachine(smart=''); m.pass_(1); m.pass_(SW_IDLE); assert not m.switch(); m.pass_(SW_IDLE); assert not m.switch() and m.flag()==1; passed()
     # What keeps it on (or, for a few, what doesn't): USB in, AirPlay or DLNA on, SyncLink over Wi-Fi or a
@@ -29287,14 +29927,14 @@ if not is_m1plus:
     # a link (not without one); and stock's own gates on its switch.
     def stream_queue(kind,status):
         def setup(m):
-            m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(O['MCL_TYPE'],kind); m.word(0xa55cc4,status)
+            m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(O['MCL_TYPE'],kind); m.word(PLAY_STATUS,status)
         return setup
     def setb(name,value): return lambda m: m.byte(syms[name],value)
     CASES=[('usb',setb('g_usbdet_value',1),True),('airplay',setb('g_airplayflag',1),True),('dlna',setb('g_dlnaflag',1),True),
            ('synclink wifi',setb('g_synclinkflag',2),True),('synclink session',setb('g_syncLink_status',1),True),
            ('synclink bt',setb('g_synclinkflag',1),False),('wifi transfer',setb('g_wifitransport_flag',1),True),
            ('paused tidal',stream_queue(0xf1,3),True),('stopped stream',stream_queue(2,1),True),
-           ('paused local',stream_queue(0xf001,3),False),('streaming page',lambda m: m.windows('home_page','stream_page'),True),
+           ('paused local',stream_queue(0xf001,3),False),('streaming page',lambda m: m.windows('home_page',STREAMING),True),
            ('tidal page',lambda m: m.windows('tidal_main_page'),True),('wifi page',lambda m: m.windows('wifi_page'),True),
            ('card app page',lambda m: m.windows('addon_page'),True),('card app qr',lambda m: m.windows('qrcode_page'),True),
            ('apps',lambda m: m.windows('sysset_page','apps_page'),True),
@@ -29302,10 +29942,24 @@ if not is_m1plus:
            ('time sync',lambda m: (m.byte(syms['g_syncnettime_flag'],1),setattr(m,'link',1)),True),
            ('time sync, no link',setb('g_syncnettime_flag',1),False),
            ('module down',lambda m: m.word(O['NET_TYPE'],1),True),('first scan',setb('wifi_initstatus',2),True),
-           ('connecting',setb('wifi_connectstatus',1),True),('test mode',setb('g_testmode_flag',1),True),
+           ('connecting',setb('wifi_connectstatus',1),True),*[('test mode',setb('g_testmode_flag',1),True)]*(not is_m1plus),
            ('Wi-Fi off',setb('g_wififlag',0),True),
-           ('now playing more',lambda m: m.windows('playing_page','playermore_page'),False),
+           ('now playing more',lambda m: m.windows('playing_page',MORE),False),
            ('firmware update',lambda m: m.windows('fwupdate_page'),False)]
+    if is_m1plus:
+        # V2.3's own names, each a use only at its own address: a name left a stub (0, or an address of the payload's)
+        # would let the radio go under a live session. HiFi's queue is 0xf0; a page of V2.3's that goes online holds it.
+        STOCK=symbols(B/'stock-demo')
+        for name,at,value in (('airplayflag','g_airplayflag',1),('dlnaflag','g_dlnaflag',1),('synclinkflag','g_synclinkflag',2),('syncLinkStatus','g_syncLink_status',1),
+                              ('wifitransport_flag','g_wifitransport_flag',1),('sync_nettime_flag','g_syncnettime_flag',1),('usbdet_value','g_usbdet_value',1)):
+            address=STOCK[name]; assert syms[at]==address,name
+            CASES.append((f'V2.3 {name}',lambda m,a=address,v=value,n=name: (m.byte(a,v),n=='sync_nettime_flag' and setattr(m,'link',1)),True))
+        CASES+=[('standby_mode',lambda m: m.word(STOCK['standby_mode'],2),True),('standby_mode 1',lambda m: m.word(STOCK['standby_mode'],1),False),
+                ('hifi queue',stream_queue(0xf0,3),True),('DLNA queue',stream_queue(3,3),True),('album queue',stream_queue(0xf003,3),False)]
+        CASES+=[(page,lambda m,page=page: m.windows('home_page',page),True) for page in
+                ('airplay_page','netservice_page','synclink_page','kbaddnet_dialog','kbpassword_dialog','wifitransport_page','onlinesearch_page','cdripper_page',
+                 'searchcdripper_page','tidalcollection_class','tida_search_all','tital_new','sourcenp_page')]
+        CASES+=[('tidal downloads',lambda m: m.windows('tidal_downloads'),False),('local music',lambda m: m.windows('home_page','album_page'),False)]
     for case,setup,kept in CASES:
         m=SmartMachine(); setup(m); m.pass_(1); m.pass_(SW_IDLE)
         assert (not m.switch())==kept and (kept or m.flag()==0),case
@@ -29361,8 +30015,9 @@ if not is_m1plus:
     # up, or SMART_CONNECT_MS on, and only while its page is still the one in use (toasts and the volume
     # overlay aside).
     class SmartRadio(SmartMixin,NetMachine): pass
-    HELD=[('stream_row','stream_row','stream_page','0'),('netservice_row','netservice_row','netservice_page','2'),
-          ('playermore_online','online_match','playermore_page',None)]
+    # M1 Plus: Streaming is the payload's page (its Tidal row's cases below), and Wi-Fi transfer's click its own routine's.
+    HELD=[*[('stream_row','stream_row','stream_page','0')]*(not is_m1plus),('netservice_row','netservice_row','netservice_page','2'),
+          ('playermore_online','online_match',MORE,None)]
     def held_machine(page,smart='1',mock=True):
         """Smart Wi-Fi's radio off, and page on top with stock's rows: a list_item per index holding a button
         of the same name, both named at +0x10 as stock's widget_set_name leaves them."""
@@ -29373,7 +30028,7 @@ if not is_m1plus:
             for w in (item,b): m.word(w+0x10,m.string(n))
         win=m.node('window',page,[m.node('scroll_view','scroll_view_streamsset' if page=='stream_page' else 'scroll_view',items)])
         m.nodes[m.wm]['children']=[m.node('window','home_page'),win]
-        for t in ('stream_row','netservice_row','online_match')*mock:
+        for t in dict.fromkeys(t for _,t,_,_ in HELD) if mock else ():
             a=int(manifest['patch_symbols'][f'stock_{t}_trampoline'],16); m.handlers[a]='stock_'+t
             m.u.hook_add(UC_HOOK_CODE,m.hook,begin=a,end=a)
         return m,win
@@ -29383,7 +30038,7 @@ if not is_m1plus:
         given the row's list_item (found by name) or the window."""
         arg=win if hook=='playermore_online' else m.nodes[held_row(m,win,row)]['children'][0]
         assert m.call(address=HOOKS[hook][0],args=(arg,m.event,0,0),gap=0)==0
-        return held_row(m,win,row) if row else arg
+        return arg if not row else 0 if is_m1plus else held_row(m,win,row)  # V2.3's transfer click reads nothing: given nothing
     def held_runs(m,t): return [c[1] for c in m.calls if c[0]=='stock_'+t]
     for hook,t,page,row in HELD:
         # Waits: toasted, the radio woken, no stock action; a second press toasts again, runs nothing and
@@ -29435,38 +30090,77 @@ if not is_m1plus:
             m,win=held_machine(page,smart=smart); m.link=link; n=len(m.toasts); held_press(m,hook,win,row)
             assert len(held_runs(m,t))==1 and not m.timers and SW_WAIT not in [x[3] for x in m.toasts[n:]],(hook,smart,link)
             passed()
-    # Network service's DLNA and AirPlay switches never wait, nor wake the radio: stock starts their
-    # services once there is a link. Stock gets the pressed button.
-    for row in '01':
-        m,win=held_machine('netservice_page'); held_press(m,'netservice_row',win,row)
-        assert held_runs(m,'netservice_row')==[m.nodes[held_row(m,win,row)]['children'][0]] and not m.timers and m.flag()==0; passed()
-    # A press from a page that is not the one expected (no page in use, say) is stock's at once.
-    m,win=held_machine('stream_page'); m.nodes[m.wm]['children']=[]; held_press(m,'stream_row',win,'0')
-    assert len(held_runs(m,'stream_row'))==1 and not m.timers; passed()
-    # Home's Split Streaming list (home.c stream_rows) has stock's Tidal row too, in Home's window beside
-    # its Library list, whose rows stock also names by index: held the same, and stock is given the
-    # Streaming list's row.
-    m,home=held_machine('home_page')  # the Library list's rows
-    b=m.node('button','0'); tidal=m.node('list_item','0',[b])
-    for w in (tidal,b): m.word(w+0x10,m.string('0'))
-    m.nodes[home]['children'].append(m.node('view','list_view_homestream',[m.node('scroll_view','scroll_view_streamsset',[tidal])]))
-    m.nodes[m.wm]['children']=[home]
-    assert m.call(address=HOOKS['stream_row'][0],args=(b,m.event,0,0),gap=0)==0
-    assert m.toasts[-1][3]==SW_WAIT and not held_runs(m,'stream_row') and len(m.timers)==1
-    m.link=1; m.advance(500,clear=False); assert held_runs(m,'stream_row')==[tidal] and not m.timers; passed()
-    # Stock's own code after the wait (the trampolines unmocked), given the row's list_item: Streaming's
-    # Tidal row opens its login page with the link, and after SMART_CONNECT_MS without one, stock's
-    # msg_notnetwork; Network service's Wi-Fi transfer switches to its page.
-    m,win=held_machine('stream_page',mock=False); m.mock('widget_get_window','navigator_switch_to')
-    held_press(m,'stream_row',win,'0'); m.link=1; m.advance(500)
-    assert [m.text(c[1]) for c in m.calls if c[0]=='navigator_to']==['tidal/tidal_login_page']; passed()
-    m,win=held_machine('stream_page',mock=False); m.mock('widget_get_window'); held_press(m,'stream_row',win,'0')
-    n=len(m.toasts); m.advance(SW_CONNECT)
-    assert [m.text(c[1]) for c in m.calls if c[0]=='getFormatString']==['msg_notnetwork'] and m.toasts[n:]==[('dialog/msginfo_dialog',1,2000,'')]
-    assert not [c for c in m.calls if c[0]=='navigator_to']; passed()
-    m,win=held_machine('netservice_page',mock=False); m.mock('widget_get_window','navigator_switch_to')
-    held_press(m,'netservice_row',win,'2'); m.link=1; m.advance(500)
-    assert [(m.text(c[1]),c[2]) for c in m.calls if c[0]=='navigator_switch_to']==[('systemset/wifitransport_page',0)]; passed()
+    if not is_m1plus:
+        # Network service's DLNA and AirPlay switches never wait, nor wake the radio: stock starts their
+        # services once there is a link. Stock gets the pressed button.
+        for row in '01':
+            m,win=held_machine('netservice_page'); held_press(m,'netservice_row',win,row)
+            assert held_runs(m,'netservice_row')==[m.nodes[held_row(m,win,row)]['children'][0]] and not m.timers and m.flag()==0; passed()
+        # A press from a page that is not the one expected (no page in use, say) is stock's at once.
+        m,win=held_machine('stream_page'); m.nodes[m.wm]['children']=[]; held_press(m,'stream_row',win,'0')
+        assert len(held_runs(m,'stream_row'))==1 and not m.timers; passed()
+        # Home's Split Streaming list (home.c stream_rows) has stock's Tidal row too, in Home's window beside
+        # its Library list, whose rows stock also names by index: held the same, and stock is given the
+        # Streaming list's row.
+        m,home=held_machine('home_page')  # the Library list's rows
+        b=m.node('button','0'); tidal=m.node('list_item','0',[b])
+        for w in (tidal,b): m.word(w+0x10,m.string('0'))
+        m.nodes[home]['children'].append(m.node('view','list_view_homestream',[m.node('scroll_view','scroll_view_streamsset',[tidal])]))
+        m.nodes[m.wm]['children']=[home]
+        assert m.call(address=HOOKS['stream_row'][0],args=(b,m.event,0,0),gap=0)==0
+        assert m.toasts[-1][3]==SW_WAIT and not held_runs(m,'stream_row') and len(m.timers)==1
+        m.link=1; m.advance(500,clear=False); assert held_runs(m,'stream_row')==[tidal] and not m.timers; passed()
+        # Stock's own code after the wait (the trampolines unmocked), given the row's list_item: Streaming's
+        # Tidal row opens its login page with the link, and after SMART_CONNECT_MS without one, stock's
+        # msg_notnetwork; Network service's Wi-Fi transfer switches to its page.
+        m,win=held_machine('stream_page',mock=False); m.mock('widget_get_window','navigator_switch_to')
+        held_press(m,'stream_row',win,'0'); m.link=1; m.advance(500)
+        assert [m.text(c[1]) for c in m.calls if c[0]=='navigator_to']==['tidal/tidal_login_page']; passed()
+        m,win=held_machine('stream_page',mock=False); m.mock('widget_get_window'); held_press(m,'stream_row',win,'0')
+        n=len(m.toasts); m.advance(SW_CONNECT)
+        assert [m.text(c[1]) for c in m.calls if c[0]=='getFormatString']==['msg_notnetwork'] and m.toasts[n:]==[('dialog/msginfo_dialog',1,2000,'')]
+        assert not [c for c in m.calls if c[0]=='navigator_to']; passed()
+        m,win=held_machine('netservice_page',mock=False); m.mock('widget_get_window','navigator_switch_to')
+        held_press(m,'netservice_row',win,'2'); m.link=1; m.advance(500)
+        assert [(m.text(c[1]),c[2]) for c in m.calls if c[0]=='navigator_switch_to']==[('systemset/wifitransport_page',0)]; passed()
+    if is_m1plus:
+        # Streaming is the payload's page: opening it wakes the radio, and its Tidal row, which V2.3's dispatcher
+        # checks the link once for, waits the same way. The row is found again when it runs, and it goes with its page.
+        def tidal_page(smart='1',before=lambda m: 0):
+            m=SmartRadio(smart=smart); m.poll(1); m.poll(SW_IDLE); before(m); m.mock('m1_home_click')
+            home=m.node('window','home_page'); m.top=home; m.stack=[home]; m.calls=[]
+            assert m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0,count=5_000_000)==0
+            m.nodes[m.wm]['children']=[home,m.top]
+            return m,m.top
+        def tidal_row(m,page): m.page=page; return m.nodes[m.find('scroll_view')]['children'][0]
+        def tidal_press(m,page):
+            row=tidal_row(m,page); f,ctx=m.handler(row,O['EVT_CLICK']); n=len(m.toasts); m.calls=[]
+            assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+            return [x[3] for x in m.toasts[n:]]
+        def tidal_runs(m): return [c[1] for c in m.calls if c[0]=='m1_home_click']
+        m,page=tidal_page(); assert m.switch()==['networkStart'] and m.flag()==1
+        assert tidal_press(m,page)==[SW_WAIT] and not tidal_runs(m) and len(m.timers)==1
+        assert tidal_press(m,page)==[SW_WAIT] and not tidal_runs(m) and len(m.timers)==1  # one wait
+        m.advance(500); assert not tidal_runs(m)
+        m.link=1; m.advance(500,clear=False); assert tidal_runs(m)==[tidal_row(m,page)] and not m.timers
+        m.advance(2000); assert not tidal_runs(m); passed()
+        m,page=tidal_page(); tidal_press(m,page); m.advance(SW_CONNECT-500); assert not tidal_runs(m)
+        m.advance(500); assert len(tidal_runs(m))==1 and not m.timers; passed()  # no link: V2.3's own answer, once
+        for gone in ('playing_page','closed'):
+            m,page=tidal_page(); tidal_press(m,page)
+            if gone=='closed': m.nodes[m.wm]['children'].remove(page)
+            else: m.nodes[m.wm]['children'].append(m.node('window',gone))
+            m.advance(500); assert not tidal_runs(m) and not m.timers,gone
+            m.link=1; m.advance(500); assert not tidal_runs(m); passed()
+        m,page=tidal_page(); old=tidal_row(m,page); tidal_press(m,page)  # the list drawn again during the wait
+        new=m.node('list_item','1'); view=m.find('scroll_view'); m.nodes[view]['children'][0]=new; m.word(new+O['W_PARENT'],view)
+        m.link=1; m.advance(500,clear=False); assert tidal_runs(m)==[new]; passed()
+        m,page=tidal_page(); tidal_press(m,page); view=m.find('scroll_view'); m.nodes[view]['children'].pop(0)  # and gone from it
+        m.link=1; m.advance(500,clear=False); assert not tidal_runs(m) and not m.timers; passed()
+        m,page=tidal_page(smart=''); assert not m.switch() and tidal_press(m,page)==[] and len(tidal_runs(m))==1 and not m.timers; passed()  # the row off: V2.3's, at once
+        # V2.3's own transfer click after the wait, its trampoline unmocked
+        m,win=held_machine('netservice_page',mock=False); held_press(m,'netservice_row',win,'2'); m.link=1; m.advance(500)
+        assert [m.text(c[1]) for c in m.calls if c[0]=='navigator_to']==['systemset/wifitransport_page']; passed()
     # The payload's own presses wait the same way: Upload Scrobbles (Library's row), from its page.
     m=SmartRadio(); m.config['TOKEN']='t'; m.poll(1); m.poll(SW_IDLE); assert m.flag()==0
     m.windows('localmusic_page'); m.calls=[]
@@ -29485,11 +30179,13 @@ if not is_m1plus:
     m=SmartRadio(); resume=int(manifest['patch_symbols']['stock_fwupdate_trampoline'],16); m.handlers[resume]='stock_fwupdate'
     m.u.hook_add(UC_HOOK_CODE,m.hook,begin=resume,end=resume); m.mock('strcpy@GLIBC_2.0','widget_set_tr_text')
     m.word(syms['g_power_capacity'],80)  # Network Update's own battery check passes
-    view=m.node('scroll_view','scroll_view_fwupdate'); m.top=m.node('window','fwupdate_page',[view])
-    for i in range(2):
-        row=m.node('list_item'); m.nodes[view]['children'].append(row); assert m.call(address=0x4c8760,args=(row,i,0,0),gap=0)==0
+    if is_m1plus: m.top=m.v21_page(ui_page('systemset/fwupdate_page')); view=named(m,m.top,NAMES['VIEW_FWUPDATE'])
+    else:
+        view=m.node('scroll_view','scroll_view_fwupdate'); m.top=m.node('window','fwupdate_page',[view])
+        for i in range(2):
+            row=m.node('list_item'); m.nodes[view]['children'].append(row); assert m.call(address=0x4c8760,args=(row,i,0,0),gap=0)==0
     assert m.call(address=HOOKS['systemset_fwupdate_page_init'][0],args=(m.top,5,0,0),gap=0,count=5_000_000)==0
-    online=m.nodes[m.nodes[view]['children'][1]]['children'][0]; label=m.nodes[online]['children'][0]
+    online=m.nodes[view]['children'][1]; online=online if is_m1plus else m.nodes[online]['children'][0]; label=m.nodes[online]['children'][0]
     m.poll(1); m.poll(SW_IDLE); assert m.flag()==0; m.nodes[m.wm]['children']=[m.top]
     def nu_press():
         f,ctx=[(f,c) for t,f,c in m.nodes[online]['handlers'] if t==O['EVT_CLICK']][-1]
@@ -29497,15 +30193,15 @@ if not is_m1plus:
     nu_press(); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500); m.link=1; nu_press(); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500,clear=False); assert len(m.threads)==1 and m.nodes[label]['text']=='Checking…'; passed()
-    class SmartShelf(SmartMixin,ShelfMachine): pass
+    class SmartShelf(SmartMixin,M1ShelfMachine if is_m1plus else ShelfMachine): urls=[]
     m=SmartShelf({SOURCES_LIST:bytearray((ROOT/'sources.list').read_bytes())}); m.rockbox_mode=0
-    m.poll(1); m.poll(SW_IDLE); assert m.flag()==0
+    m.poll(1); m.poll(SW_IDLE); assert m.flag()==0; m.threads.clear()  # M1 Plus: the card's boot logo copy
     apps_open(m); m.nodes[m.wm]['children']=[m.page]
     deezer=(m.labels().index('Deezer')-1)//2; m.row(deezer); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500); m.link=1; m.row(deezer); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500,clear=False); assert len(m.threads)==1 and m.labels()[2*deezer+2]=='Checking…'; passed()
     class SmartAlbumLyrics(SmartMixin,AlbumLyricsMachine): pass
-    m=SmartAlbumLyrics(); button=m.nodes[m.more()[5]]['children'][0]; label=m.nodes[button]['children'][1]
+    m=SmartAlbumLyrics(); button=m.more()[LYRICS_AT] if is_m1plus else m.nodes[m.more()[5]]['children'][0]; label=m.nodes[button]['children'][1]
     m.found=[m.song('T1'),m.song('T2')]
     for ms in (1,SW_IDLE):  # power_poll's: its settings, then Smart Wi-Fi's
         m.now+=ms; m.call(address=payload_syms['pod_settings'],args=(0,0,0,0),gap=0); m.call(address=payload_syms['smart_poll'],args=(0,0,0,0),gap=0)
@@ -29515,14 +30211,83 @@ if not is_m1plus:
     al_press(); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500); m.link=1; al_press(); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500,clear=False); assert len(m.threads)==1 and m.nodes[label]['text']=='Downloading 1 of 2'; passed()
-    # A radio that can't come back (stock's own gate shut: the first scan not taken) still runs the press
-    # SMART_CONNECT_MS on, unheld, so it fails as without Smart Wi-Fi instead of waiting again.
-    m=SmartRadio(); m.config['TOKEN']='t'; m.poll(1); m.poll(SW_IDLE); assert m.flag()==0
-    m.byte(syms['wifi_initstatus'],2); m.windows('localmusic_page')
-    assert m.call(address=payload_syms['upload_scrobbles'],args=(0,0,0,0),gap=0)==0 and m.toasts[-1][3]==SW_WAIT and m.flag()==0
-    m.advance(SW_CONNECT-500); assert m.toasts[-1][3]==SW_WAIT
-    m.advance(500); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.timers and not m.threads
-    m.advance(SW_CONNECT); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.timers; passed()
+    if not is_m1plus:
+        # A radio that can't come back (stock's own gate shut: the first scan not taken) still runs the press
+        # SMART_CONNECT_MS on, unheld, so it fails as without Smart Wi-Fi instead of waiting again.
+        m=SmartRadio(); m.config['TOKEN']='t'; m.poll(1); m.poll(SW_IDLE); assert m.flag()==0
+        m.byte(syms['wifi_initstatus'],2); m.windows('localmusic_page')
+        assert m.call(address=payload_syms['upload_scrobbles'],args=(0,0,0,0),gap=0)==0 and m.toasts[-1][3]==SW_WAIT and m.flag()==0
+        m.advance(SW_CONNECT-500); assert m.toasts[-1][3]==SW_WAIT
+        m.advance(500); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.timers and not m.threads
+        m.advance(SW_CONNECT); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.timers; passed()
+    if is_m1plus:
+        # The M1 Plus's Wi-Fi and Bluetooth are never on together: with Bluetooth on, on its receive page, while powering
+        # off, or with the first scan not taken, no wake starts Wi-Fi, and whoever asks is told at once, unheld.
+        BT=STOCK['bluetoothflag']; assert syms['g_bluetoothflag']==BT
+        def refuse(how):
+            return {'bluetooth':lambda m,on: m.byte(BT,on),'receive page':lambda m,on: m.byte(STOCK['btrecv_pageflag'],2*on),
+                    'power off':lambda m,on: m.word(STOCK['standby_mode'],2*on),'first scan':lambda m,on: m.byte(syms['wifi_initstatus'],2*on)}[how]
+        for how in ('bluetooth','receive page','power off','first scan'):
+            gate=refuse(how)
+            def starts(m): return m.flag() or 'networkStart' in [c[0] for c in m.calls]
+            m=SmartRadio(); m.config['TOKEN']='t'; m.poll(1); m.poll(SW_IDLE); assert m.flag()==0
+            gate(m,1); m.windows('localmusic_page'); m.calls=[]; n=len(m.toasts)
+            assert m.call(address=payload_syms['upload_scrobbles'],args=(0,0,0,0),gap=0)==0  # a press of the payload's (need_link)
+            assert [x[3] for x in m.toasts[n:]]==['Connect to Wi-Fi first'] and not m.timers and not m.threads and not starts(m),how
+            for name in ('smart_wifi_wait','smart_wifi_auto','smart_wake','smart_wifi_off'):
+                m.calls=[]; got=m.call(address=payload_syms[name],args=(0,0,0,0),gap=0); assert not starts(m) and (name=='smart_wake' or got==0),(how,name)
+            for page in (STREAMING,'addon_page','wifi_page'):  # a use, polled
+                m.windows(page); m.poll(SW_POLL); assert not starts(m),(how,page)
+            gate(m,0); m.poll(SW_POLL); assert m.flag()==1 and 'write_int_config' not in m.switch(),how; passed()  # let go: back at the next poll
+            for hook,t,page,row in HELD:  # V2.3's own presses: at once
+                m,win=held_machine(page); gate(m,1); n=len(m.toasts); held_press(m,hook,win,row)
+                assert len(held_runs(m,t))==1 and not m.timers and m.flag()==0 and SW_WAIT not in [x[3] for x in m.toasts[n:]],(how,hook)
+            m,page=tidal_page(before=lambda m: gate(m,1)); assert not starts(m) and tidal_press(m,page)==[] and len(tidal_runs(m))==1 and not m.timers and not starts(m),how
+            # Turned on during the wait: told at the next tick
+            m,page=tidal_page(); tidal_press(m,page); m.call(address=syms['wifi_switch'],args=(1,0,0,0),gap=0); gate(m,1)
+            m.advance(500); assert len(tidal_runs(m))==1 and not m.timers,how; passed()
+            # The Wi-Fi page, and the row turned off with the radio resting
+            m=SmartMachine(); m.pass_(1); m.pass_(SW_IDLE); gate(m,1)
+            m.handlers[int(manifest['patch_symbols']['stock_wifi_page_trampoline'],16)]='stock_wifi_page'; m.calls=[]
+            assert m.call(address=HOOKS['systemset_wifi_page_init'][0],args=(m.top,0,0,0),gap=0)==0 and not starts(m); passed()
+        # The row turned off with Bluetooth on: Wi-Fi comes back once Bluetooth is off, not before.
+        m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=SmartMachine); at=texts().index('Smart Wi-Fi')
+        m.pass_(1); m.pass_(SW_IDLE); assert m.flag()==0
+        m.byte(BT,1); click(at); m.pass_(SW_POLL); m.pass_(SW_POLL); assert not m.switch() and m.flag()==0
+        m.byte(BT,0); m.pass_(SW_POLL); assert m.switch()==['networkStart'] and m.flag()==1; passed()
+        # Both saved on, as a start finds them: Wi-Fi goes at the first poll that may switch it, whatever would hold it, the
+        # row on or off, and nothing is saved. It comes back once Bluetooth is off: with the row on, at the next use.
+        for smart in ('1',''):
+            m=SmartMachine(smart=smart); m.byte(BT,1); m.byte(syms['g_usbdet_value'],1); m.byte(syms['wifi_initstatus'],2)
+            m.pass_(1); m.pass_(SW_POLL); assert not m.switch() and m.flag()==1
+            m.byte(syms['wifi_initstatus'],0); m.pass_(SW_POLL); assert m.switch()==['networkStop'] and m.flag()==0,smart
+            for ms in (SW_POLL,SW_IDLE): m.pass_(ms); assert not m.switch() and m.flag()==0,smart
+            m.byte(syms['g_usbdet_value'],0); m.byte(BT,0); m.pass_(SW_POLL); assert m.switch()==['networkStart']*(not smart),smart
+            m.windows(STREAMING); m.pass_(SW_POLL); assert m.switch()==['networkStart']*bool(smart) and m.flag()==1,smart; passed()
+        # Bluetooth on with the user's Wi-Fi off, as it mostly is: nothing starts Wi-Fi, whatever would use it.
+        for smart in ('1',''):
+            m=SmartMachine(smart=smart); m.byte(syms['g_wififlag'],0); m.byte(BT,1)
+            for ms in (1,SW_POLL,SW_POLL,SW_IDLE,SW_POLL): m.pass_(ms); assert not m.switch() and m.flag()==0,(smart,ms)
+            m.windows(STREAMING); m.byte(syms['g_usbdet_value'],1)
+            for ms in (SW_POLL,SW_POLL,SW_IDLE): m.pass_(ms); assert not m.switch() and m.flag()==0,(smart,ms)
+            passed()
+        # Both on behind the receive page: left alone while it is open, Wi-Fi gone at the poll after it closes.
+        for smart in ('1',''):
+            m=SmartMachine(smart=smart); m.byte(BT,1); refuse('receive page')(m,1)
+            for ms in (1,SW_POLL,SW_IDLE): m.pass_(ms); assert not m.switch() and m.flag()==1,(smart,ms)
+            refuse('receive page')(m,0); m.pass_(SW_POLL); assert m.switch()==['networkStop'] and m.flag()==0,smart
+            m.pass_(SW_POLL); assert not m.switch(); passed()
+        # Powering off, or on the receive page, the radio is left as it is.
+        for how in ('receive page','power off'):
+            m=SmartMachine(); m.pass_(1); refuse(how)(m,1); m.pass_(SW_IDLE); m.pass_(SW_IDLE); assert not m.switch() and m.flag()==1,how; passed()
+        # An automatic upload due with Bluetooth on is as with Wi-Fi switched off: nothing read from the card, no wake,
+        # and no retry's wait: sent once Bluetooth is off.
+        m=SmartScrobble(); m.pass_(1); m.pass_(SW_IDLE); m.byte(BT,1); sa_due(m); auto(m,0); auto(m)
+        assert m.flags==0 and m.flag()==0 and not m.starts
+        m.byte(BT,0); auto(m); assert m.flags==1 and m.flag()==1; m.link=1; auto(m); assert m.starts==1; passed()
+        # A station starts at once with no link to wait for.
+        m=SmartRadio(); m.poll(1); m.poll(SW_IDLE); m.byte(BT,1); m.top=m.node('window','home_page'); m.forked=4343
+        assert stations(m)==1 and 'fork' in [c[0] for c in m.calls] and m.flag()==0; passed()
     # A source app's station started before the link waits for it too before q2video runs, the local track stopped at
     # the press.
     m=SmartRadio(); m.poll(1); m.poll(SW_IDLE); m.top=m.node('window','home_page'); m.forked=4343
@@ -29531,7 +30296,60 @@ if not is_m1plus:
     m.advance(500); assert m.labels(np)[4]=='Connecting…'
     m.poll(); assert 'fork' not in [c[0] for c in m.calls]
     m.link=1; m.poll(); assert [c[0] for c in m.calls].count('fork')==1; passed()
+    if is_m1plus:
+        # Off, as it is by default: the poll makes no call but the clock's, whatever is on: the same pass as without it.
+        def quiet_calls(poll,setup):
+            m=SmartMachine(smart=''); setup(m)
+            if not poll: m.handlers[payload_syms['smart_poll']]='no_smart_poll'
+            seen=[]
+            for ms in (1,SW_POLL,SW_IDLE,SW_IDLE): m.pass_(ms); seen.append([(c[0],)+tuple(c[1:3]) for c in m.calls if c[0] not in ('no_smart_poll','time_now_ms')])
+            return seen,len(m.timers)
+        for setup in (lambda m: 0,lambda m: m.windows('addon_page'),lambda m: m.byte(syms['g_wififlag'],0),
+                      lambda m: (m.byte(syms['g_bluetoothflag'],1),m.byte(syms['g_wififlag'],0))):  # both on: Wi-Fi goes (above)
+            assert quiet_calls(1,setup)==quiet_calls(0,setup)
+        passed()
+        # The card apps' two asks (caps words wifiplay and wifihold): the first keeps the radio on and brings it back,
+        # the second only keeps a link that is up. A card app's own q2app says wifiplay=1.
+        for name,link,kept in (('addon_wifiplay',0,1),('addon_wifi_hold',1,1),('addon_wifi_hold',0,0)):
+            m=SmartBusy(name,1); m.link=link; m.pass_(1); m.pass_(SW_IDLE); m.pass_(SW_IDLE); assert (not m.flag())==(not kept),(name,link)
+        for text,playing,asks in (('wifi=1\nwifiplay=1\n',2,1),('wifi=1\nwifiplay=1\n',3,0),('wifi=1\n',2,0),('wifiplay=1\n',2,0)):
+            m=AppMachine(); card_app(m,'beat','name=Beat\n'+text); streaming(m)
+            m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(PLAY_STATUS,playing)
+            assert m.call(address=payload_syms['addon_wifiplay'],args=(0,0,0,0),gap=0)==asks,(text,playing)
+        passed()
+        # A --dev build's q2remote (port 2302) keeps the radio on: each command leaves a mark (test/remote.py), which the
+        # next poll takes away and counts as a use, and one that runs on shows as its connection; its listener alone doesn't.
+        # Read only with the row on and the radio on. No other build has it.
+        def tcp(*rows): return b''.join(l.ljust(149)+b'\n' for l in (b'  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+            *(b'%4d: %s %s %s 00000000:00000000 00:00000000 00000000     0        0 1' % (i,*r) for i,r in enumerate(rows))))
+        MARK='/run/q2remote-used'; LISTEN=(b'00000000:08FE',b'00000000:0000',b'0A'); OTHER=(b'0100007F:1F90',b'00000000:0000',b'0A')
+        class RemoteMachine(SmartMachine):
+            tcp=b''; looks=0; at=0; asked=0
+            def hook(self,u,address,size,unused):
+                name=self.handlers.get(address,'').split('@')[0].split(':')[-1]; a,b,c=[u.reg_read(r) for r in REGS[:3]]
+                if name=='unlink' and self.text(a)==MARK: self.asked+=1; self.returns(0 if self.files.pop(MARK,None) is not None else 0xffffffff); return
+                if name=='open' and self.text(a)=='/proc/net/tcp': self.looks+=1; self.at=0; self.returns(0x77); return
+                if name=='read' and a==0x77:
+                    part=self.tcp[self.at:self.at+c]; self.at+=len(part); u.mem_write(b,part); self.returns(len(part)); return
+                return super().hook(u,address,size,unused)
+        client=lambda state,port=b'08FE': (b'0500A8C0:'+port,b'0900A8C0:C350',state)
+        for rows,kept in (((LISTEN,OTHER),0),((LISTEN,OTHER,client(b'01')),1),((LISTEN,client(b'08')),1),((LISTEN,client(b'01',b'1F90')),0),
+                          ((LISTEN,(b'0500A8C0:C350',b'0900A8C0:08FE',b'01')),0)):  # 08: the client has sent all; the last: a server of ours elsewhere
+            m=RemoteMachine(); m.tcp=tcp(*rows); m.pass_(1); m.pass_(SW_IDLE); assert m.flag()==bool(manifest['dev'] and kept),rows
+            assert bool(m.looks)==bool(manifest['dev'])
+            n=m.looks; m.pass_(SW_POLL); m.pass_(SW_POLL); assert (m.looks==n)==(not m.flag())  # not while the radio rests
+        # Short commands, all over between polls: SMART_IDLE_MS from the last one's poll, whatever the clocks say.
+        m=RemoteMachine(); m.tcp=tcp(LISTEN); m.pass_(1); used=0
+        for _ in range(4): m.files[MARK]=b''; m.pass_(SW_IDLE-SW_POLL); used+=m.flag(); assert (MARK in m.files)==(not manifest['dev'])
+        assert used==(4 if manifest['dev'] else 1),used
+        if manifest['dev']: m.pass_(SW_IDLE-SW_POLL); assert m.flag()==1; m.pass_(SW_POLL)
+        assert m.flag()==0 and bool(m.asked)==bool(manifest['dev'])
+        # One left from while the radio rested, or with the row off, counts once.
+        m.files[MARK]=b''; n=m.asked; m.pass_(SW_POLL); assert m.asked==n and not m.switch()
+        m.windows('addon_page'); m.pass_(SW_POLL); assert m.flag()==1; m.windows('home_page'); m.pass_(SW_POLL); m.pass_(SW_IDLE); assert m.flag()==0
+        m=RemoteMachine(smart=''); m.tcp=tcp(client(b'01')); m.files[MARK]=b''; m.pass_(1); m.pass_(SW_IDLE); assert m.looks==m.asked==0; passed()
 
+if not is_m1plus:
     # Run stock's DLNA scheduler and service wrappers, stopping at the renderer library.
     class Dlna(SmartMixin,MsgMachine):
         def __init__(self):
@@ -29707,13 +30525,13 @@ def boot_row(value=None,app=True):
         lv=m.node('list_view','standby_listview',[view]); m.top=m.node('window','powermanager_page',[lv])
         m.word(view+O['W_PARENT'],lv); m.word(lv+O['W_PARENT'],m.top)
         assert m.call(address=HOOKS['systemset_powermanager_page_init'][0],args=(m.top,5,0,0),gap=0)==0
-        kids=m.nodes[view]['children']
+        kids=[k for k in m.nodes[view]['children'] if m.nodes[k].get('name')!='shutdown_time']  # less Auto-shutdown's added times
         if not app:  # no Boot to
-            assert len(kids)==9 and kids[7:]==entries
+            assert len(kids)==10 and kids[8:]==entries
             return m,None,None
-        assert len(kids)==10 and kids[8:]==entries
-        label=next(c for c in m.nodes[kids[7]]['children'] if m.nodes[c]['type']=='hscroll_label')
-        return m,kids[7],label
+        assert len(kids)==11 and kids[9:]==entries
+        label=next(c for c in m.nodes[kids[8]]['children'] if m.nodes[c]['type']=='hscroll_label')
+        return m,kids[8],label
     m.handlers[int(manifest['patch_symbols']['stock_power_trampoline'],16)]='stock_power'
     entries=[m.entry(0) for _ in range(2)]
     view=m.node('scroll_view','scroll_view_powermanager',entries.copy())
@@ -29796,6 +30614,9 @@ if is_m1plus:
                                         ('NPCENTRED',3),('KEYTONEHP',2),('SCRUBSINGLE',2),('TIMETITLE',3),('STATUSBAR',4),('SHOWQ2POD',2),
                                         ('ACCENT_R',256),('ACCENT_G',256),('ACCENT_B',256),
                                         ('MINIMAL_ACCENT_R',256),('MINIMAL_ACCENT_G',256),('MINIMAL_ACCENT_B',256)))]
+    # Added after 2.0.8-m1.1, in a longer file of their own: written only for a choice that isn't its default.
+    M1_ADDED=[('Q2POD',k,n) for k,n in (('STEREOWIDTH',21),('CROSSFEED',4),('NIGHTLISTEN',3),('WIDTHMODE',2),('DYNAMICS',3),('ALBUMSKIP',2),('SMARTWIFI',2))]
+    M1_USUAL={k:5 if k=='STEREOWIDTH' else 0 for _,k,_ in M1_ADDED}
     M1_FIRST={'NIGHTK':2000,'XFADESEC':1}  # the least value of a key that doesn't start at 0
     M1_LOCAL=b'[ACCOUNT]\nUSER=someone\nPASSWORD=private account\n[Q2POD BTV]\n123ABCDEF456=73\n'
     M1_PREFS=(b'[PLAYSET]\nVOLUME=35\nBTVOLUME=61\nMAXVOLUME=60\nMEMORYPLAY=1\nGAPLESS=1\nGAIN=1\nJUMPFOLDER=1\nEQMODE=4\n'
@@ -29815,7 +30636,7 @@ if is_m1plus:
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,''); a,b,c=[u.reg_read(r) for r in REGS[:3]]
             if name=='q:navigator_to_with_context' and self.text(a)=='dialog/confirminfo_dialog':
-                self.prompts.append(self.text(b+8))
+                self.prompts.append(self.text(b+8)+('\n'+self.text(b+8+0x200) if self.get(b)==7 else ''))  # 7: two lines
                 if self.during: self.during()
                 self.returns(self.answer,clobber=True); return
             if name=='rockbox_stat' and self.text(b)==M1_BACKUP:
@@ -29831,13 +30652,13 @@ if is_m1plus:
         m=ResetMachine(config); assert m.click(0)==(['Settings saved to SD card'],[],0,[M1_BACKUP+'.tmp'])
         assert m.files[M1_CONFIG]==config and set(m.files)=={'/proc/mounts',M1_CONFIG,M1_BACKUP}
         return m.files[M1_BACKUP]
-    def m1_backup(values):
+    def m1_backup(values,keys=M1_KEYS):
         """The file for {key: value}, its checksum taken here: every section and key in order, then the slots, and two
         zero bytes after an odd count of them (the struct's padding, which the checksum leaves out)."""
         h=2166136261
-        for section,key,_ in M1_KEYS:
+        for section,key,_ in keys:
             for text in (f'[{section}]',key): h=(fnv1a(text.encode(),h)*16777619)&0xffffffff
-        slots=b''.join(struct.pack('<H',values[k]+1 if k in values else 0) for _,k,_ in M1_KEYS)
+        slots=b''.join(struct.pack('<H',values[k]+1 if k in values else 0) for _,k,_ in keys)
         return b'M1S1'+struct.pack('<I',fnv1a(slots,h))+slots+bytes(-len(slots)%4)
     def m1_sections(text):
         """config.ini's lines by section."""
@@ -29933,6 +30754,42 @@ if is_m1plus:
     for k,v in (('NIGHTK',1900),('NIGHTK',2050),('XFADESEC',0),('RESUMEMIN',15),('RESUMEMIN',22),('NIGHTFROM',1260),('LIGHTUNTIL',99),
                 ('KNOB',65534)): refused(m1_backup({k:v}),(k,v))
     m.files.pop(M1_BACKUP); assert m.click(1)==(['No valid settings backup'],[],0,[]); passed()
+
+if is_m1plus:
+    # The added settings. At their defaults, said or not, the file is the one 2.0.8-m1.1 reads and writes.
+    M1_VALUES=dict(MEMORYPLAY=1,GAPLESS=1,JUMPFOLDER=1,COVERMODE=1,TIME24H=0,DOUBLEWAKE=1,ROTATEMODE=1,KNOB=0,KNOBDIR=1,
+                   HIDEAPPS=1,RESUMEMIN=45,THEME=1,LIGHT=2)
+    assert m1_backup(M1_VALUES)==data
+    def with_added(values,config=M1_PREFS+M1_LOCAL): return config.replace(b'[Q2POD]\n',b'[Q2POD]\n'+''.join(f'{k}={v}\n' for k,v in values.items()).encode())
+    assert m1_export(with_added(M1_USUAL))==data; passed()
+    # Each at every other value, alone, and all at once: the longer file, asked for as one older versions refuse; back in, each
+    # is as it was, those the file lacks are gone, and it goes out again the same.
+    ASK_OLD,ASK_NEW='Replace the settings backup?',"Replace backup?\nOlder versions can't import it."
+    others={'STEREOWIDTH':9,'CROSSFEED':2,'NIGHTLISTEN':1,'WIDTHMODE':1,'DYNAMICS':1,'ALBUMSKIP':1,'SMARTWIFI':1}
+    cases=[{k:v} for _,k,n in M1_ADDED for v in range(n) if v!=M1_USUAL[k]]+[others,{k:n-1 for _,k,n in M1_ADDED}]
+    for values in cases:
+        want=m1_backup({**M1_VALUES,**values},M1_KEYS+M1_ADDED); assert len(want)==180 and m1_export(with_added(values))==want,values
+    for values in cases[0],cases[20],{'CROSSFEED':3},{'SMARTWIFI':1},others:
+        want=m1_backup({**M1_VALUES,**values},M1_KEYS+M1_ADDED)
+        m=ResetMachine(with_added({k:n-1 for _,k,n in M1_ADDED},other),want); assert m.click(1)[:3]==([],[M1_IMPORT],1)
+        rows=m1_sections(m.files[M1_CONFIG])['Q2POD']; assert sorted(l for l in rows if l.split('=')[0] in M1_USUAL)==sorted(f'{k}={v}' for k,v in values.items()),rows
+        assert m1_export(m.files[M1_CONFIG])==want
+        m=ResetMachine(with_added(values),data); assert m.click(0)[:2]==(['Settings saved to SD card'],[ASK_NEW]) and m.files[M1_BACKUP]==want
+        m=ResetMachine(with_added(M1_USUAL),want); assert m.click(0)[:2]==(['Settings saved to SD card'],[ASK_OLD]) and m.files[M1_BACKUP]==data
+    passed()
+    # An older file has none of them, so each goes back to its default.
+    m=ResetMachine(with_added(others,other),data); assert m.click(1)[:3]==([],[M1_IMPORT],1)
+    assert not any(l.split('=')[0] in M1_USUAL for l in m1_sections(m.files[M1_CONFIG])['Q2POD']) and m1_export(m.files[M1_CONFIG])==data; passed()
+    # The longer file damaged, cut to the older's length or a slot, or longer, and a value past its range: refused. The same value
+    # in config.ini is no backup, as with every other key.
+    new=m1_backup({**M1_VALUES,**others},M1_KEYS+M1_ADDED); m=ResetMachine(other); files=dict(m.files)
+    for at in range(8+2*len(M1_KEYS+M1_ADDED)): refused(new[:at]+bytes([new[at]^1])+new[at+1:],at)
+    for bad in (new[:-1],new[:-2],new[:len(data)],new[:8]+new[8:len(data)],new+b'\0',new+bytes(4),data[:8]+new[8:],new[:8]+data[8:],data+new[len(data):]): refused(bad,len(bad))
+    for _,k,n in M1_ADDED:
+        for v in (n,65534): refused(m1_backup({k:v},M1_KEYS+M1_ADDED),(k,v))
+        for v in (n,'x','-1',''):
+            m2=ResetMachine(with_added({k:v}),data); assert m2.click(0)==(['Could not export settings'],[],0,[]) and m2.files[M1_BACKUP]==data,(k,v)
+    passed()
 
 if is_m1plus:
     # Cancel, and each step of a write that fails: both files as they were, nothing left beside them, no restart.
@@ -31246,6 +32103,118 @@ if is_m1plus:
         assert m.call(O['KEY_POWER'])==0 and np_stock(m) and not m.timers,kw
         m.advance(DC+O['SCRUB_MS'],clear=False); assert not np_did(m,'playing_timer_clear'),kw; passed()
 
+if is_m1plus:
+    # A dark hold of Previous or Next (side_seek.c) seeks on every page and the lock screen: 5 s a repeat, one seek at the
+    # release, no skip. Events go through ringnav_input, V2.3's own Now Playing handlers and then ringnav, in V2.3's order
+    # (widget_on_keydown and widget_on_keyup: the page first, which puts the event's key back). stock_input is V2.3's
+    # record of held keys: a press it saw must have its release there too.
+    SIDE_LONG,SIDE_DOWN,SIDE_UP,SIDE_FLAG=0x53b260,0x53e634,0x53e208,O['NP_KEY_LONG']
+    SBACK,SNEXT=O['KEY_BACK_BTN'],O['KEY_FWD_BTN']
+    class SideMachine(QueueMachine):
+        filtered=False; owner=focus=None
+        def hook(self,u,address,size,unused):
+            if address==payload_syms['media_owner'] and self.owner is not None: return self.returns(self.owner,clobber=True)
+            if address==payload_syms['media_focused'] and self.focus is not None: return self.returns(self.focus,clobber=True)
+            if address==syms['widget_get_value']:  # a float, which V2.3's page truncates
+                u.reg_write(UC_MIPS_REG_F0,struct.unpack('<I',struct.pack('<f',self.nodes[u.reg_read(UC_MIPS_REG_A0)]['value']))[0]); return self.returns(0)
+            if address!=HOOKS['window_manager_dispatch_input_event'][0]+12: return super().hook(u,address,size,unused)
+            event=u.reg_read(UC_MIPS_REG_A1); kind,key=self.get(event+O['EVENT_TYPE']),self.get(event+O['EVENT_KEY'])
+            self.record.append((kind,key)); ret=0
+            if not self.filtered:
+                if self.top==self.win: ret=self.nested(SIDE_UP if kind==O['EVT_KEY_UP'] else SIDE_DOWN,self.win,event)
+                self.word(event+O['EVENT_KEY'],key)
+                if kind==O['EVT_KEY_UP'] and ret!=11: self.nested(HOOKS['on_wm_keyup_fun'][0],0,event)
+            self.word(event+O['EVENT_KEY'],SBACK+SNEXT-key)  # nothing after the dispatch may read the event's key
+            return self.returns(0,clobber=True)
+        def flag(self): return self.u.mem_read(SIDE_FLAG,1)[0]
+        def did(self,name): return [c[1] for c in self.calls if c[0]==name]
+        def send(self,kind,key): self.call(key,address=HOOKS['window_manager_dispatch_input_event'][0],args=(self.wm,self.event,0,0),event_type=kind,gap=0,clear=False)
+        def press(self,key): self.send(O['EVT_KEY_DOWN'],key)
+        def release(self,key): self.send(O['EVT_KEY_UP'],key)
+        def long(self,key):
+            for f,ctx in ([(SIDE_LONG,self.win)] if self.top==self.win else [])+[(HOOKS['on_wm_keylong_fun'][0],0)]:
+                self.call(key,address=f,args=(ctx,self.event,0,0),event_type=O['EVT_KEY_LONG'],gap=0,clear=False)
+        def hold(self,key,repeats=4,mid=lambda m:None):
+            """A press, its long press, repeats and release; mid runs before the last repeat. Returns (seeks, skips)."""
+            self.calls=[]; self.record=[]; self.press(key); self.long(key)
+            for i in range(repeats):
+                if i==repeats-1: mid(self)
+                self.press(key)
+            self.release(key); self.advance(0,clear=False)
+            assert (O['EVT_KEY_DOWN'],key)==self.record[0] and (O['EVT_KEY_UP'],key)==self.record[-1],self.record
+            return self.did('player_seek_time'),len(self.did('on_wm_keyup_fun'))
+    def side(page='sysset_page',lit=0,status=2,at=60,length=200,rotate=0,mode='1',**kw):
+        m=SideMachine(queue=3,pos=1); m.config['KNOB']=mode; m.record=[]
+        m.handlers[HOOKS['window_manager_dispatch_input_event'][0]+12]='stock_input'
+        m.mock('player_playtime_and_length','player_seek_time','navigator_back','strcpy@GLIBC_2.0')
+        # the payload's own, set without mock(), whose second code hook would count each call twice
+        m.handlers[payload_syms['stock_keyup_trampoline']]='on_wm_keyup_fun'; m.handlers[payload_syms['media_key']]='media_key'
+        m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(PLAY_STATUS,status); m.playtime,m.length=at,length
+        m.slider=m.node('slider','slider_play',max=length,value=10)  # rested since the screen went dark
+        m.win=m.node('window','playing_page',[m.slider,m.node('label','label_playtime')]); m.word(m.win+O['W_PARENT'],m.wm)
+        m.back=m.node('button',style='navbar_btnreturn_style')
+        m.top=m.win if page=='playing_page' else m.node('window',page,[m.node('view','navigationbar_view',[m.back]),m.node()])
+        m.byte(syms['g_backlight_status'],lit); m.byte(syms['g_rotate_mode'],rotate); m.byte(SIDE_FLAG,0)
+        if page=='lockscreen_page': m.byte(syms['g_lockscreen_pageflag'],1)
+        for name,value in kw.items(): setattr(m,name,value)
+        return m
+    SIDE_PAGES=('sysset_page','home_page','lockscreen_page','playing_page')
+    for page in SIDE_PAGES:
+        for rotate in (0,1):
+            for key,to in ((SNEXT,80),(SBACK,40)):
+                m=side(page,rotate=rotate); assert m.hold(key)==([to if not rotate else 120-to],0),(page,rotate,key)
+                assert not m.flag() and m.nodes[m.slider]['value']==10  # the page's own seek never started
+                assert m.hold(key,2)==([70 if (key==SNEXT)!=bool(rotate) else 50],0),(page,rotate)  # and again
+                # A short press skips once, with no seek.
+                m.calls=[]; m.record=[]; m.press(key); m.release(key)
+                assert not m.did('player_seek_time') and len(m.did('on_wm_keyup_fun'))==1 and len(m.record)==2,(page,rotate,key)
+    passed()
+    # Lit, the hold is V2.3's: Now Playing's own seek from its slider, a skip elsewhere, also when the screen goes dark under it.
+    def go(name,value): return lambda m:m.byte(syms[name],value)
+    for mid in (lambda m:None,go('g_backlight_status',0)):
+        m=side('playing_page',lit=1); seeks,skips=m.hold(SNEXT,mid=mid)
+        assert seeks==[30] and not skips and len(m.record)==6 and not m.flag(),(seeks,skips)
+        m=side('home_page',lit=1); assert m.hold(SNEXT,mid=mid)==([],1) and len(m.record)==6
+    passed()
+    # Dark but not armed, the page's flag goes all the same, so its resting slider (10 s) seeks nothing: paused or stopped,
+    # the release skips; under Buttons lock it reaches V2.3's lock test, whose mode 1 alone leaves these keys alone.
+    for page in SIDE_PAGES:
+        for status in (1,3):
+            m=side(page,status=status); assert m.hold(SNEXT)==([],1) and not m.flag() and m.nodes[m.slider]['value']==10,(page,status)
+        for mode,seeks in ((0,[]),(1,[80]),(2,[])):
+            m=side(page); m.byte(syms['g_keylock_flag'],1); m.byte(syms['g_keylock_mode'],mode)
+            assert m.hold(SNEXT)==(seeks,not seeks) and not m.flag(),(page,mode)
+    # ... which drops them there: V2.3's own key-up, with the skip mocked.
+    for mode,skips in ((0,0),(1,1),(2,0)):
+        m=side(status=3); m.handlers.pop(payload_syms['stock_keyup_trampoline']); m.byte(syms['g_keylock_flag'],1); m.byte(syms['g_keylock_mode'],mode)
+        m.mock('next_quick_click'); m.hold(SNEXT); assert len(m.did('next_quick_click'))==skips,mode
+    passed()
+    # The song's ends; a length the player can't tell is no end.
+    for key,at,length,to in ((SBACK,7,200,0),(SNEXT,192,200,200),(SNEXT,60,0,80)):
+        m=side(at=at,length=length); assert m.hold(key)==([to],0),(key,at)
+    passed()
+    # A song that changes by itself, or stops, under the hold gets neither a seek nor a skip.
+    for page in SIDE_PAGES:
+        m=side(page); assert m.hold(SNEXT,mid=lambda m:m.word(O['MCL_POS'],2))==([],0),page
+        m=side(page); assert m.hold(SNEXT,mid=lambda m:m.word(PLAY_STATUS,3))==([],0),page
+    passed()
+    # The screen comes on under the hold: it still seeks, on a page where Previous is Back too (Knob: Navigation), or if
+    # Now Playing or the lock page came up. So it does when stock filters the release before ringnav.
+    for page in SIDE_PAGES:
+        for rotate in (0,1):
+            for key in (SNEXT,SBACK):
+                m=side(page,rotate=rotate); forward=(key==SNEXT)!=bool(rotate)
+                assert m.hold(key,mid=go('g_backlight_status',1))==([80 if forward else 40],0),(page,rotate,key)
+                assert not m.clicks and not m.did('navigator_back') and not m.u.mem_read(payload_syms['m1_return_latch'],1)[0]
+                m=side(page,rotate=rotate,filtered=True); assert m.hold(key)==([80 if forward else 40],0),(page,rotate,key)
+                assert not m.u.mem_read(payload_syms['m1_return_latch'],1)[0]
+    m=side(); assert m.hold(SNEXT,mid=lambda m:setattr(m,'top',m.win))==([80],0); passed()
+    # A source app or a station in front, or owning playback: its own Next at the release, which V2.3's record still gets.
+    for kw in (dict(owner=4),dict(owner=3),dict(owner=1,focus=1)):
+        for page in ('sourcenp_page','playing_page'):
+            m=side(page,**kw); assert m.hold(SNEXT)==([],0) and m.did('media_key')==[SNEXT] and not m.flag(),(kw,page)
+    passed()
+
 if 'MAINSCHEDULING_CALL' in SITES:
     # on_wm_idle_status's player_mainscheduling (its status round trip) runs every MAINSCHEDULING_MS, a second
     # while dark with nothing playing, or dark mid-track.
@@ -31777,8 +32746,8 @@ class EqOutputMachine(BtLinkMachine):
         name=self.handlers.get(addr,'')
         if not name.startswith('eo:'): return super().hook(u,addr,size,_)
         if name=='eo:key': self.keys.append(self.text(u.reg_read(REGS[0])))
-        if name=='eo:on': assert u.reg_read(REGS[0])==POD['POD_EQ_OUTPUT']
-        self.returns({'eo:way':self.way,'eo:on':self.on}.get(name,0))
+        on=self.on if u.reg_read(REGS[0])==POD['POD_EQ_OUTPUT'] else 5 if u.reg_read(REGS[0])==POD['POD_WIDTH'] else 0  # WIDTH_NORMAL
+        self.returns({'eo:way':self.way,'eo:on':on}.get(name,0))
     def poll(self): self.call(address=payload_syms['headset_eq_poll'],args=(0,0,0,0),gap=1000); return self.keys
 for kw,want in ((dict(headset=0,po=1),['3.5mm']),(dict(headset=1,bal=1),['4.4mm']),(dict(headset=1,po=1,bal=1),['4.4mm']),
                 (dict(headset=0,po=1,bal=1),['3.5mm']),(dict(headset=0),[]),(dict(headset=1),[]),(dict(headset=0,bal=1),[]),
@@ -32181,7 +33150,7 @@ if is_m1plus:
                 self.word(slot,0x1000040+16*i); self.handlers[0x1000040+16*i]='tw:'+n
             self.start_at=payload_syms['stock_tidal_trampoline'] if patched else syms['mcl_tidalStartPlayer']
             self.handlers.pop(syms['mcl_tidalStartPlayer'],None); self.handlers[self.start_at]='tw:start'
-            self.me=TW_UI; self.made=[]; self.cancelled=set(); self.held={}; self.json=[None]; self.log=[]; self.starts=[]; self.asked=[]; self.net=1; self.dead=False
+            self.me=TW_UI; self.fetched=1; self.pics=set(); self.made=[]; self.cancelled=set(); self.held={}; self.json=[None]; self.log=[]; self.starts=[]; self.asked=[]; self.net=1; self.dead=False
             self.at=None; self.replies={}; self.urls={i:f'https://cdn/{i}/0.flac?token=T{i}' for i in ids}; self.fav={ids[0]}; self.heap=self.alloc(0x20000); self.next_free=self.heap
             rows=self.items(self.get(syms['mcl_pdeqplaylist']))
             for r,i in zip(rows,ids):
@@ -32240,7 +33209,7 @@ if is_m1plus:
             elif name=='strlen': ret=len(self.raw(a))
             elif name=='strstr': ret=self.strstr(a,b)
             elif name in ('atoi','atoll'):
-                ret=int(self.text(a))
+                ret=int(self.text(a) or 0)
                 self.returns(ret,clobber=True); u.reg_write(UC_MIPS_REG_V1,ret>>32); return
             elif name=='malloc': ret=self.next_free; self.next_free+=(a+7)&~7
             elif name in ('snprintf','sprintf'):
@@ -32259,8 +33228,9 @@ if is_m1plus:
                 self.asked.append(self.text(a)); m=re.search(r'/tracks/(\d+)/',self.text(a))
                 if m:
                     url=self.urls.get(m[1]); self.replies[self.text(d)]={'manifest':tidal_json.dumps({'urls':[url]})} if url else {'status':401,'subStatus':11003}
+                elif '/images/' in self.text(a): self.during.append((self.get(syms['playcover_type'])!=1,self.text(d) in self.pics)); self.pics|={self.text(d)} if self.fetched==1 else set()
                 else: self.replies[self.text(d)]={'TRACK':sorted(self.fav)}
-                ret=1
+                ret=self.fetched if '/images/' in self.text(a) else 1
             elif name=='fopen': self.file=self.replies.get(self.text(a)); ret=self.string('f') if self.file is not None else 0
             elif name=='ftell': ret=len(tidal_json.dumps(self.file))
             elif name=='fread': u.mem_write(a,tidal_json.dumps(self.file).encode()+b'\0')
@@ -32272,6 +33242,11 @@ if is_m1plus:
             elif name=='cJSON_GetArraySize': ret=len(self.json[self.get(a)])
             elif name=='cJSON_GetArrayItem': v=self.json[self.get(a)]; ret=self.item(v[b]) if b<len(v) else 0
             elif name=='networkGetConnectStatus': ret=self.net
+            elif name=='mclGetCacheBuffer': ret=self.buffered
+            elif name=='mclGetPlayStatus': ret=self.play_status
+            elif name=='access': ret=0 if self.text(a) in self.pics else -1
+            elif name=='remove': self.pics.discard(self.text(a))
+            elif name=='toolsTidalSpecCover': self.pics.add(self.text(b)); ret=1
             elif name=='deque_at': ret=self.items(a)[b]
             elif name=='deque_size': ret=len(self.items(a))
             elif name=='opendir': assert self.text(a)=='/mnt/mmc/.tidal'; self.dir=list(self.kept); ret=1
@@ -32282,6 +33257,7 @@ if is_m1plus:
             elif name=='strchr': assert bytes([b]) not in self.raw(a)  # no } in these
             elif name=='send': self.starts.append((self.me,re.match(r'\{set-(?:song|next)url\\(.*?)\|ss=',self.text(b))[1]))
             elif name=='mclGetPlayPos': ret=self.get(O['MCL_POS'])
+            elif name=='restarted' and self.get(O['MCL_TYPE'])==0xf1: self.running=True; self.pick(self.get(O['MCL_POS'])); self.running=False
             self.returns(ret,clobber=True)
         def item(self,v):
             """A cJSON item: its place in self.json in the first word (V2.3 reads the type, string and number)."""
@@ -32323,10 +33299,11 @@ if is_m1plus:
         def state(self): return self.get(syms['playurl_id']),self.flag('onlinewait'),self.get(0xa0f238),self.flag('isFav_playing')
     ADV=0xa0f238
     def tidal_run(patched=True,url=True,paused=0,ask=False,**kw):
-        m=TidalWorkerMachine(patched,**kw); m.byte(syms['savestartbt'],paused)
+        m=TidalWorkerMachine(patched,**kw)
         if not url: m.urls={}
         if ask: m.ask(); assert [f for f,_ in m.made]==[payload_syms['tidal_ask_thread']] and m.state()[:2]==(TW_A,0) and m.run()==(2,0,0,'12345',0),(m.made,m.state(),m.run()); return m
         m.pick(); assert [r for _,r in m.made]==[m.rows[0]] and m.get(ADV)==0xffffffff
+        m.byte(syms['savestartbt'],paused)  # save_start_player's, once its start is made
         return m
     # Left alone, it does what V2.3's own demo's does, in its order: the start, the notices, the advance, a paused start's
     # pause; the URL is the row's path, the heart the song's, and the handle and the spinner are over.
@@ -32336,6 +33313,19 @@ if is_m1plus:
             m=tidal_run(patched,url,paused); assert m.work(TW_A); runs.append(([c for c in m.log if url or c[0]!='start'],m.state(),m.text(m.get(m.rows[0]+O['REC_PATH'])),m.flag('savestartbt'),[u.replace('http:','https:') for u in m.asked]))
             assert m.state()==(0,0,1,1)
         assert runs[0]==runs[1],runs; passed()
+    # V2.3's restart of a paused song (save_start_player: a jack, USB or Bluetooth change, or Standby's end) leaves the word
+    # that pauses an online song's start. After a song on the card nothing takes it, so the next Tidal song picked was
+    # paused as it started; a paused Tidal song still pauses again.
+    def restart(m,cls):
+        m.word(O['MCL_TYPE'],cls); m.handlers.pop(syms['save_start_player'],None); m.handlers[syms['mclStartPlayer']]='tw:restarted'; m.handlers[syms['mclGetSavePlayStatus']]='tw:saved'  # 0: not stopped (1)
+        m.log=[]; m.call(address=syms['save_start_player'],args=(1,0,0,0),gap=0,clear=False,count=m.budget)
+        assert [c[0] for c in m.log if c[0] in ('restarted','mclSetPause')]==['restarted','mclSetPause'] and m.flag('savestartbt')==1,m.log; m.log=[]
+    pauses=lambda m: m.log.count(('mclSetPause',None))
+    for patched in (False,True):
+        m=TidalWorkerMachine(patched); restart(m,1); assert not m.made
+        m.word(O['MCL_TYPE'],0xf1); m.pick(); assert m.work(TW_A) and len(m.starts)==1 and pauses(m)==(not patched) and m.flag('savestartbt')==0,(patched,m.log)
+        m=TidalWorkerMachine(patched); restart(m,0xf1); assert len(m.made)==1
+        assert m.work(TW_A) and len(m.starts)==1 and pauses(m)==1 and m.flag('savestartbt')==0,(patched,m.log); passed()
     # Its start is V2.3's: the jacks muted and the start seek taken before its first cancellation point, the sleep.
     for running in (0,1):
         m=tidal_run(); m.real_start(running); m.word(m.SEEK,77); assert m.work(TW_A) and m.mutes==[(TW_A,1)] and m.starts==[(TW_A,m.urls['12345'])] and m.get(m.SEEK)==0xffffffff,(m.mutes,m.starts)
@@ -32406,6 +33396,98 @@ if is_m1plus:
     # No URL (signed out, or a song not on the plan): nothing starts and nothing is kept.
     m=tidal_run(url=False); assert m.work(TW_A) and not m.starts and not m.loads and m.state()[:2]==(0,0); passed()
     site_patched('TIDAL_START'); passed()
+    # Now Playing's play button (V2.3's own update of it, 0x53ca54), which the loading picture replaces while an online song's
+    # buffer is empty: a song played from the card has a button, first after a restart (V2.3's demo keeps its picture for
+    # it), a card app's too; a streamed one with nothing buffered has the picture, and so has any song still fetched.
+    def play_button(m,buffered=0,status=2):
+        btn,wait=m.node('button','btn_play'),m.node('image_animation','image_wait'); win=m.node('window','playing_page',[btn,wait])
+        m.handlers.pop(syms['mclGetPlayType'],None)
+        for n in ('mclGetCacheBuffer','mclGetPlayStatus'): m.handlers[syms[n]]='tw:'+n
+        m.mock('widget_lookup','widget_set_visible','widget_set_enable','image_animation_play','image_animation_pause','widget_use_style'); m.buffered,m.play_status=buffered,status
+        m.call(address=0x53ca54,args=(win,0,0,0),gap=0,clear=False,count=m.budget)
+        shown=[(m.nodes[w]['visible'],m.nodes[w]['enable']) for w in (btn,wait)]; assert shown in ([(1,1),(0,0)],[(0,0),(1,1)]),shown
+        return shown[0]==(1,1)
+    def kept_run(patched=True,n=0):
+        m=TidalWorkerMachine(patched); m.kept=['12345-2 Artist - Song 12345.flac']; m.pick(n); assert m.work(TW_A); return m
+    m=kept_run(); assert m.starts==[(TW_A,KEPT%2)] and play_button(m); m.byte(syms['onlinewait'],1); assert not play_button(m)
+    m.byte(syms['onlinewait'],0); m.made=[]; m.pick(1); assert not play_button(m); assert m.work(TW_A) and m.starts[-1]==(TW_A,m.urls['67890'])
+    assert (play_button(m),play_button(m,40),play_button(m,0,1))==(False,True,True); passed()
+    m=kept_run(); m.word(0x53cbc0,0x0320f809); assert not play_button(m); passed()  # with V2.3's own call it had none
+    m=TidalWorkerMachine()
+    for path,want in (('/mnt/mmc/a.flac',True),('',False),(0,False)): m.ui('tidal_app_song',m.string(path) if path!=0 else 0); m.byte(syms['onlinewait'],0); assert play_button(m)==want,path
+    m=kept_run(); m.word(O['MCL_TYPE'],0xf0); assert not play_button(m); passed()  # HiFi Music's
+    site_patched('TIDAL_BUFFER'); passed()
+    # The playing Tidal song's cover, for Home (tidal_home_cover): V2.3's cover thread fetches its row's image and sets type 7
+    # (its own words, 0x4dfbec to 0x4df754, tidal_cover_get at the fetch); the file counts for that image's songs alone and
+    # once written. Other rows (a local queue's, a card app's, HiFi Music's) are now_cover's.
+    COVERS=('aa-1','bb-2')
+    def home_cover(m,row=0):
+        out=m.alloc(4); m.word(out,0x77); m.handlers[next(syms[s] for s in syms if s.split('@')[0]=='access')]='tw:access'
+        r=signed(m.call(address=payload_syms['tidal_home_cover'],args=(m.rows[row] if row is not None else 0,out,0,0),gap=0,clear=False))
+        return r,m.text(m.get(out)) if m.get(out) not in (0,0x77) else m.get(out)
+    def cover_thread(m,row,ok=1):
+        for n in ('access','remove','toolsTidalSpecCover'): m.handlers[next(syms[s] for s in syms if s.split('@')[0]==n)]='tw:'+n
+        sp,gp=0x70008000,0xa08550; m.fetched=ok; m.u.mem_write(sp+0x28,COVERS[row].encode()+b'\0'); m.word(sp+0x18,gp)
+        for r,v in ((UC_MIPS_REG_SP,sp),(UC_MIPS_REG_GP,gp),(UC_MIPS_REG_S1,0x750000),(UC_MIPS_REG_S2,0x74f5f4),(UC_MIPS_REG_S3,0x750000),(UC_MIPS_REG_S4,0x74f5dc)): m.u.reg_write(r,v)
+        m.during=[]; m.u.emu_start(0x4dfbec,0x4df754,count=m.budget); assert m.u.reg_read(UC_MIPS_REG_PC)==0x4df754
+    TIDAL_ART='file:///tmp/album_tidal.jpg'
+    m=TidalWorkerMachine(); m.pics=set()
+    for r,c in zip(m.rows,COVERS): m.word(r+O['REC_COVER'],m.string(c))
+    assert home_cover(m)==(0,0); cover_thread(m,0); assert home_cover(m)==(7,TIDAL_ART) and home_cover(m,1)==(0,0) and m.during==[(0,0)],(home_cover(m),m.during)
+    assert m.asked[-1]=='https://resources.tidal.com/images/aa/1/320x320.jpg'
+    cover_thread(m,1); assert home_cover(m)==(0,0) and home_cover(m,1)==(7,TIDAL_ART) and m.during==[(0,0)]
+    cover_thread(m,0,ok=0); assert home_cover(m)==home_cover(m,1)==(0,0); cover_thread(m,0)
+    m.word(m.rows[1]+O['REC_COVER'],m.string(COVERS[0])); assert home_cover(m,1)==(7,TIDAL_ART)  # the album's next song
+    m.word(m.rows[1]+O['REC_COVER'],0); assert home_cover(m,1)==(0,0); assert home_cover(m,None)[0]==-1
+    m.word(m.rows[1]+O['REC_TIDAL_ID'],m.string('app:1:0')); assert home_cover(m,1)==(-1,0x77)
+    for kind in (0xf0,1): m.word(O['MCL_TYPE'],kind); assert home_cover(m)==(-1,0x77)
+    passed(); site_patched('TIDAL_COVER'); passed()
+    # A copy's own cover (download, tidal_cover_thumb): V2.3's row has an image id, so the picture is fetched once the song is
+    # here, at 640 px, made a thumbnail and put in the FLAC; one fetch for an album's songs in a row. A failed fetch, a page
+    # that is no picture, an .m4a, or a row with no id (or an address) keeps the song without one.
+    class TidalCopyMachine(TidalWorkerMachine):
+        def __init__(self):
+            super().__init__(); self.thumbs=1; self.saves={payload_syms[n]:'tc:'+n for n in ('thumb','ff_reap','file_size','media_user')}
+            for n in ('curl_easy_init','curl_easy_setopt','curl_easy_perform','curl_easy_getinfo','curl_easy_cleanup','fflush','fsync','fileno','ferror','fclose',
+                      'fopen','rename','unlink','access','fork','execl'): self.saves.update({syms[x]:'tc:'+n for x in syms if x.split('@')[0]==n})
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if not name.startswith('tc:'): return super().hook(u,address,size,unused)
+            name=name[3:]; a,b,c,d=[u.reg_read(r) for r in REGS]; ret=0; regs=[UC_MIPS_REG_PC]+[globals()[f'UC_MIPS_REG_{i}'] for i in range(32)]
+            if name=='curl_easy_init': ret=1
+            elif name=='curl_easy_perform': self.order.append('song')
+            elif name=='curl_easy_getinfo': self.word(c,200)
+            elif name=='fopen': ret=int('.cache-size' not in self.text(a))
+            elif name in ('fileno','file_size'): ret=1
+            elif name=='rename': self.renames.append((self.text(a),self.text(b)))
+            elif name=='unlink': self.pics.discard(self.text(a))
+            elif name=='access': ret=0 if self.text(a) in self.pics else -1
+            elif name=='thumb': self.order.append((self.text(a),self.text(b),c,d)); ret=int(self.thumbs and self.text(a) in self.pics); self.pics|={self.text(b)} if ret else set()
+            elif name=='fork': u.reg_write(UC_MIPS_REG_PC,u.reg_read(UC_MIPS_REG_RA)); self.parent=[(r,u.reg_read(r)) for r in regs]  # the child first, to its execl
+            elif name=='execl':
+                sp=u.reg_read(UC_MIPS_REG_SP); argv=[c,d]; at=sp+16
+                while argv[-1]: argv.append(self.get(at)); at+=4
+                self.runs.append([self.text(x) for x in argv[:-1]])
+                for r,v in self.parent: u.reg_write(r,v)
+                u.reg_write(UC_MIPS_REG_V0,77); return
+            self.returns(ret,clobber=True)
+        def save(self,cover,ext='.flac',row=0):
+            """The song of row picked and its copy made: what was fetched, in order, and the picture ffmpeg was given."""
+            self.word(self.rows[row]+O['REC_COVER'],self.string(cover) if cover else 0); self.made=[]; self.loads=[]; self.runs=[]; self.order=[]; self.asked=[]; self.renames=[]; self.during=[]
+            ids=('12345','67890'); self.urls={i:f'https://cdn/{i}/0{ext}?token=T{i}' for i in ids}
+            self.pick(row); assert self.work(TW_A) and len(self.loads)==1; self.asked=[]
+            was=dict(self.handlers); self.handlers.update(self.saves); self.me=0x999000
+            self.call(address=payload_syms['download'],args=(0,0,0,0),gap=0,clear=False,count=self.budget); self.me=TW_UI; self.handlers.clear(); self.handlers.update(was)
+            [run]=self.runs; kept=[t for f,t in self.renames if f==t+'.tmp']; assert len(kept)==1 and kept[0].startswith(f'/mnt/mmc/.tidal/{ids[row]}-2') and 'title=Song '+ids[row] in run
+            assert [u for u in self.asked if '/images/' not in u]==[] and self.order[0]=='song',(self.asked,self.order)
+            return self.asked,[run[i+1] for i,x in enumerate(run) if x=='-i'][1:]
+    PIC=['https://resources.tidal.com/images/aa/1/640x640.jpg']; THUMB=['/tmp/.tidal_cover.jpg']
+    m=TidalCopyMachine(); assert m.save('aa-1')==(PIC,THUMB) and m.order[1:]==[('/tmp/.tidal_picture.jpg',THUMB[0],640,640)] and '/tmp/.tidal_picture.jpg' not in m.pics
+    assert m.save('aa-1',row=1)==([],THUMB) and m.save('bb-2')[0]==['https://resources.tidal.com/images/bb/2/640x640.jpg'] and m.save('aa-1')==(PIC,THUMB); passed()
+    m=TidalCopyMachine(); m.thumbs=0; assert m.save('aa-1')==(PIC,[]); m.thumbs=1; assert m.save('aa-1',row=1)==(PIC,THUMB)  # no picture isn't kept as one
+    for cover in (None,'','https://a.b/'+'c'*60): assert m.save(cover)==([],[]),cover
+    assert m.save('cc-3','.mp4')==([],[]); passed()
+    m=TidalCopyMachine(); m.fetched=-1; assert m.save('aa-1')==(PIC,[]); m.fetched=1; assert m.save('aa-1',row=1)==(PIC,THUMB); passed()  # the network went after the song
     # Download Playing Songs (tidal_all, tidal_poll): each song asked for with V2.3's worker, on a thread and a row of its
     # own, one at a time. Its answer is saved, never played: no start, no notice, no advance, no pause, the heart, the
     # spinner and the queue's rows as they were, its reply gone, and the next song asked for once its copy is done.
@@ -32720,7 +33802,37 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     m=Dlna(); m.ip=b''; assert m.poll(1)==0 and not m.starts and m.poll(0)==0 and 'stopRenderer' not in [c[0] for c in m.calls]
     m.ip=b'192.0.2.2'; assert m.poll(1)==1 and m.starts==[('192.0.2.2',55588,0)]; passed()
     m=Dlna(bound=False); m.byte(STOP_FLAG,1); assert m.poll(1)==1 and m.starts==[('192.0.2.1',55588,1)]; passed()  # no library yet: nothing written
-    not_ported("2.0.8 Keyboard's settings and layouts, Output and Channels' rows, DAC Boost, and Show Both Ends (their settings rows unported)")
+    not_ported("2.0.8 Keyboard's settings and layouts, Realistic Surround, DAC Boost, and Show Both Ends (their settings rows unported)")
+if is_m1plus:
+    # V2.3's lock window (0x541120), and lock_titles over it. A paused song a restart brought back has had no tags read, as V2.3
+    # does that as a song starts: the window says "Life is short,Play more" and "Shanling", so they are read then, once. A
+    # song whose tags are read keeps V2.3's text, and one changed under the window shows its own.
+    class LockMachine(CoverflowMachine):
+        def __init__(self,cls,tags):
+            super().__init__(cls=cls); self.music_tags=tags; self.handlers[syms['toolsGetMusicInfo']]='c:toolsGetMusicInfo'; self.handlers.pop(syms['get_id3info'],None)
+            self.mock('setparsecover_info','hscroll_label_set_speed','progress_bar_set_value','toolsTrimLeft','strcpy@GLIBC_2.0'); self.word(0xa08550-0xc7c,syms['strcpy@GLIBC_2.0'])  # its GOT slot, 0 until it is bound
+            self.lock_title,self.lock_artist=(self.node('hscroll_label',n) for n in ('view_scrlabel_title','view_scrlabel_artist'))
+            bar=self.node('view','view_bottomview',[self.lock_title,self.lock_artist]); self.win=self.node('window','screensaver',[bar])
+            self.top=self.win
+            self.word(syms['lockscreen_pageflag'],1); self.byte(syms['backlight_status'],1)
+            for n,size in (('song_name',512),('song_artist',256),('playsong_id3info',0xa9c)): self.u.mem_write(syms[n],bytes(size))
+        def lock_text(self): return self.nodes[self.lock_title].get('text'),self.nodes[self.lock_artist].get('text')
+        def window_opens(self): self.call(address=0x541120,args=(self.win,1,0,0),gap=0,count=self.budget); return self.lock_text()
+        def loop_pass(self): self.calls=[]; self.call(address=payload_syms['info_poll'],args=(0,0,0,0),gap=0,count=self.budget); return self.lock_text()
+        def reads(self): return [c[1] for c in self.calls if c[0]=='toolsGetMusicInfo' and isinstance(c[1],str)]
+    TAGS={'/p/A':('Motivation','Carly Rae Jepsen','Day and Night','',17,1)}
+    for cls,tags,want in ((1,TAGS,('Motivation','Carly Rae Jepsen')),(1,{},('A','Unknow'))):  # its tags, or its file's name and V2.3's own word
+        m=LockMachine(cls,tags); assert m.window_opens()==('Life is short,Play more','Shanling'),m.lock_text()
+        assert m.loop_pass()==want and m.reads()==['/p/A'],(m.lock_text(),m.text(syms['song_name']))
+        assert m.loop_pass()==want and not m.reads(); passed()  # once
+    m=LockMachine(1,TAGS)
+    def tagged(title,artist): m.u.mem_write(syms['song_name'],title.encode()+b'\0'); m.u.mem_write(syms['song_artist'],artist.encode()+b'\0')
+    tagged('One','Two'); assert m.window_opens()==m.loop_pass()==('One','Two') and not m.reads(),m.lock_text()
+    tagged('Three','Four'); assert m.loop_pass()==('Three','Four'),m.lock_text(); passed()
+    m=LockMachine(1,TAGS)  # dark, or no lock window: nothing is read
+    for at,v in ((syms['backlight_status'],0),(syms['lockscreen_pageflag'],0)):
+        was=bytes(m.u.mem_read(at,4)); m.byte(at,v); m.loop_pass(); assert not m.reads(); m.u.mem_write(at,was)
+    passed()
 print(f'{checks} MIPS execution scenarios passed; toolkit services mocked, stock lock filter executed.')
 if is_m1plus:
     print(f'M1 Plus: {len(GAPS)} known gaps, {len(NOT_PORTED)} checks not ported (listed above).')

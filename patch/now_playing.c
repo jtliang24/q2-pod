@@ -363,6 +363,10 @@ static void np_art_load(unsigned key, const char *file) {
  * ponytail: the last song's cover is under the new title meanwhile, from AWTK's bitmap cache (the
  * player has deleted its file), so one no longer cached leaves the box empty. */
 #define NP_HOLD_MS 1000
+#if M1PLUS
+/* V2.3's own cover refresh, without the Q2's hold. */
+static int np_update(widget_t *win, int force) { return show_player_face(win, force); }
+#else
 static int np_update(widget_t *win, int force) {
     char was[64] = "";
     unsigned type = (unsigned)mclGetPlayType();
@@ -379,6 +383,7 @@ static int np_update(widget_t *win, int force) {
     }
     return ret;
 }
+#endif
 void np_art_poll(void) {
     const char *file;
     if (!st.np_cover || !g_backlight_status) return;
@@ -425,16 +430,17 @@ unsigned np_titles_key(void) {
  * badge follows within its 500 ms tick (ratings.c rate_tick). */
 static unsigned np_shown(void) { return np_track() ^ np_titles_key(); }
 void np_update_poll(void) {
-    if (M1PLUS) return; /* V2.3's update isn't pinned; the M1's page is m1plus_np_view.c */
+    if (M1PLUS && !st.np_stale) return; /* V2.3's lit refresh follows its own timer */
     if (!st.np_win || !g_backlight_status || st.scrub || st.settle_timer ||
         window_manager_get_top_window(window_manager()) != st.np_win)
         return;
-    np_sync(st.np_win);
+    if (!M1PLUS) np_sync(st.np_win);
     unsigned key = np_shown();
     if (key == st.np_seen && !st.np_stale) return;
     int force = key != st.np_seen;
     st.np_seen = key;
     np_update(st.np_win, force);
+    if (M1PLUS) np_sync(st.np_win); /* read the slider's new second for the remaining time */
     st.np_stale = 0; /* after: the lyric follow inside it scrolls at once (ringnav_lyric_follow) */
 }
 
@@ -446,13 +452,19 @@ void np_update_poll(void) {
  * and the info page. A stream (play types 0xf1, 0xf2) is never skipped: its change shows the
  * buffering spinner and starts its animation, which only a later tick stops. The timer's Enlarged
  * Album Art countdown, after this call, runs as before. A skip leaves the page owed an update,
- * which the first lit frame with it in front runs (np_update_poll). */
+ * which the first lit frame with it in front runs (np_update_poll). V2.3's timer runs every 500 ms
+ * (0x53eb48); its stream types are 0xf0 and 0xf1. Its update writes the title and artist of a page
+ * another window (View Queue) is over too, where no paint of the page syncs the album and "3 of 12"
+ * (np_sync), so the tick does. */
 int ringnav_np_tick(widget_t *win, int force) {
     if (!g_backlight_status && !force && !g_autochange_flag && !g_forcerefresh_flag &&
-        !g_playcover_finishflag && (unsigned)mclGetPlayType() - 0xf1u > 1)
+        !g_playcover_finishflag && (unsigned)mclGetPlayType() - (M1PLUS ? 0xf0u : 0xf1u) > 1)
         return st.np_stale = 1, 0; /* stock's update answers 0 */
     int ret = np_update(win, force);
     st.np_stale = 0; /* after, as np_update_poll: the timer can run the owed update first */
+#if M1PLUS
+    if (g_backlight_status && window_manager_get_top_window(window_manager()) != win) np_sync(win);
+#endif
     return ret;
 }
 

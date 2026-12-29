@@ -21,6 +21,7 @@ component outputs tools/thirdparty.py caches (a build has made them).
 """
 import json, os, pathlib, re, shutil, ssl, subprocess, sys, tarfile, tempfile, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]/'tools'))
+import m1plus
 import thirdparty
 from build import STARTUP
 
@@ -200,6 +201,8 @@ def main(argv):
     qemu = pathlib.Path(args[1] if args[1:] else shutil.which('qemu-mipsel-static') or shutil.which('qemu-mipsel') or
                         sys.exit('test/thirdparty.py: no qemu-mipsel-static or qemu-mipsel on PATH')).resolve()
     manifest = json.loads((build/'manifest.json').read_text())
+    if manifest.get('model') == m1plus.MODEL:
+        m1plus.m1_thirdparty()  # the tools beside the M1's own libraries
     versions = manifest['thirdparty']['versions']
     failures = []
 

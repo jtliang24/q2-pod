@@ -240,6 +240,15 @@ tables, and the player payload starts at `0xe20000`, above stock's writable segm
 of stock functions and patch sites are [m1plus_stock_map.tsv](../tools/m1plus_stock_map.tsv) and
 [m1plus_stock_sites.tsv](../tools/m1plus_stock_sites.tsv).
 
+V2.3 has 92 call-site groups in `CALL_SITES['m1plus']`. `BT_SERVICE` checks both directions of a
+Bluetooth link against Receive Audio. `BT_RECEIVE_OPEN` asks before a phone interrupts local playback.
+`BT_PROMPT` takes a pairing's whole code, with a `j`, as the site is reached before the callback saves
+`$ra`. `BT_PAIR_CODE` shows it, and answers on the Bluetooth library's own loop unless the pairing has ended.
+Bluetooth Options (`bt_options`) is a sub-page of V2.3's `display_page`. Its Quality, Headset Volume Control and
+Name rows are V2.3's own builders, and the first two bind V2.3's row click (`0x4a44dc`), which goes by the row's name.
+`WIFI_NAME_CALLS` is upstream's [Wi-Fi names](internals.md#wi-fi-names) on V2.3's copies of the same four calls, and
+`M1PLUS_WPA_HOOK` adds its [Wi-Fi rescan](internals.md#wi-fi-rescan) to `usr/bin/wifi_connect.sh`.
+
 ### V2.1 port reference
 
 The original port's hook inventory below describes the V2.1 layout. Use the current source
@@ -311,6 +320,9 @@ and name the M1 doesn't take, and why (V2.1 has it already, Q2 only, or not port
 | `play_pause_music` | `ringnav_play_pause` | `player_play_pause` |
 | `toolsGetMusicInfo` | `ringnav_music_info` | same |
 | `usbmode_page_init` | `ringnav_usbmode` | same |
+| `systemset_wifi_page_init` | `ringnav_wifi_page` | same |
+| (Network Services' Wi-Fi transfer click, `0x4a968c`) | `ringnav_netservice_row` | same |
+| (More's Download Cover & Lyrics click, `0x479cdc`) | `ringnav_online_match` | same |
 | `window_manager_paint` (leaf: its first words, pinned) | `ringnav_wm_paint` | same |
 
 ### 5.2 Call Sites, Private Functions and Names
@@ -327,6 +339,9 @@ and name the M1 doesn't take, and why (V2.1 has it already, Q2 only, or not port
 3. **MP3 seek.** The full-file VBR scan on open (`0x4904cc`) is skipped, and the audio demuxer's seek slot (`0x8a100c`) goes to `mp3_seek`.
 4. **MP3 ReplayGain.** The three calls to V2.1's ID3v2 walker (`0x48c630`, from `0x48fd44`, `0x492ef8`, `0x493984`) go to [`id3_gain`](../patch/m1plus_peq_player_id3.c), which reads `TXXX` `replaygain_*` tags (V2.1's walker takes its arguments swapped).
 5. **The rest** is upstream's code at V2.1's addresses: [`dsd()`](../patch/peq_player.c) leaves native DSD unfiltered, and [`decoded()`](../patch/peq_player.c) reads `written_audio_pts` (`0x44693c`, a leaf; `0x430494` is `playing_audio_pts`, which also needs the output) and the track length (`0xb12084`, V1.32's `0xb10e84`) for crossfade and the EQ's carry across a track change.
+6. **The sound effects.** Crossfeed, Night Listening, Stereo Width, Smart Width and Dynamics are upstream's filters, in upstream's place in the chain ([internals.md](internals.md#crossfeed)). [`m1plus_peq_player_room.c`](../patch/m1plus_peq_player_room.c) stands in for Realistic Surround, which the M1 doesn't have. demo reads Line Out from V2.3's `output_way` (`0xa0a1c7`, `[SYSSET] OUTPUTWAY`), and a linked phone, whether it plays or was refused, doesn't count as headphones (`headset_headphones`).
+
+The load was measured on an M1 playing FLAC with a PEQ on, and Crossfeed and Night Listening by themselves on the same M1. The player's busiest thread and both filters at their worst add up to 5.7 % of one of the two cores at 44.1 kHz, 11.8 % at 96, 22.7 % at 192 and 45 % at 384. Smart Width and Dynamics at their worst are another 4.1 % at 192 and 8.2 % at 384. MQA decoding and Bluetooth weren't measured.
 
 The payload is mapped through the player's final `PT_NULL` header, as the demo's is.
 
@@ -335,6 +350,7 @@ The payload is mapped through the player's final `PT_NULL` header, as the demo's
 | File | On the M1 build |
 | :--- | :--- |
 | **`usr/bin/bluealsa`** | The same binary as the Q2's (`BLUEALSA_SHA`), so upstream's [`patch_bluealsa`](../tools/build.py) applies unchanged. |
+| **`usr/bin/bluealsa-aplay`** | `patch_bt_receive` mutes the jacks over an idle close and releases them over silence on reopening. V2.3's `bt_usb_output` starts the worker with `-D default` for the jacks and `-D plug:hw:1` for USB. |
 | **`usr/lib/libtag_c.so.2.0.1`** | The same binary as the Q2's (`TAG_C_SHA`), so upstream's [`patch_m4b_cover`](../tools/build.py) applies unchanged. |
 | **`usr/lib/libtag.so.2.0.1`** | V2.3's is V1.39's (`TAGLIB_SHA`), so upstream's [`patch_id3_frames`](../tools/build.py) applies unchanged. |
 | **`usr/lib/libdmr_notqplay.so`** | One word (`dlna_cover_address`): a DLNA cover's address may have 1023 characters, not 255. The demo's two callers get the room for it from the same function, 13 words in `DLNA_COVER_DEMO`, so the build changes both files or stops. |
@@ -356,6 +372,9 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
 
 - `app_user.c`, `app_user`: `/mnt/data/login.conf`, V2.1's HiFi Music login, is set to 600 with the Q2's secrets
   (V2.1 has no Baidu login, so `baidu_token.conf` is never there).
+- `battery.c`, `bh_voltage`: V2.3 has no CW2015, so a new row's voltage comes from
+  `/sys/class/power_supply/battery/voltage_now`, in µV. demo's `power_voltage` (`0x98115c`) isn't it: off the cable,
+  at 3.4 V or more, it holds the lowest reading since the last unplug.
 - `coverflow.c`, `build_art`: V2.1 has the one cover lock. Its player cover thread (`parseplaycover_thd`)
   holds `parse_cover_mutex` too (`test/m1plus/build.py`).
 - `coverflow.c`, `changed`: on M1 Plus the view under the carousel takes the touch (`touched`).
@@ -389,6 +408,22 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
   `switchBluetooth` stop the player, change the output and call `set_devicevolume` before they restart it.
 - `peq_ui.c`, `render` and `bar`: there is no Back row; the M1 Plus's back button, over the title bar's left
   end, steps back as Return does, created after the page's other widgets so it takes the taps there.
+- `system.c`, `ringnav_shutdown_time`: V2.3's modes 1 to 4 are the Q2's, and its `config_init` takes the added ones
+  at `SHUTDOWN_KEEP` (`0x4e64c0`). V2.3's Power page has its four times in its asset, so `ringnav_powermanager`
+  (`patch/m1plus_nav_power.c`) adds the other six as rows, which V2.3's own routine (`0x4a9d04`) marks and saves.
+- `albumskip.c`: V2.3's search is `search_page` and its queue `playqueue_dialog`, whose `queue_table_client` counts
+  its rows once, as the Q2's does. Go to Album opens `albuminfo_page` on a record it puts in the showlist
+  (`patch/m1plus_nav_goto.c`), so that open keeps no order (`m1_order_class`).
+- `smart_wifi.c`: the M1 never has Wi-Fi and Bluetooth on together. Its Bluetooth switch asks only while
+  `wififlag` is 1, so with the radio resting Bluetooth goes on unasked. So every wake (`smart_wake`,
+  `smart_wifi_wait`) passes `wake_ready`: Bluetooth off, its receive page closed, not powering off
+  (`standby_mode` 2) and the first scan taken. A refused one answers at once, and the radio comes back at the next
+  use once it may. With both saved on, a start brings both up, and the first poll that may turns Wi-Fi off, the row
+  on or off, saving nothing. The live sessions it reads are V2.3's own globals (`M1PLUS_GLOBAL_ALIASES`). CD Ripper's
+  pages keep the radio on, and in a `--dev` build so does q2remote: each command it accepts leaves
+  `/run/q2remote-used`, which the next poll takes away and counts as a use, and one still running shows as its
+  connection in `/proc/net/tcp`. Streaming's Tidal row holds its own press (`m1_tidal_row`). `q2wlan`, which powers
+  the chip off, isn't built.
 - `photos.c`, `moved`: V2.1's `slide_menu` has no spacer and steps by its height, so on M1 Plus the viewer
   takes the touch (`swiped`) and the paint spaces the photos a screen apart.
 - `radio.c`, `dac_take`: V2.1's `set_outputchannel` takes a third argument, which V1.32's lacks. On the output

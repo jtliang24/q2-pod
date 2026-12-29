@@ -149,7 +149,7 @@ for header in sorted(headers, key=lambda h: h.stat().st_mtime)[-1:]:
             assert int(found, 16) == addr, (header, symbol)
 with tempfile.TemporaryDirectory(prefix="q2-remote-") as td:
     root = pathlib.Path(td); keyfile = root / "key"; keyfile.write_text("0123456789abcdef\n")
-    mounts, cache = root / "mounts", root / "cache"
+    mounts, cache, used = root / "mounts", root / "cache", root / "used"
     # Away, only a mount whose path starts with the card's is left: it isn't the card.
     card = lambda on: mounts.write_text(f"/dev/mmcblk4p1 {root} vfat rw 0 0\n" if on else f"tmpfs {root}-x tmpfs rw 0 0\n")
     card(False)
@@ -158,7 +158,7 @@ with tempfile.TemporaryDirectory(prefix="q2-remote-") as td:
     exe = root / "q2remote"
     def build(exe, keyfile, cache, port):
         subprocess.run(["cc", "-DREMOTE_HOST", f'-DKEY_FILE="{keyfile}"', f'-DCARD="{root}"', f'-DMOUNTS="{mounts}"',
-                        f'-DCACHE_FILE="{cache}"', f"-DPORT={port}",
+                        f'-DCACHE_FILE="{cache}"', f"-DPORT={port}", "-DM1PLUS=1", f'-DUSED_FILE="{used}"',
                         str(pathlib.Path(__file__).resolve().parents[1] / "patch/remote.c"), "-o", str(exe)], check=True)
     build(exe, keyfile, cache, port)
     shim = root / "shim.so"; (root / "shim.c").write_text(SHIM)
@@ -248,6 +248,9 @@ with tempfile.TemporaryDirectory(prefix="q2-remote-") as td:
         os.environ.update(Q2_HOST="127.0.0.1", Q2_KEY="0123456789abcdef")
         assert q.shell("cat", b"\x00binary\xff") == b"\x00binary\xff"
         for _ in range(3): assert q.shell("printf repeated") == b"repeated"
+        # On the M1 Plus each command leaves a mark for Smart Wi-Fi, there before the client hears OK; it comes back once taken.
+        for _ in range(2): assert used.read_bytes() == b""; used.unlink(); assert q.shell("printf used") == b"used"
+        used.unlink()
         # The CLI transports long/multiline scripts without sharing script text as command stdin.
         for command, expected in (("printf first; read x; printf done", b"firstdone"),
                                   ("read x\nprintf done", b"done"),
@@ -282,7 +285,9 @@ with tempfile.TemporaryDirectory(prefix="q2-remote-") as td:
         try: q.push(blob, q.CARD + "/x")
         except ValueError as e: assert "not mounted" in str(e)
         else: raise AssertionError("pushed to an unmounted card")
+        used.unlink()
         assert q.find(["127.0.0.1", "192.0.2.1"]) == ["127.0.0.1"]
+        assert not used.exists()  # a probe is no command
         # End to end, the client's shot: --shot through the server's shell and gzip, saved upright. The
         # client runs the Q2's /usr/bin/q2remote; here it is the host build on the fake panel.
         fb.write_bytes(bytes(1280 * 375) + corners(1280)); info.write_bytes(fb_info())
@@ -294,6 +299,7 @@ with tempfile.TemporaryDirectory(prefix="q2-remote-") as td:
         finally: q.shell = device_shell
         assert upright_corners((root / "shot.png").read_bytes()) == UPRIGHT
 
+        used.unlink()
         os.environ["Q2_KEY"] = "ffffffffffffffff"
         try: q.shell("printf should-not-run")
         except PermissionError: pass
@@ -306,6 +312,7 @@ with tempfile.TemporaryDirectory(prefix="q2-remote-") as td:
         except PermissionError: raise AssertionError("XPASS: a wrong key with stdin now reads as rejected; make it a plain check")
         except ConnectionError: pass
         else: raise AssertionError("wrong key accepted with stdin")
+        assert not used.exists()
         os.environ["Q2_KEY"] = "0123456789abcdef"
         keyfile.write_text("fedcba9876543210\n")
         try: q.shell("printf stale")

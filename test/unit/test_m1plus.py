@@ -15,6 +15,7 @@ import m1plus
 import m1plus_ipod
 import peq
 import test_build
+import thirdparty
 from test_build import image
 from test_ipod import style_file, w
 
@@ -24,6 +25,19 @@ def m1_t9():
     return test_build.ui(['view', [0, 0, 1, 1], {'name': 'upper'}, [label('中', name='page:chinese')]],
                          ['view', [0, 0, 1, 1], {'name': 'lower'}, [label('中', name='page:chinese'),
                                                                     label('《》', name='opt:《》'), label('，', name='，')]])
+
+
+def test_the_m1s_mbedtls_has_thread_support_and_its_own_cache(monkeypatch):
+    monkeypatch.setattr(thirdparty, 'MBEDTLS_SET', thirdparty.MBEDTLS_SET)  # put back after the M1's
+    def keys():
+        mbedtls = thirdparty.key('mbedtls', {})
+        return mbedtls, thirdparty.key('curl', {'mbedtls': mbedtls}), thirdparty.key('zlib', {})
+    assert thirdparty.MBEDTLS_SET == []
+    q2 = keys()
+    assert m1plus.m1_thirdparty() is thirdparty
+    assert thirdparty.MBEDTLS_SET == ['MBEDTLS_THREADING_C', 'MBEDTLS_THREADING_PTHREAD']
+    m1 = keys()
+    assert m1[0] != q2[0] and m1[1] != q2[1] and m1[2] == q2[2]
 
 
 def test_m1_english_ui_t9_key_toggles_case():
@@ -102,11 +116,11 @@ def test_m1_dev_tag(number, tag):
 
 def test_call_site_words_resolve_each_models_replacements(monkeypatch):
     monkeypatch.setattr(m1plus, 'CALL_SITES', {
-        'm1plus': {'A': ((0x400000, 0x11, None), (0x400004, 0x22, 'fn')), 'B': ((0x400010, 0x33, 0x44),)},
+        'm1plus': {'A': ((0x400000, 0x11, None), (0x400004, 0x22, 'fn')), 'B': ((0x400010, 0x33, 0x44), (0x400014, 0x66, 'j fn'))},
         'q2': {'C': ((0x500000, 0x55, 'other'),)}})
     ps = {'fn': 0x800100, 'other': 0x900200}
     assert m1plus.call_site_words(True, ps) == [('A', 0x400000, 0x11, 0x11), ('A', 0x400004, 0x22, 0x0c000000 | 0x800100 >> 2),
-                                                ('B', 0x400010, 0x33, 0x44)]
+                                                ('B', 0x400010, 0x33, 0x44), ('B', 0x400014, 0x66, 0x08000000 | 0x800100 >> 2)]
     assert m1plus.call_site_words(False, ps) == [('C', 0x500000, 0x55, 0x0c000000 | 0x900200 >> 2)]
 
 
@@ -394,6 +408,14 @@ def test_m1_emit_themes(tmp_path, themes):
     m1_keys = list(theme.theme_keys(found))
     left = [k for k in theme.theme_keys(theme.builtins()) if k not in m1_keys]
     assert left and all(f'#define OWN_{k} (THEME_KEYS + {len(m1_keys)}) /* M1 Plus: its theme is unported */\n' in h for k in left)
+
+
+@pytest.mark.parametrize('name', ['boot', 'remote', 'video'])
+def test_a_helper_both_models_build_defines_m1plus_for_the_q2(name):
+    # The Q2's compile_helper passes no M1PLUS and has -Wundef an error: the default comes first, outside any #if
+    before, included, _ = (m1plus.ROOT/'patch'/f'{name}.c').read_text().partition('#include "m1plus_model.h"')
+    assert included and '#if M1PLUS' not in before
+    assert len(re.findall(r'^#if', before, re.M)) == len(re.findall(r'^#endif', before, re.M))
 
 
 def test_compile_helper(tmp_path, monkeypatch):

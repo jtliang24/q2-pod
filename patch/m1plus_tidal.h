@@ -15,7 +15,9 @@ void tidal_next_song(volatile unsigned *gen);
 int tidal_song(void *a, void *b, void *c, void *d);
 void tidal_app_song(const char *path);
 void tidal_url_started(int woken);
+int tidal_cover_thumb(const char *id, const char *path, const char *to);
 int tidal_app_cover(const char **cover, const char **name, void *r);
+extern volatile int tidal_from_card;
 
 /* stock's, at tools/m1plus.py APP_URL_CALLS (checked against the demo's symbols) */
 #undef mclSetPause
@@ -31,6 +33,9 @@ int tidal_app_cover(const char **cover, const char **name, void *r);
 #define tidalCheckIsUserFavorites                                                                  \
     ((int (*)(const char *, const char *, int, void *, unsigned char *))0x51da34u)
 
+#define tidalDownloadImage ((int (*)(const char *, int, int, const char *))0x518114u)
+#define mclGetCacheBuffer ((int (*)(void))0x5d69a8u)
+
 #undef STREAM_THREAD
 #undef COVER_ROW
 #undef asked_for
@@ -45,6 +50,8 @@ int tidal_app_cover(const char **cover, const char **name, void *r);
 #undef url_started
 #undef starts_land
 #undef app_cover
+#undef cover_first
+#undef cover_last
 #define STREAM_THREAD 0
 #define COVER_ROW "$s0"
 #define asked_for(id) tidal_asked()
@@ -57,7 +64,10 @@ int tidal_app_cover(const char **cover, const char **name, void *r);
 #define stock_song(a, b, c, d) tidal_song(a, b, c, d)
 #define app_song(path) tidal_app_song(path)
 #define url_started(woken) tidal_url_started(woken)
+#define cover_first(id) (0 && cover_thumb(id)) /* the row's cover is an image id, not a file */
+#define cover_last(pic, id, path) ((void)(pic), tidal_cover_thumb(id, path, TIDAL_COVER))
 #define app_cover(cover, name, r) tidal_app_cover(cover, name, r)
+#define stock_tidal_trampoline(url) (tidal_from_card = *(url) == '/', stock_tidal_trampoline(url))
 /* A queue loading waits for a URL already inside stock's start (100 to 300 ms), which would
  * otherwise land over the queue's first song; one still waiting drops itself (playback_loads). */
 #define starts_land() (pthread_mutex_lock(au.start), pthread_mutex_unlock(au.start))

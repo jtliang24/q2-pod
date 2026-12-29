@@ -19,6 +19,16 @@
 #define ALBUM_SONGS 0xff10
 /* Albums looked at for one with a file, so a card taken out doesn't walk them all. */
 #define TRIES 8
+/* Search's window, and View Queue's with its table */
+#if M1PLUS
+#define SEARCH_WINDOW "search_page"
+#define QUEUE_WINDOW "playqueue_dialog"
+#define QUEUE_TABLE "queue_table_client"
+#else
+#define SEARCH_WINDOW "search_dialog"
+#define QUEUE_WINDOW "playerqueue_page"
+#define QUEUE_TABLE "table_client"
+#endif
 
 typedef struct {
     int cls, by_album_artist, unknown_artist, hires;
@@ -68,7 +78,7 @@ void albumskip_browsed(int cls, void *list, void *r) {
         return;
     }
     if ((cls == CLASS_ALBUMS || cls == GRID || cls == ALBUM_SONGS) &&
-        (cls == ALBUM_SONGS || !widget_lookup(window_manager(), "search_dialog", 0)) &&
+        (cls == ALBUM_SONGS || !widget_lookup(window_manager(), SEARCH_WINDOW, 0)) &&
         (p.order = calloc(1, sizeof *p.order + n * sizeof *p.order->id))) {
         order_t *o = p.order;
         o->cls = cls, o->gen = library_gen, o->n = n;
@@ -111,7 +121,7 @@ static int name_songs(void *r) {
     if (!o->unknown_artist) who = P(r, o->by_album_artist ? REC_ALBUM_ARTIST : REC_ARTIST);
     /* no album artist (its artist stands for it), or Split Artists' tag: the opened row's name */
     if (!o->unknown_artist &&
-        (!who || !*who || (tag_split_artists() && tag_split_has(who, o->who, 1))))
+        (!who || !*who || (!M1PLUS && tag_split_artists() && tag_split_has(who, o->who, 1))))
         who = o->who;
     return (o->by_album_artist ? getMusicByAlbumAndAlbumSonger : getMusicByAlbumAndSonger)(name,
                                                                                            who, 0);
@@ -155,8 +165,8 @@ int albumskip_next(void) {
             live.at = i, live.key = key_of(o, r), live_hash = queue_hash(t);
             /* View Queue open over the queue just replaced: stock counts its rows once, as it
              * opens, and binds any row under that count, past a shorter queue's end too. */
-            widget_t *page = widget_lookup(window_manager(), "playerqueue_page", 0),
-                     *table = page ? widget_lookup(page, "table_client", 1) : 0;
+            widget_t *page = widget_lookup(window_manager(), QUEUE_WINDOW, 0),
+                     *table = page ? widget_lookup(page, QUEUE_TABLE, 1) : 0;
             if (table) table_client_set_rows(table, n);
             ok = 1;
         }

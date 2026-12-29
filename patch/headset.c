@@ -36,6 +36,9 @@ int headset_pair_prompt(int type, const char *text) {
 }
 
 static void pair_status(int event, const char *address) {
+    /* V2.3 turns Bluetooth off by killing bluetoothd: a linked device can go as removed (2), with
+     * no Disconnected. One already gone, or never linked, matches no link below. */
+    if (M1PLUS && event == 2) event = 4;
     if ((event != 3 && event != 4) || !address || strlen(address) != 17) return;
     char *empty = 0;
     for (int i = 0; i < 2; i++) {
@@ -177,11 +180,21 @@ int headset_bt_receive(const char *page) {
     bt__recv_pageflag = 0;
     char mac[32] = { 0 }, still[32] = { 0 };
     if (!receive_ready(mac)) return 0;
+#if M1PLUS
+    /* V2.3's judge_outputdevice sees a linked codec as a headset once the request is
+     * consumed. Keep the phone out of output selection during the prompt and on refusal. */
+    volatile int *coding = (volatile int *)bt_showcoding;
+    int saved = *coding;
+    *coding = 0;
+#endif
     int answer = confirm_over(tr("Receive Bluetooth audio?"), tr("Accept"), 0);
     /* A new request belongs to a later pass. Never give it this one's answer. */
     if (answer != 10 || !receive_phone || bt__recv_pageflag || !receive_ready(still) ||
         strcmp(mac, still))
         return 0;
+#if M1PLUS
+    *coding = saved; /* the same link still owns this request */
+#endif
     return navigator_to(page);
 }
 
@@ -612,24 +625,23 @@ static const char *eq_output_key(char *mac) {
            : g_headset_output == 0 && g_po_status ? "3.5mm"
                                                   : 0;
 }
-#if !M1PLUS
 /* Crossfeed's output (docs/internals.md#crossfeed): Bluetooth, or a jack that is not Line Out, the
  * jack last plugged in (as eq_output_key names it) with it plugged in. */
 int headset_headphones(void) {
     int way = mclGetOutputWay();
+#if M1PLUS /* a linked phone, playing or refused, isn't headphones */
+    if (way == 1 && headset_phone_link()) return 0;
+#endif
     if (way == 1) return 1;
     if (way != 0 || g_output_way == 1) return 0;
     return g_headset_output == 1 ? g_bal_status != 0 : g_headset_output == 0 && g_po_status != 0;
 }
-#endif
 void headset_eq_poll(void) {
     unsigned now = time_now_ms();
     if (now - hs.eq_checked < 500) return;
     hs.eq_checked = now;
-#if !M1PLUS
     crossfeed_sync(); /* the output it follows, at this poll too */
     night_listening_sync();
-#endif
     if (!pod_value(POD_EQ_OUTPUT)) return;
     char mac[32] = { 0 };
     const char *key = eq_output_key(mac);

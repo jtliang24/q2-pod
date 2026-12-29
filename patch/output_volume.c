@@ -29,7 +29,7 @@ static volume_save_t vsave[VOLUME_SLOTS] __attribute__((section(".scratch")));
 static const char *volume_name(const volume_save_t *v) {
     if (v->key == 1) return "VOLUME";
     if (v->key == 3) return "AIRVOL";
-    return v->bt[0] ? v->bt : "BT_VOLUME";
+    return v->bt[0] ? v->bt : M1PLUS ? "BTVOLUME" : "BT_VOLUME"; /* V2.3 has a level of its own */
 }
 static const char *volume_section(const volume_save_t *v) {
     return v->key == 1 || (v->key == 2 && !v->bt[0]) ? "PLAYSET" : "Q2POD";
@@ -66,13 +66,16 @@ void volume_save_poll(void) {
 
 /* Keep stock VOLUME for wired/USB and boot; Bluetooth saves its own level (bt_volume.c: each
  * device's), and an AirPlay speaker its own while it plays (airplay.c). Smart Wi-Fi's own toggles
- * of the Wi-Fi switch save nothing (smart_config). */
+ * of the Wi-Fi switch save nothing (smart_config). V2.3 names the level it saves, VOLUME or
+ * BTVOLUME, so on the M1 the name says which it is: a jack's can be saved while Bluetooth plays. */
 int ringnav_write_config(int value, const char *section, const char *key) {
     if (smart_config(section, key)) return 0;
     int volume = 0; /* vsave's key */
     if (!tk_strcmp(section, "PLAYSET") && !tk_strcmp(key, "VOLUME"))
-        volume = airplay_on() ? 3 : mclGetOutputWay() == 1 ? 2 : 1;
-    else if (!tk_strcmp(section, "Q2POD") && !tk_strcmp(key, "AIRVOL"))
+        volume = M1PLUS ? 1 : airplay_on() ? 3 : mclGetOutputWay() == 1 ? 2 : 1;
+    else if (M1PLUS && !tk_strcmp(section, "PLAYSET") && !tk_strcmp(key, "BTVOLUME"))
+        volume = 2;
+    else if (!M1PLUS && !tk_strcmp(section, "Q2POD") && !tk_strcmp(key, "AIRVOL"))
         volume = 3; /* airplay.c's own, as a speaker stops */
     if (!volume) return stock_write_config_trampoline(value, section, key);
     const char *bt = bt_volume_key();
@@ -94,6 +97,22 @@ int ringnav_write_config(int value, const char *section, const char *key) {
     return 0;
 }
 
+#if M1PLUS
+/* V2.3's two levels each have their own variable and saved key, so the one left behind needs no
+ * save here. The new output's level is applied before the player starts on it: V2.3 sets it only
+ * after, or not at all when a tap in the device list or a wake from Standby changes the output. */
+int ringnav_output(int way) {
+    int changed = (mclGetOutputWay() == 1) != (way == 1);
+    if (changed) {
+        volume_save_flush();
+        if (way == 1) bt_volume_load();
+        headset_volume_reset();
+    }
+    int result = stock_output_trampoline(way);
+    if (changed) device_set_volume(way == 1 ? BT_VOLUME : g_volume, 1);
+    return result;
+}
+#else
 int ringnav_output(int way) {
     int old = mclGetOutputWay();
     int changed = (old == 1) != (way == 1);
@@ -109,6 +128,7 @@ int ringnav_output(int way) {
     if (changed) device_set_volume(g_volume, 1);
     return result;
 }
+#endif
 
 /* AVRCP absolute volume, as in PR #3. libbtctl returns 0 on a successful write.
  * Keep stock software gain unless the headset accepted the requested level. */
@@ -144,7 +164,6 @@ static int bt_sync_volume(int left, int right) {
 /* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_btvol.c"
 #if !M1PLUS
-#define BT_VOLUME g_volume
 #define BT_VOLUME_KEY "VOLUME"
 int headset_gain(void) { return bt_audio_ready() && btvol.ready && g_volume ? 100 : g_volume; }
 #endif
@@ -198,13 +217,30 @@ void dac_take(void) {
         mclSetDacPwr(1);
     mclSetPcmMode();
     mclSetMute(0);
+#if M1PLUS
+    device_set_volume(mclGetOutputWay() == 1 ? BT_VOLUME : g_volume, 1);
+#else
     device_set_volume(g_volume, 1);
+#endif
 }
 
-/* Absolute zero still needs software mute. Unsupported/failed writes retain stock gain. */
+/* Absolute zero still needs software mute. Unsupported/failed writes retain stock gain.
+ * V2.3 applies the jacks' level whatever the output for SyncLink, DLNA and the USB volume mode
+ * page, and the last device's when another links while one plays. So on Bluetooth a level is never
+ * more than the connected device's own. It may be less: AirPlay's receiver scales it down first.
+ * Before Bluetooth starts after a jack is pulled, its dialog's steps go to the DAC, so there they
+ * are held to the jacks' level, which the next plug-in would start at before V2.3 sets its own.
+ * Over 100 is the player's full scale, sent from Tidal's thread too, and passes untouched. */
 int ringnav_btvol(int left, int right) {
 #if M1PLUS
     if (left > 100 || right > 100) return stock_btvol_trampoline(left, right);
+    int bluetooth = mclGetOutputWay() == 1;
+    if (bluetooth) bt_device_check();
+    if (bluetooth || g_headset_output == 2) {
+        int most = bluetooth ? BT_VOLUME : g_volume;
+        if (left > most) left = most;
+        if (right > most) right = most;
+    }
 #endif
     if (bt_audio_ready()) {
         btvol.ready = bt_sync_volume(left, right);
@@ -234,6 +270,9 @@ void bt_volume_poll(void) {
         btvol.ready = btvol.failed = 0;
         return;
     }
+#if M1PLUS
+    bt_device_check(); /* a new headset's own volume is not a press of the last one's keys */
+#endif
     if (!btvol.ready) {
         device_set_volume(BT_VOLUME, 0); /* Reuse stock's Balance calculation on reconnect. */
         return;                          /* Initial connection preserves Q2 volume. */

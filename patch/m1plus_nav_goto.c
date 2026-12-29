@@ -15,6 +15,14 @@
 static unsigned goto_class __attribute__((section(".scratch")));
 static unsigned goto_page_class[2] __attribute__((section(".scratch")));
 static void *goto_list __attribute__((section(".scratch")));
+/* Go to Album's one row at the showlist's end is no page's order: ringnav_album_detail, which the
+ * page's init calls, asks for its class here, and albumskip.c keeps no order for class 0. */
+static int goto_album __attribute__((section(".scratch")));
+int m1_order_class(int cls) {
+    int own = goto_album;
+    goto_album = 0;
+    return own ? 0 : cls;
+}
 static int goto_restore(void *page, event_t *event) {
     void *list = P(p_deque_showlist, 0);
     I(g_class_type, 0) = (int)goto_class;
@@ -42,8 +50,10 @@ static void m1plus_goto(void *r, int album) {
     }
     if (album && list) {
         _deque_push_back(list, r);
+        goto_album = 1;
         navigator_to_with_context("albuminfo_page",
                                   (void *)(long)((deque_size(list) - 1) << 16 | CLASS_ALBUMS));
+        goto_album = 0; /* the page didn't open */
     } else if (!album) {
         struct {
             int cls;

@@ -859,6 +859,7 @@ BT_RECEIVE_OPEN = (0x4f5104, 0x04110992)
 BT_PROMPT = 0x4fd738  # prompt callback, after the type 5 check
 BT_PAIR_CODE = 0x4f563c  # on_wm_timer_dialog, msg_paircode's navigator_to_with_context
 BT_PAIR_RESUME = 0x4f50b0  # reload gp after the common btctl_reply call and its delay slot
+BTCTL_SHA = 'e2f44ff0ef579b4f7096da251daf0a92bdca91b9d37d3adf9d976a261151d81f'  # libbtctl.so, whose loop the reply runs on
 # player_parsecover_thd's jalr toolsGetExternCover (lw $t9 at 0x52177c; Now Playing's folder art, after its
 # embedded art failed) becomes jal coverflow_player_cover, which gives ffmpeg what stock's decoder refuses.
 PLAYER_COVER = (0x52178c, 0x0320f809)
@@ -3042,14 +3043,15 @@ def bt_silence():
     """tools/bt_silence.S linked at BT_SILENCE: its bytes and symbols."""
     return assemble('bt_silence', BT_SILENCE, f'-DBUDGET={BT_SILENCE_SAMPLES}', f'-DSTATE={BT_SILENCE_STATE:#x}')
 
-def patch_bt_receive(raw):
+def patch_bt_receive(raw, jack='plug:hw:0'):
     """Mute the jacks over bluealsa-aplay's idle close and reopen."""
     from ipod import patch_word
     check(sha(raw) == 'b23d32462cf3a8537ae257349b25934ace806fefb08710151b6505eeb3320b3a',
           'Unexpected bluealsa-aplay')
     image = bytearray(zero_pdr(raw, BLUEALSA_APLAY))
     base, state = 0x420000, 0x430000
-    code, syms = assemble('bt_receive', base, f'-DSILENCE_BYTES={BT_RECEIVE_BYTES}', f'-DSTATE={state:#x}')
+    code, syms = assemble('bt_receive', base, f'-DSILENCE_BYTES={BT_RECEIVE_BYTES}', f'-DSTATE={state:#x}',
+                          f'-DJACK="{jack}"')
     # held (-1: no jack held), then the silence from the next 16 bytes on
     append_payload(image, code, base, 'bluealsa-aplay', (state, struct.pack('<i', -1), 16 + BT_RECEIVE_BYTES))
     patch_word(image, 0x406948, jal(0x409020), jal(syms['idle']), 'Bluetooth receiver idle close')
@@ -4254,8 +4256,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
           "playback: stock's player no longer copies a song's path into 0x600 bytes, which player_no_room's bound rests on")
     (out/'libc-2.28.so').write_bytes(cat('lib/libc-2.28.so'))
     btctl = cat('usr/lib/libbtctl.so')
-    check(sha(btctl) == 'e2f44ff0ef579b4f7096da251daf0a92bdca91b9d37d3adf9d976a261151d81f',
-          'Unexpected Bluetooth control library for the pairing reply loop')
+    check(sha(btctl) == BTCTL_SHA, 'Unexpected Bluetooth control library for the pairing reply loop')
     (out/'libbtctl.so').write_bytes(btctl)
     # Every allowlisted context must be a window name. The runtime name is the root "name"
     # property of the UI asset, not the asset path, so check the stock rootfs assets directly:

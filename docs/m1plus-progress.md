@@ -8968,3 +8968,63 @@ Flashed by hand; it covers 2.1.2's checklist and 2.1.3's. No findings and no cra
 
 V2.3 has no setting for which output plays. When the output in use goes away, `judge_outputdevice` (`0x4d79a4`) takes Bluetooth, then USB, then the
 jacks. A plug put into a jack takes the sound from Bluetooth (`set_hs_po_output`, `0x4e2d68`).
+
+## Unported queue round 5: playback, battery and Bluetooth, Dec 28-29
+
+| Item | Commits | What |
+|---|---|---|
+| Volume | `144fda656`, `3a43610e5` | A volume change is saved once it settles; each Bluetooth device keeps its own |
+| Dark idle | `77d6a7ed2`, `c046360ae` | With the screen off, the main loop wakes on keys and once a second, and Now Playing's update rests |
+| Bluetooth | `afc225346`, `8af172db7`, `52c718360` | Receive Audio, Auto Reconnect, Bluetooth Options with the devices first, and a pairing prompt that closes when its pairing ends |
+| Wi-Fi | `68434f1cb`, `2fa0502e7` to `55d5b8d87` | Names with escapes, a rescan after Wi-Fi starts, Smart Wi-Fi |
+| Held keys | `b50d92f6e` | Next and Previous held in the dark seek |
+| Sound | `704ffa8f0`, `e5db41993` | Crossfeed, Night Listening, Stereo Width, Smart Width and Dynamics |
+| Power | `11670e0f3`, `0a4741afc` | The battery's voltage in Export Log; Auto-shutdown up to 1 hour |
+| Album Skip, backup | `b2709b011`, `3fe5164b0` | Album Skip, and the round's settings in Backup & Reset |
+
+### Device pass: V0PMm, Dec 28
+
+Over q2remote and by hand. Passed: the sound settings kept and handed to the player, with no underrun at 192 kHz; Album Skip from Albums, an
+artist's albums and Cover Flow; dark holds; Auto-shutdown at 15 minutes; Smart Wi-Fi's seven steps; Receive Audio; Bluetooth headphones; a volume
+change followed by a restart; settings exported, imported, and imported from an older backup. Off the cable for 10 minutes each, dark:
+
+| | Main thread, % of a core | Its wakes a second |
+|---|---|---|
+| Home, paused | 0.34 → 0.27 | 3.99 → 1.00 |
+| Now Playing, playing | 0.31 → 0.29 | 2.53 → 1.93 |
+| Now Playing, paused | 0.40 → 0.28 | 4.78 → 1.36 |
+
+Then Tidal, with an account for the first time since the port. It crashed twice within minutes.
+
+| Finding | Commit | Cause and fix |
+|---|---|---|
+| Two crashes at Tidal's pages and a skip | `69e3114f5` | The build's own libcurl (since 2.0.0) carries mbedTLS without its thread support, so two https requests at once damaged its state. Repeated on the host: 6 of 7 runs damaged, none of 12 with threading on. The gate `tls` runs it. The Q2's build is left as it is |
+| A Tidal song shown as paused while it plays | `d3f0fb720` | V2.3 marks any paused song to be paused again at its start, and a streamed song took the mark of the one before |
+| The first lock screen without title and artist | `b0423a014` | V2.3 names the two buffers `song_name` and `song_artist`; the payload read stand-ins |
+| The count and album line old behind View Queue | `5503ab80d` | They were synced by the top page's paint only |
+
+### Device pass: V0PXm, Dec 29
+
+The four fixes pass: Tidal opened after each of five restarts, no crash in the pass. Tidal's cache, its size limit, Tidal Downloads and
+**Download Playing Songs** passed, with a lost connection, a restart mid-download, Wi-Fi off and a power-off among the checks, as did playlists of up
+to 204 tracks. The M1 has Wi-Fi or Bluetooth, not both, so Tidal can't stream to headphones; its downloads play there.
+
+| Finding | Commit | Cause and fix |
+|---|---|---|
+| The loading picture over a kept song, its button dead | `f6312384c` | V2.3 asks the player how much of an online song is buffered; it buffers no file, so the answer was 0. A song from the card counts as whole |
+| No cover in kept songs | `db4d5283c`, `35b10e7e1` | V2.3's queue row holds an image id, not a file. The picture is fetched once the song is on the card |
+| No cover on Home while Tidal plays | `42c660d50` | Its type was left out. The image id the cover thread asks for now names the file's song |
+| The knob's highlight on Tidal's pages | not fixed | [Unported](m1plus-unported.md): the bar is painted behind the page's opaque covers and rows |
+
+V0Q7m (`work/sync/r5d`, `update.bin` sha256 `65251bcd…`) passes all 27 M1 gates, `media` on a run by itself. The Q2's `update.tar` is still
+byte-identical to 2.1.3's (`26ddea7383a9`).
+
+### Device pass: V0Q7m, Dec 29
+
+All three fixes pass, with no crash: a kept song first after a restart and first after a local one, paused and resumed by touch; Home's cover through
+skips, another album and a local song; and the cover of new songs on Now Playing and Home, two albums each with its own. USB Storage opened during a
+download ended it cleanly, with no unfinished file. At a skip, Home shows the disc for about a second, within an album too, as V2.3 removes its
+picture at each song. Songs kept before this build have no cover until they are saved again.
+
+Not run: Clear All Downloads, over 50 favourite tracks, the last battery warning during a download, Export Log's voltage (the battery stayed full),
+and Tidal left alone for a day.

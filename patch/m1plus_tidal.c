@@ -10,6 +10,39 @@ extern int stock_tidaltrack_trampoline(void *a, void *b, void *c, void *d);
 
 #define FLAG(at) (*(volatile unsigned char *)(at))
 
+/* The online queue's song plays from a file on the card: its copy in Tidal Downloads, or a card
+ * app's card path. Set as each starts (m1plus_tidal.h stock_tidal_trampoline, tidal_app_song). */
+volatile int tidal_from_card __attribute__((section(".scratch")));
+
+/* Now Playing's play button (0x53ca54) asks the player how much of an online song is buffered, and
+ * shows the loading picture in its place at 0 unless the song is paused. The player buffers no
+ * file, so one from the card counts as whole. */
+int tidal_cache_buffer(void) {
+    return tidal_from_card && I(MCL_TYPE, 0) == 0xf1 ? 100 : mclGetCacheBuffer();
+}
+
+/* The image id whose picture the cover thread last asked for (parseplaycover_thd, 0x4dfc6c), which
+ * goes with the type 7 it sets once the file is written. */
+static char cover_id[64] __attribute__((section(".scratch")));
+int tidal_cover_get(const char *id, int w, int h, const char *file) {
+    tk_snprintf(cover_id, sizeof cover_id, "%s", id);
+    return tidalDownloadImage(id, w, h, file);
+}
+
+/* The player's picture file of r, a song of a Tidal queue, for Home: file once the cover thread has
+ * written r's, 0 until then; r's path is no key, as it is empty until the URL is there. -1 for any
+ * other row, a card app's too. */
+#define TIDAL_ALBUM "/tmp/album_tidal.jpg"
+int tidal_home_cover(void *r, const char **file) {
+    const char *id = r && I(MCL_TYPE, 0) == 0xf1 ? P(r, REC_TIDAL_ID) : 0, *cover;
+    if (!id || tk_str_start_with(id, "app:")) return -1;
+    cover = P(r, REC_COVER);
+    int ready = g_playcover_type == 7 && cover && *cover && !strcmp(cover, cover_id) &&
+                !access(TIDAL_ALBUM, 0);
+    *file = ready ? "file://" TIDAL_ALBUM : 0;
+    return ready ? 7 : 0;
+}
+
 /* The worker whose song is still wanted (its pthread_self), 0 for none. A cancelled worker is
  * detached and runs on to its next cancellation point, maybe past the start of the one after it, so
  * each of its writes (tidal_worker_*) is made under this lock and only while it is still the one
@@ -54,10 +87,13 @@ void tidal_fetch_end(void) {
 /* A Tidal song is asked for: stock's get_tidal_trackurl, whose new worker is the one wanted once
  * stock has its handle. onlinewait, Now Playing's spinner, is raised here, not by the worker, which
  * may be cancelled before it has begun. Offline stock leaves things as they are, a worker still
- * fetching too; Download All's is ended first, so that one is never taken for this song's. */
+ * fetching too; Download All's is ended first, so that one is never taken for this song's.
+ * savestartbt set by now is an earlier song's: stock's restart of a paused one (save_start_player)
+ * sets it after the start, for a song on the card too, which never takes it. */
 int tidal_song(void *a, void *b, void *c, void *d) {
     pthread_mutex_lock(tidal_worker.lock);
     if (tidal_worker.all) worker_end();
+    savestartbt = 0;
     int ret = stock_tidaltrack_trampoline(a, b, c, d);
     tidal_worker.now = *(volatile unsigned long *)PLAYURL_ID;
     if (tidal_worker.now) FLAG(ONLINEWAIT) = 1;
@@ -204,11 +240,14 @@ __asm__(".globl tidal_worker_play\n.set push\n.set noreorder\ntidal_worker_play:
 static void song_unread(void) { FLAG(g_play_id3_info) = '?'; }
 
 /* An app's song is asked for. One on the card has its start followed by on_wm_idle_status's
- * refresh (MCL_CHANGED), which mclAutoChange asks for in its local branch alone. */
+ * refresh (MCL_CHANGED), which mclAutoChange asks for in its local branch alone. savestartbt is an
+ * earlier song's, as in tidal_song. */
 void tidal_app_song(const char *path) {
     tidal_fetch_end();
+    savestartbt = 0;
     song_unread();
-    if (path && *path) FLAG(MCL_CHANGED) = 1;
+    tidal_from_card = path && *path;
+    if (tidal_from_card) FLAG(MCL_CHANGED) = 1;
 }
 
 /* An app's URL is with the player: what the worker does then (0x51e25c), on the UI thread. The
@@ -239,4 +278,23 @@ int tidal_app_cover(const char **cover, const char **name, void *r) {
     *cover = path;
     *name = slash ? slash + 1 : path;
     return 0;
+}
+
+/* The cover of a song Tidal Downloads has just copied, its row's image id, as a picture in
+ * to: 1 when there is one. A row of V2.3's has no file, so it is fetched, as V2.3's cover
+ * thread does, at 640 px and within its 6 seconds. thumb makes none of a server's error page. The
+ * songs of one album that follow each other share the first's. Only the download thread calls it.
+ * Only a FLAC takes one (tag). An id as long as V2.3's 64-byte copy of it, or none, has no picture.
+ */
+#define TIDAL_PICTURE "/tmp/.tidal_picture.jpg"
+int tidal_cover_thumb(const char *id, const char *path, const char *to) {
+    static char had[48];
+    if (!*id || strlen(id) >= sizeof had || !tk_str_end_with(path, ".flac")) return 0;
+    if (!strcmp(id, had) && !access(to, 0)) return 1;
+    *had = 0;
+    int pic = tidalDownloadImage(id, 640, 640, TIDAL_PICTURE) == 1 &&
+              thumb(TIDAL_PICTURE, to, 640, 640);
+    unlink(TIDAL_PICTURE);
+    if (pic) tk_snprintf(had, sizeof had, "%s", id);
+    return pic;
 }

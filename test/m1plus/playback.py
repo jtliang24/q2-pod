@@ -769,6 +769,85 @@ for cls in (0xf001,0xff10,0xff11):
                     assert m.sent[sent:]==[(9,b'{mcl-closegapless\\null}',23,0)]
                     checks+=1
 
+# Album Skip (albumskip.c) on V2.3's names: test/fw/test_albumskip.py covers the shared logic. An album opened on its
+# page (class 0xf003, or an artist's albums, 0xff01), then played, goes on to the page's next as it ends by itself.
+class AlbumMachine(PlaybackMachine):
+    ALBUMS=(('One','Ann',2),('Two','Bob',3),('Three','Ann',1))
+    def __init__(self,on='1',files=None):
+        super().__init__(files); self.config['ALBUMSKIP']=on; self.rows_set=[]
+        self.handlers[ps['stock_detail_trampoline']]='p:detail'; self.handlers[syms['table_client_set_rows']]='p:set_rows'
+        self.install([(f'{album} {k}',f'/{album}/{k}.flac',album,1,k,0,0) for album,_,n in self.ALBUMS for k in range(1,n+1)])
+        firsts=[]
+        for i,r in enumerate(self.library_rows):  # songs_by_id's ids: the row's place in the library
+            album=self.text(self.get(r+O['REC_ALBUM'])); artist=self.string({a:b for a,b,_ in self.ALBUMS}[album])
+            for key,v in (('REC_ID',i),('REC_ARTIST',artist),('REC_ALBUM_ARTIST',artist)): self.word(r+O[key],v)
+            if self.text(self.get(r+O['REC_NAME'])).endswith(' 1'): firsts.append(r)
+        self.firsts=firsts; self.windows=self.node('window','window_manager'); self.wm_node()
+    def wm_node(self): self.nodes[self.wm]=dict(self.nodes[self.windows],name='')
+    def tags(self,r): return [self.text(self.get(r+O[k])) for k in ('REC_ALBUM','REC_ARTIST')]
+    def hook(self,u,address,size,unused):
+        name=self.handlers.get(address,''); a,b,c=[u.reg_read(r) for r in REGS[:3]]
+        if name=='p:set_rows': self.rows_set.append((a,b)); return self.returns(0)
+        if name in ('q:getMusicByAlbum','q:getMusicByAlbumAndSonger','q:getMusicByAlbumAndAlbumSonger'):
+            want=[self.text(a)]+([self.text(b)] if 'And' in name else [])
+            self.found=[r for r in self.library_rows if self.tags(r)[:len(want)]==want]
+        if name=='q:navigator_to_with_context' and self.text(a)=='albuminfo_page':  # its init loads the row's songs
+            self.nested_call(ps['ringnav_album_detail'],(b&0xffff,self.items(self.get(syms['p_deque_showlist']))[b>>16],0,0))
+        return super().hook(u,address,size,unused)
+    def open(self,at,cls=0xf003,shown=(0,1,2)):
+        """The page's rows, shown, and its row at opened."""
+        rows=self.deque([self.firsts[i] for i in shown]); self.word(syms['p_deque_showlist'],rows)
+        self.fn('ringnav_album_detail',cls,self.items(rows)[at])
+    def play(self,album,cls=0xff10,at=-1):
+        songs=[r for r in self.library_rows if self.tags(r)[0]==album]
+        self.fn('ringnav_load',self.deque(songs),at%len(songs),cls)
+    def ends(self,auto=1): return self.advance_song(auto),self.names(),self.current()
+ONE,TWO,THREE=['One 1','One 2'],['Two 1','Two 2','Two 3'],['Three 1']
+# Albums: on through the page's order, its queue still an album's, and it stops after the last.
+m=AlbumMachine(); m.open(0); m.play('One')
+assert m.ends()==(1,TWO,0) and m.mcl('MCL_TYPE')==0xff10 and m.starts[-1]==0
+m.word(O['MCL_POS'],2); assert m.ends()==(1,THREE,0)
+stops=m.stops; assert m.ends()==(-1,THREE,0) and m.stops==stops+1; checks+=1
+# An artist's albums, by artist or by album artist: that artist's alone, as its grid's own class.
+for by in (0,1):
+    m=AlbumMachine(); m.word(syms['g_artist_type'],by); m.open(0,0xff01,(0,2)); m.play('One',0xff11)
+    assert m.ends()==(1,THREE,0) and m.mcl('MCL_TYPE')==0xff11
+    assert m.query[0]==('getMusicByAlbumAndAlbumSonger' if by else 'getMusicByAlbumAndSonger') and m.query[1:]==('Three','Ann',0)
+    assert m.ends()[0]==-1; checks+=1
+# The next album's files gone from the card: passed over.
+m=AlbumMachine(); m.missing={f'/Two/{k}.flac' for k in (1,2,3)}; m.open(0); m.play('One'); assert m.ends()==(1,THREE,0); checks+=1
+def stays(m,auto=1):
+    global checks
+    before=m.names(),m.current(); assert m.ends(auto)==(-1,*before); checks+=1
+# Off (the default), after a press of Next, an edited queue, a plain song list, a genre's or composer's album: it stops.
+m=AlbumMachine('0'); m.open(0); m.play('One'); stays(m)
+m=AlbumMachine(); del m.config['ALBUMSKIP']; m.open(0); m.play('One'); stays(m)
+m=AlbumMachine(); m.open(0); m.play('One'); stays(m,0)
+m=AlbumMachine(); m.open(0); m.play('One'); q=m.items(m.get(syms['mcl_pdeqplaylist'])); q.insert(0,m.copy('stSongInfo',m.firsts[1])); m.word(O['MCL_POS'],2); stays(m)
+m=AlbumMachine(); m.open(0); m.play('One',0xf001); stays(m)
+for cls in (0xff02,0xff03): m=AlbumMachine(); m.open(0,cls); m.play('One'); stays(m)
+# Shuffle and the repeats keep to the queue.
+for mode in (1,2,3):
+    m=AlbumMachine(); m.open(0); m.play('One'); m.word(O['MCL_MODE'],mode); m.advance_song(); assert m.names()==ONE; checks+=1
+# search_page copies its results into the showlist and opens them as Albums rows: no order, nor the one before it.
+m=AlbumMachine(); m.open(0); m.nodes[m.wm]['children'].append(m.node('window','search_page')); m.open(0); m.play('One'); stays(m)
+# Go to Album puts the song's record at the showlist's end and opens it as an Albums row: no order of its own, but the
+# playing album picked there keeps the one it plays by. The next album opened on its page has one again.
+def goto_album(m,song):
+    """Go to Album on a song list's first row, then the album picked on the page it opens."""
+    m.word(syms['p_deque_showlist'],m.deque([m.library_rows[song],*m.firsts[1:]])); m.word(m.surface+O['TABLE_ROWS'],3)
+    m.nodes.pop(m.wm); m.word(syms['g_class_type'],0xf001); m.press(7001); assert m.hold()==11 and m.release()==0
+    m.pick(4); m.advance(0); assert m.opened[-1][0]=='albuminfo_page',m.opened
+    m.wm_node(); m.play(m.tags(m.items(m.get(syms['p_deque_showlist']))[-1])[0])
+m=AlbumMachine(); m.open(1); goto_album(m,1); assert m.names()==ONE; stays(m)
+m.open(0); m.play('One'); assert m.ends()==(1,TWO,0); checks+=1
+m=AlbumMachine(); m.open(0); m.play('One'); goto_album(m,1); assert m.ends()==(1,TWO,0); checks+=1
+# View Queue open over the change (playqueue_dialog): V2.3 counts its rows once, as it opens, so it is given the new count.
+m=AlbumMachine(); m.open(0); m.play('One'); m.ends(); assert not m.rows_set
+table=m.node('table_client','queue_table_client')
+m.nodes[m.wm]['children'].append(m.node('dialog','playqueue_dialog',[m.node('table_view','table_view',[table])]))
+m.word(O['MCL_POS'],2); assert m.ends()==(1,THREE,0) and m.rows_set==[(table,1)]; checks+=1
+
 # Stock List Play must discard advanced repeat preloads and retain queue provenance on reboot.
 for cls in (0xf001,0xff10,0xff13,1):
     for skip in (0,1):
@@ -898,6 +977,28 @@ for n in (0,1):
 m=PlaybackMachine(); m.u.mem_map(0x1200000,0x1000000); q=m.get(syms['mcl_pdeqplaylist'])
 m.deqs[q][1]=[m.song('t')]*65537; before=m.allocations
 assert m.fn('playback_set',0,1)==0 and m.allocations==before and m.fn('playback_successor',1)==-1; checks+=1
+
+if is_m1plus:
+    # The input threads post through the patched leaf. The wake must follow the post.
+    m=PlaybackMachine(); loop,r=m.alloc(0x60),m.alloc(0x30)
+    slot=0x1000610
+    m.handlers.pop(syms['main_loop_queue_event'],None)
+    m.word(loop+O['LOOP_POST'],0)
+    m.handlers[slot]='one:post'; m.handlers[ps['loop_futex']]='stock_loop_futex'
+    def queue_event(kind,lit=0):
+        m.word(r,kind); m.byte(syms['g_backlight_status'],lit)
+        return m.call(address=syms['main_loop_queue_event'],args=(loop,r,0,0),gap=0)
+    assert queue_event(0x10f)==0x10 and not m.calls  # no slot
+    m.word(loop+O['LOOP_POST'],slot)
+    for args in ((0,r),(loop,0)):
+        assert m.call(address=syms['main_loop_queue_event'],args=args+(0,0),gap=0)==0x10 and not m.calls
+    assert queue_event(0)==0 and not m.calls
+    for kind,lit,wake in ((0x10f,0,1),(0x113,0,1),(0xff,1,1),(0xff,0,0),(0x1000,1,0)):
+        assert queue_event(kind,lit)==1
+        assert [c[0] for c in m.calls]==['one:post']+['stock_loop_futex']*wake, m.calls
+        assert m.calls[0][1:3]==(loop,r)
+        if wake: assert m.calls[1][2:]==(129,1)
+    checks+=1
 
 # Q2 only: the touch wheel's ticks (WHEEL_TS_READ); V2.3's touchscreen must keep stock ts_read.
 if not is_m1plus:

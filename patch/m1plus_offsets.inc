@@ -499,12 +499,9 @@ static inline int arc_out(int r, int y) {
  * second; screen-off keys (volume, play/pause, wake) wait at most this much longer. */
 #define SCREEN_OFF_SLEEP_MS 100
 /* Screen off, nothing playing (media_playing) and the DAC already off (check_dacoff_state, about 31
- * s after playback stops; g_dacoff_time -1): the turn idles DARK_IDLE_SLEEP_MS, about 4 turns a
- * second, so a Q2 left dark without Standby stops waking the CPU for nothing. The first key waits
- * at most that; Wake's second press is timed at the screen-off pace. */
-/* 1.9.1's is 1000, its loop_wait ended at once by a key (ringnav_queue_event's loop_wake); the M1 takes no
- * QUEUE_LEAF, so a key waits its idle out: 250 kept. */
-#define DARK_IDLE_SLEEP_MS 250
+ * s after playback stops; g_dacoff_time -1): the turn idles DARK_IDLE_SLEEP_MS, about one turn a
+ * second. A key ends the wait (ringnav_queue_event); Wake's second press is timed at the screen-off pace. */
+#define DARK_IDLE_SLEEP_MS 1000
 /* Stock's player status sync and cover pollers sleep at least this long a turn while ringnav_sleep finds
  * the player dark and quiet (ringnav_dark_usleep; tools/m1plus.py DARK_POLLS). */
 #define DARK_POLL_US 1000000
@@ -543,13 +540,13 @@ static inline int arc_out(int r, int y) {
  * word stock sets to 1 and tests for 1 (test/m1plus/build.py), so ringnav_cardmount's zero to its low byte drops it */
 #define CARD_TOAST 0xa088c8
 #define CARD_QUIET_MS 15000
-/* Smart Wi-Fi (1.7.3): unported, smart_wifi.c is not compiled (m1plus_smart_wifi.c in its place). Its tunables as
- * upstream's, and NET_TYPE (initNetworkModule's type, V1.32 0xa3bf04) unported. */
+/* Smart Wi-Fi (1.7.3): its tunables as upstream's, and NET_TYPE, initNetworkModule's type (V1.39 0xa55d14):
+ * networkStart and networkStop act only at 2 (tools/m1plus.py NET_TYPE_READS_M1PLUS). */
 #define SMART_POLL_MS 1000
 #define SMART_IDLE_MS 300000
 #define SMART_RELEASE_MS 30000
 #define SMART_CONNECT_MS 15000
-#define NET_TYPE M1_UNPORTED_ADDR
+#define NET_TYPE 0xa0f3a4
 /* The Wi-Fi signal (ringnav_wifi_signal) is read from the driver again at most every
  * WIFI_SIGNAL_MS; its two pollers each ask about once a second. */
 #define WIFI_SIGNAL_MS 1000
@@ -659,6 +656,9 @@ static inline int arc_out(int r, int y) {
 #define KEY_PLAY 213
 #define KEY_BACK_BTN 214 /* on_wm_keyup_fun: 214 prev_quick_click, 215 next_quick_click (0x4cddb4) */
 #define KEY_FWD_BTN 215
+/* Now Playing's side-button long press, a byte: set by the page's long-press handler (0x53b260, at 0x53b284),
+ * read by its key-down (0x53e634) and key-up (0x53e208), cleared by playing_page_init (0x53ee14) */
+#define NP_KEY_LONG 0xa0b6b0
 #define KEY_RETURN 170
 #define KEY_CENTER 218
 /* The key stock asks Shut Down? for when held (on_wm_keylong_fun, 0x4ce03c: Power) */
@@ -681,8 +681,8 @@ static inline int arc_out(int r, int y) {
 #define WHEEL_TICK_UNITS 28
 #define WHEEL_INFO_EVENT 0x20 /* event type: 0x110 key down, 0x114 key up */
 #define WHEEL_INFO_KEY 0x38   /* the event's key (EVENT_KEY) */
-/* main_loop_queue_event (0x65d118) is V2.3's leaf too, its queue_event slot at +0x18; the M1 doesn't take
- * upstream's QUEUE_LEAF (1.6.4: Wheel QS's lift flooded the queue with the touch thread's empty events).
+/* main_loop_queue_event (0x65d118) is V2.3's leaf too, its queue_event slot at +0x18.
+ * QUEUE_LEAF_M1PLUS wakes on keys and drops the touch thread's empty events.
  * main_loop_simple_init (0x698158) stores its 20-entry queue at +0x38; event_queue_send (0x6a8070)
  * uses the same four halfword counters as V1.36. The loop's poster drops the oldest on a full queue. */
 #define LOOP_POST 0x18
@@ -1185,7 +1185,7 @@ extern unsigned char m1_return_latch;
 #define CF_THIRD 1    /* 1: the third out stays, gone half a step past it */
 
 /* 2.0.0's names the shared code the M1 builds uses */
-#define SHUTDOWN_TIMES 10 /* system.c's tables' size: Auto-shutdown's added times are unported (setsavepower_time), and V2.3's Standby page keeps its own four */
+#define SHUTDOWN_TIMES 10 /* system.c's tables' size: V2.3's four times, on Power's asset, then ours (m1plus_nav_power.c) */
 #define PLAYMORE_QUEUE M1_UNPORTED
 /* Centred Now Playing (np_centred.c) is unported: np_bar.c's tables name its boxes */
 #define NP_CENT_TIME_W1 M1_UNPORTED

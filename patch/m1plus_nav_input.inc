@@ -1,5 +1,17 @@
 /* M1 Plus: ringnav_input's touches: the long-press, and q2video's back chevron. patch/input_gates.c includes the touch branch (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
+    /* A dark hold of Previous or Next seeks (side_seek.c). V2.3's window manager has no key-down handler,
+     * so its repeats stop here. Its release goes on, as V2.3's record of held keys needs it (0x6a8d0c),
+     * and seeks here if nothing on the way did (scan_end_key, a window switch's filter). The latch keeps
+     * Previous's from being Back if the screen came on under the hold. */
+    if (type == EVT_KEY_DOWN && side_seek(key, 1)) return 0;
+    if (type == EVT_KEY_UP && side_seek(key, 0)) {
+        m1_return_latch = key == (g_rotate_mode == 1 ? KEY_FWD_BTN : KEY_BACK_BTN);
+        int result = stock_input_trampoline(wm, e);
+        m1_return_latch = 0;
+        side_seek(key, 2); /* key as it came: V2.3's handlers swap the event's on a rotated screen */
+        return result;
+    }
     /* A window switch can filter the held Previous's release before on_wm_keyup_fun (ringnav). Keep the
      * latch armed through stock dispatch so ringnav can spend it, then clear it even if stock filtered it. */
     if (e && I(e, EVENT_TYPE) == EVT_KEY_UP && m1_return_latch &&

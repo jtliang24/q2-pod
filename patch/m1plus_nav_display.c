@@ -71,6 +71,10 @@ int ringnav_display(void *win, void *ctx) {
     }
     widget_destroy_children(view);
     settings_title(win, display_titles[sub]);
+    if (sub == DISPLAY_BT_OPTIONS) { /* the Bluetooth page's Options row (settings.c) */
+        bt_options(view);
+        return result;
+    }
     if (sub == DISPLAY_THEMES) { /* the Theme row's page (setting_row, 1.6.7): the M1's built-ins,
                                     as the Q2's */
         accent();
