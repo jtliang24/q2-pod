@@ -15,6 +15,7 @@ import m1plus
 import m1plus_ipod
 import peq
 import test_build
+import thirdparty
 from test_build import image
 from test_ipod import style_file, w
 
@@ -24,6 +25,19 @@ def m1_t9():
     return test_build.ui(['view', [0, 0, 1, 1], {'name': 'upper'}, [label('中', name='page:chinese')]],
                          ['view', [0, 0, 1, 1], {'name': 'lower'}, [label('中', name='page:chinese'),
                                                                     label('《》', name='opt:《》'), label('，', name='，')]])
+
+
+def test_the_m1s_mbedtls_has_thread_support_and_its_own_cache(monkeypatch):
+    monkeypatch.setattr(thirdparty, 'MBEDTLS_SET', thirdparty.MBEDTLS_SET)  # put back after the M1's
+    def keys():
+        mbedtls = thirdparty.key('mbedtls', {})
+        return mbedtls, thirdparty.key('curl', {'mbedtls': mbedtls}), thirdparty.key('zlib', {})
+    assert thirdparty.MBEDTLS_SET == []
+    q2 = keys()
+    assert m1plus.m1_thirdparty() is thirdparty
+    assert thirdparty.MBEDTLS_SET == ['MBEDTLS_THREADING_C', 'MBEDTLS_THREADING_PTHREAD']
+    m1 = keys()
+    assert m1[0] != q2[0] and m1[1] != q2[1] and m1[2] == q2[2]
 
 
 def test_m1_english_ui_t9_key_toggles_case():

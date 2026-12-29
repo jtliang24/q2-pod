@@ -133,6 +133,7 @@ python3 test/m1plus/build.py --build /tmp/m1plus-build    # audit a build: hook 
 python3 test/build.py --build BUILD         # a finished build's payloads, separate wheel and screen releases in tslib, and packaging
 python3 test/remote.py                     # q2remote's host shell, auth, shots and --prof
 python3 test/thirdparty.py BUILD           # the rebuilt OpenSSL, curl, zlib, SQLite, libpng, libjpeg-turbo, ntfs-3g, BusyBox, wpa_supplicant and FFmpeg in a bwrap chroot of BUILD's rootfs under qemu-mipsel: versions, links, BusyBox and libjpeg against stock's, an NTFS mount, TLS (network; --offline skips it) (third-party.md)
+python3 test/m1plus/tls_threads.py BUILD   # HTTPS from several threads at once through an M1 Plus build's libcurl, under qemu-mipsel (third-party.md)
 bash test/wifi_transfer_cgi.sh             # Wi-Fi transfer's file manager (assets/web/q2cgi) under the host's busybox ash (the Q2's is 1.38.0 with stock 1.31.1's applets, [third-party.md](third-party.md#busybox)): no ZIP or build; on a tmpfs at /mnt/mmc (one already there, or its own as root); --fat for a FAT32 image and its short-name cases (root). GitHub runs both on every pull request
 python3 test/playback.py /tmp/q2-build     # grouped traversal, snapshots and the wheel's ticks (cc)
 python3 test/patch.py /tmp/q2-build        # the patched MIPS payload, wheel and UI scenarios (cc)

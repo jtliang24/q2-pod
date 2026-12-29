@@ -49,6 +49,16 @@ def m1_q2cgi(data):
         data = data.replace(old, new)
     return data
 
+# V2.3's Tidal pages make several HTTPS requests at once. mbedTLS's connections share state (PSA's), which it locks only
+# with these (docs/third-party.md#curl-and-mbedtls).
+MBEDTLS_THREADS = ['MBEDTLS_THREADING_C', 'MBEDTLS_THREADING_PTHREAD']
+
+def m1_thirdparty():
+    """tools/thirdparty.py with the M1's mbedTLS options, so its components and their cache keys are the M1's."""
+    import thirdparty
+    thirdparty.MBEDTLS_SET = [*MBEDTLS_THREADS]
+    return thirdparty
+
 def m1_dev_tag(number):
     return dev_tag(number)[:-1] + 'm'
 
@@ -3105,8 +3115,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         p = swap_inode(p, path.encode(), target)
         changed_assets[path] = dict(original_sha256=sha(original), sha256=sha(data))
     # Shanling's outdated OpenSSL, curl, zlib and the rest, rebuilt from upstream (docs/third-party.md), as build.py's
-    from thirdparty import install as install_thirdparty
-    p, thirdparty = install_thirdparty(p, out, cat, swap_inode, sq)
+    p, thirdparty = m1_thirdparty().install(p, out, cat, swap_inode, sq)
     pseudo.write_bytes(p)
     (out/'empty').mkdir(exist_ok=True)
     newsq = out/'rootfs.squashfs'
