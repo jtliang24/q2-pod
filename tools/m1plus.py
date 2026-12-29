@@ -2036,11 +2036,12 @@ PLAYER_PLT_MACROS = (('PCM_STATE_ADDR', 'snd_pcm_state'), ('PCM_STATUS_ADDR', 's
                      ('PCM_STATUS_AVAIL_ADDR', 'snd_pcm_status_get_avail'), ('PCM_DRAIN_ADDR', 'snd_pcm_drain'),
                      ('PCM_DROP_ADDR', 'snd_pcm_drop'), ('PCM_WRITEI_ADDR', 'snd_pcm_writei'), ('PCM_PAUSE_ADDR', 'snd_pcm_pause'),
                      ('PCM_PREPARE_ADDR', 'snd_pcm_prepare'), ('PTHREAD_CREATE_ADDR', 'pthread_create'))
-# build.py's APP_URL_CALLS and V2.3's own Tidal player's data, at V2.3's symbols: m1plus_tidal.h's seven routines,
+# build.py's APP_URL_CALLS and V2.3's own Tidal player's data, at V2.3's symbols: m1plus_tidal.h's eight routines,
 # player_set_coverinfo by its V2.3 name, and patch/m1plus_offsets.inc's addresses.
 APP_URL_CALLS_M1PLUS = {'mclSetPause': 0x5d4fc8, 'tidal_playurl': 0x5d40e4, 'curl_stop_httpget': 0x4e93d8,
                         'toolsFreeStSongInfo': 0x5eaaa0, 'setparsecover_info': 0x4df420,
-                        'tidalCheckIsUserFavorites': 0x51da34, 'mclGetCacheBuffer': 0x5d69a8}
+                        'tidalCheckIsUserFavorites': 0x51da34, 'mclGetCacheBuffer': 0x5d69a8,
+                        'tidalDownloadImage': 0x518114}
 TIDAL_DATA_M1PLUS = {'playurl_id': 'PLAYURL_ID', 'onlinewait': 'ONLINEWAIT', 'autochange_refresh': 'AUTOCHANGE_REFRESH'}
 
 # libc/libcstl imports only the M1 payload uses, placed after peq.py's deque_pop_back.

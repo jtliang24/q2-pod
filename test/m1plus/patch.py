@@ -33135,7 +33135,7 @@ if is_m1plus:
                 self.word(slot,0x1000040+16*i); self.handlers[0x1000040+16*i]='tw:'+n
             self.start_at=payload_syms['stock_tidal_trampoline'] if patched else syms['mcl_tidalStartPlayer']
             self.handlers.pop(syms['mcl_tidalStartPlayer'],None); self.handlers[self.start_at]='tw:start'
-            self.me=TW_UI; self.made=[]; self.cancelled=set(); self.held={}; self.json=[None]; self.log=[]; self.starts=[]; self.asked=[]; self.net=1; self.dead=False
+            self.me=TW_UI; self.fetched=1; self.pics=set(); self.made=[]; self.cancelled=set(); self.held={}; self.json=[None]; self.log=[]; self.starts=[]; self.asked=[]; self.net=1; self.dead=False
             self.at=None; self.replies={}; self.urls={i:f'https://cdn/{i}/0.flac?token=T{i}' for i in ids}; self.fav={ids[0]}; self.heap=self.alloc(0x20000); self.next_free=self.heap
             rows=self.items(self.get(syms['mcl_pdeqplaylist']))
             for r,i in zip(rows,ids):
@@ -33194,7 +33194,7 @@ if is_m1plus:
             elif name=='strlen': ret=len(self.raw(a))
             elif name=='strstr': ret=self.strstr(a,b)
             elif name in ('atoi','atoll'):
-                ret=int(self.text(a))
+                ret=int(self.text(a) or 0)
                 self.returns(ret,clobber=True); u.reg_write(UC_MIPS_REG_V1,ret>>32); return
             elif name=='malloc': ret=self.next_free; self.next_free+=(a+7)&~7
             elif name in ('snprintf','sprintf'):
@@ -33213,8 +33213,9 @@ if is_m1plus:
                 self.asked.append(self.text(a)); m=re.search(r'/tracks/(\d+)/',self.text(a))
                 if m:
                     url=self.urls.get(m[1]); self.replies[self.text(d)]={'manifest':tidal_json.dumps({'urls':[url]})} if url else {'status':401,'subStatus':11003}
+                elif '/images/' in self.text(a): self.during.append((self.get(syms['playcover_type'])!=1,self.text(d) in self.pics)); self.pics|={self.text(d)} if self.fetched==1 else set()
                 else: self.replies[self.text(d)]={'TRACK':sorted(self.fav)}
-                ret=1
+                ret=self.fetched if '/images/' in self.text(a) else 1
             elif name=='fopen': self.file=self.replies.get(self.text(a)); ret=self.string('f') if self.file is not None else 0
             elif name=='ftell': ret=len(tidal_json.dumps(self.file))
             elif name=='fread': u.mem_write(a,tidal_json.dumps(self.file).encode()+b'\0')
@@ -33228,6 +33229,9 @@ if is_m1plus:
             elif name=='networkGetConnectStatus': ret=self.net
             elif name=='mclGetCacheBuffer': ret=self.buffered
             elif name=='mclGetPlayStatus': ret=self.play_status
+            elif name=='access': ret=0 if self.text(a) in self.pics else -1
+            elif name=='remove': self.pics.discard(self.text(a))
+            elif name=='toolsTidalSpecCover': self.pics.add(self.text(b)); ret=1
             elif name=='deque_at': ret=self.items(a)[b]
             elif name=='deque_size': ret=len(self.items(a))
             elif name=='opendir': assert self.text(a)=='/mnt/mmc/.tidal'; self.dir=list(self.kept); ret=1
@@ -33398,6 +33402,52 @@ if is_m1plus:
     for path,want in (('/mnt/mmc/a.flac',True),('',False),(0,False)): m.ui('tidal_app_song',m.string(path) if path!=0 else 0); m.byte(syms['onlinewait'],0); assert play_button(m)==want,path
     m=kept_run(); m.word(O['MCL_TYPE'],0xf0); assert not play_button(m); passed()  # HiFi Music's
     site_patched('TIDAL_BUFFER'); passed()
+    # A copy's own cover (download, tidal_cover_thumb): V2.3's row has an image id, so the picture is fetched once the song is
+    # here, at 640 px, made a thumbnail and put in the FLAC; one fetch for an album's songs in a row. A failed fetch, a page
+    # that is no picture, an .m4a, or a row with no id (or an address) keeps the song without one.
+    class TidalCopyMachine(TidalWorkerMachine):
+        def __init__(self):
+            super().__init__(); self.thumbs=1; self.saves={payload_syms[n]:'tc:'+n for n in ('thumb','ff_reap','file_size','media_user')}
+            for n in ('curl_easy_init','curl_easy_setopt','curl_easy_perform','curl_easy_getinfo','curl_easy_cleanup','fflush','fsync','fileno','ferror','fclose',
+                      'fopen','rename','unlink','access','fork','execl'): self.saves.update({syms[x]:'tc:'+n for x in syms if x.split('@')[0]==n})
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if not name.startswith('tc:'): return super().hook(u,address,size,unused)
+            name=name[3:]; a,b,c,d=[u.reg_read(r) for r in REGS]; ret=0; regs=[UC_MIPS_REG_PC]+[globals()[f'UC_MIPS_REG_{i}'] for i in range(32)]
+            if name=='curl_easy_init': ret=1
+            elif name=='curl_easy_perform': self.order.append('song')
+            elif name=='curl_easy_getinfo': self.word(c,200)
+            elif name=='fopen': ret=int('.cache-size' not in self.text(a))
+            elif name in ('fileno','file_size'): ret=1
+            elif name=='rename': self.renames.append((self.text(a),self.text(b)))
+            elif name=='unlink': self.pics.discard(self.text(a))
+            elif name=='access': ret=0 if self.text(a) in self.pics else -1
+            elif name=='thumb': self.order.append((self.text(a),self.text(b),c,d)); ret=int(self.thumbs and self.text(a) in self.pics); self.pics|={self.text(b)} if ret else set()
+            elif name=='fork': u.reg_write(UC_MIPS_REG_PC,u.reg_read(UC_MIPS_REG_RA)); self.parent=[(r,u.reg_read(r)) for r in regs]  # the child first, to its execl
+            elif name=='execl':
+                sp=u.reg_read(UC_MIPS_REG_SP); argv=[c,d]; at=sp+16
+                while argv[-1]: argv.append(self.get(at)); at+=4
+                self.runs.append([self.text(x) for x in argv[:-1]])
+                for r,v in self.parent: u.reg_write(r,v)
+                u.reg_write(UC_MIPS_REG_V0,77); return
+            self.returns(ret,clobber=True)
+        def save(self,cover,ext='.flac',row=0):
+            """The song of row picked and its copy made: what was fetched, in order, and the picture ffmpeg was given."""
+            self.word(self.rows[row]+O['REC_COVER'],self.string(cover) if cover else 0); self.made=[]; self.loads=[]; self.runs=[]; self.order=[]; self.asked=[]; self.renames=[]; self.during=[]
+            ids=('12345','67890'); self.urls={i:f'https://cdn/{i}/0{ext}?token=T{i}' for i in ids}
+            self.pick(row); assert self.work(TW_A) and len(self.loads)==1; self.asked=[]
+            was=dict(self.handlers); self.handlers.update(self.saves); self.me=0x999000
+            self.call(address=payload_syms['download'],args=(0,0,0,0),gap=0,clear=False,count=self.budget); self.me=TW_UI; self.handlers.clear(); self.handlers.update(was)
+            [run]=self.runs; kept=[t for f,t in self.renames if f==t+'.tmp']; assert len(kept)==1 and kept[0].startswith(f'/mnt/mmc/.tidal/{ids[row]}-2') and 'title=Song '+ids[row] in run
+            assert [u for u in self.asked if '/images/' not in u]==[] and self.order[0]=='song',(self.asked,self.order)
+            return self.asked,[run[i+1] for i,x in enumerate(run) if x=='-i'][1:]
+    PIC=['https://resources.tidal.com/images/aa/1/640x640.jpg']; THUMB=['/tmp/.tidal_cover.jpg']
+    m=TidalCopyMachine(); assert m.save('aa-1')==(PIC,THUMB) and m.order[1:]==[('/tmp/.tidal_picture.jpg',THUMB[0],640,640)] and '/tmp/.tidal_picture.jpg' not in m.pics
+    assert m.save('aa-1',row=1)==([],THUMB) and m.save('bb-2')[0]==['https://resources.tidal.com/images/bb/2/640x640.jpg'] and m.save('aa-1')==(PIC,THUMB); passed()
+    m=TidalCopyMachine(); m.thumbs=0; assert m.save('aa-1')==(PIC,[]); m.thumbs=1; assert m.save('aa-1',row=1)==(PIC,THUMB)  # no picture isn't kept as one
+    for cover in (None,'','https://a.b/'+'c'*60): assert m.save(cover)==([],[]),cover
+    assert m.save('cc-3','.mp4')==([],[]); passed()
+    m=TidalCopyMachine(); m.fetched=-1; assert m.save('aa-1')==(PIC,[]); m.fetched=1; assert m.save('aa-1',row=1)==(PIC,THUMB); passed()  # the network went after the song
     # Download Playing Songs (tidal_all, tidal_poll): each song asked for with V2.3's worker, on a thread and a row of its
     # own, one at a time. Its answer is saved, never played: no start, no notice, no advance, no pause, the heart, the
     # spinner and the queue's rows as they were, its reply gone, and the next song asked for once its copy is done.

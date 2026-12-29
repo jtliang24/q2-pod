@@ -4,6 +4,7 @@
  * which drive the Q2's thread, are zero stubs here. */
 #ifndef Q2_M1PLUS_TIDAL_H
 #define Q2_M1PLUS_TIDAL_H
+#define TIDAL_COVER "/tmp/.tidal_cover.jpg" /* the running download's cover, the worker's alone */
 #if M1PLUS
 int tidal_play(const char *url, const char *id, const char *reply); /* tidal.c's */
 void tidal_fetch_end(void);
@@ -15,6 +16,7 @@ void tidal_next_song(volatile unsigned *gen);
 int tidal_song(void *a, void *b, void *c, void *d);
 void tidal_app_song(const char *path);
 void tidal_url_started(int woken);
+int tidal_cover_thumb(const char *id);
 int tidal_app_cover(const char **cover, const char **name, void *r);
 extern volatile int tidal_from_card;
 
@@ -32,6 +34,7 @@ extern volatile int tidal_from_card;
 #define tidalCheckIsUserFavorites                                                                  \
     ((int (*)(const char *, const char *, int, void *, unsigned char *))0x51da34u)
 
+#define tidalDownloadImage ((int (*)(const char *, int, int, const char *))0x518114u)
 #define mclGetCacheBuffer ((int (*)(void))0x5d69a8u)
 
 #undef STREAM_THREAD
@@ -48,6 +51,7 @@ extern volatile int tidal_from_card;
 #undef url_started
 #undef starts_land
 #undef app_cover
+#undef COVER_FIRST
 #define STREAM_THREAD 0
 #define COVER_ROW "$s0"
 #define asked_for(id) tidal_asked()
@@ -60,6 +64,8 @@ extern volatile int tidal_from_card;
 #define stock_song(a, b, c, d) tidal_song(a, b, c, d)
 #define app_song(path) tidal_app_song(path)
 #define url_started(woken) tidal_url_started(woken)
+#define COVER_FIRST 0
+#define cover_thumb(id) tidal_cover_thumb(id)
 #define app_cover(cover, name, r) tidal_app_cover(cover, name, r)
 #define stock_tidal_trampoline(url) (tidal_from_card = *(url) == '/', stock_tidal_trampoline(url))
 /* A queue loading waits for a URL already inside stock's start (100 to 300 ms), which would

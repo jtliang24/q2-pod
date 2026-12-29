@@ -36,7 +36,7 @@ Upstream's changes are in that file.
   - Library: **Search** is the first row.
   - EQ: changing presets while a song plays no longer thumps. Editing a band's Frequency or Q opens the keyboard on its digits, the first digit replaces the value, and **Done** saves it. A tap in **Rename a preset**'s name no longer leaves the page.
   - Playback: songs that follow on by themselves no longer cut off the last moment of the one before on wired headphones. This was with Gapless off, Shuffle, Repeat One or a folder's end.
-  - Tidal: songs you play are kept on the card, up to **Tidal Cache**'s size, and play from there the next time. **Streaming** has **Tidal Downloads**: the songs kept, playable without Wi-Fi, by **Newest** or **Title** (**Configuration**), with **Clear All Downloads**. **Download Playing Songs** there saves the Tidal album or playlist that is playing.
+  - Tidal: songs you play are kept on the card, up to **Tidal Cache**'s size, and play from there the next time. **Streaming** has **Tidal Downloads**: the songs kept, playable without Wi-Fi, by **Newest** or **Title** (**Configuration**), with **Clear All Downloads**. A song saved as FLAC has its album's cover. **Download Playing Songs** there saves the Tidal album or playlist that is playing.
   - Tidal: the player no longer crashes and restarts when you open Tidal or skip its songs. 2.0.0-m1.1, 2.0.5-m1.1 and 2.0.8-m1.1 have this fault.
   - Tidal and card apps that stream: a song picked after a paused one on the card no longer shows as paused while it plays.
   - Tidal: skipping quickly between songs no longer lets the earlier one start, pause or clear the spinner of the later one.
