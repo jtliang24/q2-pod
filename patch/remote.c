@@ -15,6 +15,9 @@
 #ifndef MOUNTS
 #define MOUNTS "/proc/mounts"
 #endif
+#ifndef USED_FILE /* smart_wifi.c's REMOTE_USED */
+#define USED_FILE "/run/q2remote-used"
+#endif
 #define KEY_MIN 16
 #define LINE 4096
 #define HELLO_S 10
@@ -175,6 +178,10 @@ static void serve(int c) {
         return;
     }
     alarm(0);
+#if M1PLUS /* a command: Smart Wi-Fi keeps the radio on, and takes the mark away */
+    int used = open(USED_FILE, O_SAVE, 0600);
+    if (used >= 0) close(used);
+#endif
     SAY(c, "OK\n");
     signal(SIGCHLD, SIG_DFL);
     for (int i = 0; i < 3; ++i)

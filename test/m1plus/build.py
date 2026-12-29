@@ -661,6 +661,9 @@ def shared_checks(directory, manifest, stock, demo, read):
         absent = subprocess.run(['unsquashfs', '-cat', str(directory/'rootfs.squashfs'), REMOTE],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         assert absent.returncode != 0, 'release rootfs contains q2remote'
+    if m1plus:  # Smart Wi-Fi's mark for a q2remote command (remote.c, smart_wifi.c): in both programs of a --dev build only
+        mark = b'/run/q2remote-used\0'
+        assert (mark in (directory/'demo').read_bytes()) == bool(manifest['dev']) and (not manifest['dev'] or mark in remote)
     if m1plus:
         expected_start = m1_boot_without_publisher(expected_start)
         assert 'q2mpris_sha256' not in manifest

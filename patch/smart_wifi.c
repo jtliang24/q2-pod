@@ -156,10 +156,14 @@ static int net_page_open(void) {
 }
 
 #if M1PLUS && Q2POD_DEV
-/* q2remote (remote.c, port 2302, 0x08FE) has a client, or had one in the last minute or so: each
- * command is a connection of its own, which the kernel keeps in TIME_WAIT after its end.
- * /proc/net/tcp's lines are 150 bytes: "   0: ADDRESS:PORT ADDRESS:PORT STATE", 0A listening. */
+/* q2remote (remote.c, port 2302, 0x08FE) ran a command since the last poll, or runs one now. Most
+ * are over within a poll and leave nothing in /proc/net/tcp, as the client closes first: so each
+ * leaves a mark in /run, taken away here, which no change of the clock can make old or new. A
+ * long one shows as its open connection. /proc/net/tcp's lines are 150 bytes:
+ * "   0: ADDRESS:PORT ADDRESS:PORT STATE", 0A listening. */
+#define REMOTE_USED "/run/q2remote-used"
 static int remote_used(void) {
+    if (!unlink(REMOTE_USED)) return 1;
     char s[150];
     int fd = open("/proc/net/tcp", 0), used = 0;
     if (fd < 0) return 0;

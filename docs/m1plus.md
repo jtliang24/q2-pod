@@ -419,9 +419,11 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
   `smart_wifi_wait`) passes `wake_ready`: Bluetooth off, its receive page closed, not powering off
   (`standby_mode` 2) and the first scan taken. A refused one answers at once, and the radio comes back at the next
   use once it may. With both saved on, a start brings both up, and the first poll that may turns Wi-Fi off, the row
-  on or off, saving nothing. The live sessions it reads are V2.3's own globals (`M1PLUS_GLOBAL_ALIASES`). CD Ripper's pages keep the
-  radio on, and in a `--dev` build so does a q2remote client, until its last connection leaves `/proc/net/tcp`.
-  Streaming's Tidal row holds its own press (`m1_tidal_row`). `q2wlan`, which powers the chip off, isn't built.
+  on or off, saving nothing. The live sessions it reads are V2.3's own globals (`M1PLUS_GLOBAL_ALIASES`). CD Ripper's
+  pages keep the radio on, and in a `--dev` build so does q2remote: each command it accepts leaves
+  `/run/q2remote-used`, which the next poll takes away and counts as a use, and one still running shows as its
+  connection in `/proc/net/tcp`. Streaming's Tidal row holds its own press (`m1_tidal_row`). `q2wlan`, which powers
+  the chip off, isn't built.
 - `photos.c`, `moved`: V2.1's `slide_menu` has no spacer and steps by its height, so on M1 Plus the viewer
   takes the touch (`swiped`) and the paint spaces the photos a screen apart.
 - `radio.c`, `dac_take`: V2.1's `set_outputchannel` takes a third argument, which V1.32's lacks. On the output

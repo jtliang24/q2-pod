@@ -29811,6 +29811,7 @@ if HOOKS['systemset_wifi_page_init']:
             self.byte(syms['g_wififlag'],1); self.word(O['NET_TYPE'],2)  # the user's Wi-Fi on, the module up
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,'')
+            if name.split('@')[0].endswith('unlink') and self.text(u.reg_read(REGS[0]))=='/run/q2remote-used': self.returns(0xffffffff); return  # no mark
             if not name.startswith('w:'): return super().hook(u,address,size,unused)
             if name=='w:write':  # stock's write past the hook (its trampoline jumps, no t9): recorded as the mock's
                 self.calls.append(('write_int_config',*[u.reg_read(r) for r in REGS[:3]])); self.returns(0); return
@@ -30284,26 +30285,37 @@ if HOOKS['systemset_wifi_page_init']:
             m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(PLAY_STATUS,playing)
             assert m.call(address=payload_syms['addon_wifiplay'],args=(0,0,0,0),gap=0)==asks,(text,playing)
         passed()
-        # A --dev build's q2remote (port 2302) keeps the radio on while a client is there, or was in the last minute
-        # (TIME_WAIT); its listener alone doesn't. Read only with the row on and the radio on. No other build has it.
+        # A --dev build's q2remote (port 2302) keeps the radio on: each command leaves a mark (test/remote.py), which the
+        # next poll takes away and counts as a use, and one that runs on shows as its connection; its listener alone doesn't.
+        # Read only with the row on and the radio on. No other build has it.
         def tcp(*rows): return b''.join(l.ljust(149)+b'\n' for l in (b'  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
             *(b'%4d: %s %s %s 00000000:00000000 00:00000000 00000000     0        0 1' % (i,*r) for i,r in enumerate(rows))))
-        LISTEN=(b'00000000:08FE',b'00000000:0000',b'0A'); OTHER=(b'0100007F:1F90',b'00000000:0000',b'0A')
+        MARK='/run/q2remote-used'; LISTEN=(b'00000000:08FE',b'00000000:0000',b'0A'); OTHER=(b'0100007F:1F90',b'00000000:0000',b'0A')
         class RemoteMachine(SmartMachine):
-            tcp=b''; looks=0; at=0
+            tcp=b''; looks=0; at=0; asked=0
             def hook(self,u,address,size,unused):
                 name=self.handlers.get(address,'').split('@')[0].split(':')[-1]; a,b,c=[u.reg_read(r) for r in REGS[:3]]
+                if name=='unlink' and self.text(a)==MARK: self.asked+=1; self.returns(0 if self.files.pop(MARK,None) is not None else 0xffffffff); return
                 if name=='open' and self.text(a)=='/proc/net/tcp': self.looks+=1; self.at=0; self.returns(0x77); return
                 if name=='read' and a==0x77:
                     part=self.tcp[self.at:self.at+c]; self.at+=len(part); u.mem_write(b,part); self.returns(len(part)); return
                 return super().hook(u,address,size,unused)
         client=lambda state,port=b'08FE': (b'0500A8C0:'+port,b'0900A8C0:C350',state)
-        for rows,kept in (((LISTEN,OTHER),0),((LISTEN,OTHER,client(b'01')),1),((LISTEN,client(b'06')),1),((LISTEN,client(b'01',b'1F90')),0),
-                          ((LISTEN,(b'0500A8C0:C350',b'0900A8C0:08FE',b'01')),0)):  # the last: a server of ours elsewhere
+        for rows,kept in (((LISTEN,OTHER),0),((LISTEN,OTHER,client(b'01')),1),((LISTEN,client(b'08')),1),((LISTEN,client(b'01',b'1F90')),0),
+                          ((LISTEN,(b'0500A8C0:C350',b'0900A8C0:08FE',b'01')),0)):  # 08: the client has sent all; the last: a server of ours elsewhere
             m=RemoteMachine(); m.tcp=tcp(*rows); m.pass_(1); m.pass_(SW_IDLE); assert m.flag()==bool(manifest['dev'] and kept),rows
             assert bool(m.looks)==bool(manifest['dev'])
             n=m.looks; m.pass_(SW_POLL); m.pass_(SW_POLL); assert (m.looks==n)==(not m.flag())  # not while the radio rests
-        m=RemoteMachine(smart=''); m.tcp=tcp(client(b'01')); m.pass_(1); m.pass_(SW_IDLE); assert m.looks==0; passed()
+        # Short commands, all over between polls: SMART_IDLE_MS from the last one's poll, whatever the clocks say.
+        m=RemoteMachine(); m.tcp=tcp(LISTEN); m.pass_(1); used=0
+        for _ in range(4): m.files[MARK]=b''; m.pass_(SW_IDLE-SW_POLL); used+=m.flag(); assert (MARK in m.files)==(not manifest['dev'])
+        assert used==(4 if manifest['dev'] else 1),used
+        if manifest['dev']: m.pass_(SW_IDLE-SW_POLL); assert m.flag()==1; m.pass_(SW_POLL)
+        assert m.flag()==0 and bool(m.asked)==bool(manifest['dev'])
+        # One left from while the radio rested, or with the row off, counts once.
+        m.files[MARK]=b''; n=m.asked; m.pass_(SW_POLL); assert m.asked==n and not m.switch()
+        m.windows('addon_page'); m.pass_(SW_POLL); assert m.flag()==1; m.windows('home_page'); m.pass_(SW_POLL); m.pass_(SW_IDLE); assert m.flag()==0
+        m=RemoteMachine(smart=''); m.tcp=tcp(client(b'01')); m.files[MARK]=b''; m.pass_(1); m.pass_(SW_IDLE); assert m.looks==m.asked==0; passed()
 
 if not is_m1plus:
     # Run stock's DLNA scheduler and service wrappers, stopping at the renderer library.
