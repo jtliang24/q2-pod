@@ -11947,6 +11947,11 @@ if is_m1plus:
                 assert tick()==[0] and m.u.mem_read(syms[flag],1)==b'\0',flag
             assert tick(0xf0)==[0] and tick(0xf1)==[0]
             m.byte(syms['g_backlight_status'],1); assert tick()==[0]
+            # View Queue over the page: a song change writes the whole page behind it, once
+            m.top=m.node('window','playerqueue_page'); playing_song(0,'A','Artist A',2); m.byte(syms['force_refreshflag'],1)
+            assert tick()==[0] and np_shows(m,w)[:4]==['A','Artist A','Album 0','1 of 3'],np_shows(m,w)
+            m.calls.clear(); tick(); assert not [c for c in m.calls if c[0]=='widget_set_text_utf8' and c[1] in (w['label_ipod_pos'],w['label_ipod_album'])]
+            m.top=first; playing_song(1,'B','Artist B',2)
             m.byte(syms['g_backlight_status'],0); assert tick()==[]
             playing_song(2,'C','Artist C',3); m.playtime=30
             # V2.3 reads the scroll view's child array and each row's lrc_time to pick its style.

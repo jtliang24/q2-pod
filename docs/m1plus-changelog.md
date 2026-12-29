@@ -20,6 +20,7 @@ Upstream's changes are in that file.
   - Playback: **Resume & Skip → Album Skip** plays the next album when one you opened from Albums, an artist or Cover Flow ends. **Shuffle**, repeat or a changed queue stop this. Off by default.
   - Power: **Smart Wi-Fi** turns Wi-Fi off after 5 minutes when nothing uses it, and back on when something needs it. Tidal, Wi-Fi transfer and **Download Cover & Lyrics** wait for the connection. It never turns Wi-Fi on while Bluetooth is on. Off by default.
   - Power: **Auto-shutdown** can wait 15, 20, 25, 30 or 45 minutes or 1 hour. On a new or reset player it starts at 10 minutes; yours keeps its setting.
+  - Now Playing: with View Queue open, the song count and album behind it follow a song change, as the title and artist did.
   - Lock screen: the first one after a restart shows the song's title and artist, not just its cover. A song that changes while the lock screen is open shows its own.
   - Battery: with the screen off, the player wakes the processor less often.
   - Battery: **Export Log** has the battery's voltage beside each new entry.

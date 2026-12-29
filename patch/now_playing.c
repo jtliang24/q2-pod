@@ -453,13 +453,18 @@ void np_update_poll(void) {
  * buffering spinner and starts its animation, which only a later tick stops. The timer's Enlarged
  * Album Art countdown, after this call, runs as before. A skip leaves the page owed an update,
  * which the first lit frame with it in front runs (np_update_poll). V2.3's timer runs every 500 ms
- * (0x53eb48); its stream types are 0xf0 and 0xf1. */
+ * (0x53eb48); its stream types are 0xf0 and 0xf1. Its update writes the title and artist of a page
+ * another window (View Queue) is over too, where no paint of the page syncs the album and "3 of 12"
+ * (np_sync), so the tick does. */
 int ringnav_np_tick(widget_t *win, int force) {
     if (!g_backlight_status && !force && !g_autochange_flag && !g_forcerefresh_flag &&
         !g_playcover_finishflag && (unsigned)mclGetPlayType() - (M1PLUS ? 0xf0u : 0xf1u) > 1)
         return st.np_stale = 1, 0; /* stock's update answers 0 */
     int ret = np_update(win, force);
     st.np_stale = 0; /* after, as np_update_poll: the timer can run the owed update first */
+#if M1PLUS
+    if (g_backlight_status && window_manager_get_top_window(window_manager()) != win) np_sync(win);
+#endif
     return ret;
 }
 
