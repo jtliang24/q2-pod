@@ -30222,13 +30222,28 @@ if HOOKS['systemset_wifi_page_init']:
         m.pass_(1); m.pass_(SW_IDLE); assert m.flag()==0
         m.byte(BT,1); click(at); m.pass_(SW_POLL); m.pass_(SW_POLL); assert not m.switch() and m.flag()==0
         m.byte(BT,0); m.pass_(SW_POLL); assert m.switch()==['networkStart'] and m.flag()==1; passed()
-        # Both saved on, as a start finds them: Wi-Fi goes at the first poll that may switch it, whatever would hold it,
-        # and nothing is saved. Without the row, both stay as they were.
+        # Both saved on, as a start finds them: Wi-Fi goes at the first poll that may switch it, whatever would hold it, the
+        # row on or off, and nothing is saved. It comes back once Bluetooth is off: with the row on, at the next use.
         for smart in ('1',''):
             m=SmartMachine(smart=smart); m.byte(BT,1); m.byte(syms['g_usbdet_value'],1); m.byte(syms['wifi_initstatus'],2)
             m.pass_(1); m.pass_(SW_POLL); assert not m.switch() and m.flag()==1
-            m.byte(syms['wifi_initstatus'],0); m.pass_(SW_POLL); assert m.switch()==['networkStop']*bool(smart) and m.flag()==(not smart)
-            m.pass_(SW_IDLE); assert not m.switch(); passed()
+            m.byte(syms['wifi_initstatus'],0); m.pass_(SW_POLL); assert m.switch()==['networkStop'] and m.flag()==0,smart
+            for ms in (SW_POLL,SW_IDLE): m.pass_(ms); assert not m.switch() and m.flag()==0,smart
+            m.byte(syms['g_usbdet_value'],0); m.byte(BT,0); m.pass_(SW_POLL); assert m.switch()==['networkStart']*(not smart),smart
+            m.windows(STREAMING); m.pass_(SW_POLL); assert m.switch()==['networkStart']*bool(smart) and m.flag()==1,smart; passed()
+        # Bluetooth on with the user's Wi-Fi off, as it mostly is: nothing starts Wi-Fi, whatever would use it.
+        for smart in ('1',''):
+            m=SmartMachine(smart=smart); m.byte(syms['g_wififlag'],0); m.byte(BT,1)
+            for ms in (1,SW_POLL,SW_POLL,SW_IDLE,SW_POLL): m.pass_(ms); assert not m.switch() and m.flag()==0,(smart,ms)
+            m.windows(STREAMING); m.byte(syms['g_usbdet_value'],1)
+            for ms in (SW_POLL,SW_POLL,SW_IDLE): m.pass_(ms); assert not m.switch() and m.flag()==0,(smart,ms)
+            passed()
+        # Both on behind the receive page: left alone while it is open, Wi-Fi gone at the poll after it closes.
+        for smart in ('1',''):
+            m=SmartMachine(smart=smart); m.byte(BT,1); refuse('receive page')(m,1)
+            for ms in (1,SW_POLL,SW_IDLE): m.pass_(ms); assert not m.switch() and m.flag()==1,(smart,ms)
+            refuse('receive page')(m,0); m.pass_(SW_POLL); assert m.switch()==['networkStop'] and m.flag()==0,smart
+            m.pass_(SW_POLL); assert not m.switch(); passed()
         # Powering off, or on the receive page, the radio is left as it is.
         for how in ('receive page','power off'):
             m=SmartMachine(); m.pass_(1); refuse(how)(m,1); m.pass_(SW_IDLE); m.pass_(SW_IDLE); assert not m.switch() and m.flag()==1,how; passed()
@@ -30256,7 +30271,8 @@ if HOOKS['systemset_wifi_page_init']:
             seen=[]
             for ms in (1,SW_POLL,SW_IDLE,SW_IDLE): m.pass_(ms); seen.append([(c[0],)+tuple(c[1:3]) for c in m.calls if c[0] not in ('no_smart_poll','time_now_ms')])
             return seen,len(m.timers)
-        for setup in (lambda m: 0,lambda m: m.windows('addon_page'),lambda m: m.byte(syms['g_wififlag'],0),lambda m: m.byte(syms['g_bluetoothflag'],1)):
+        for setup in (lambda m: 0,lambda m: m.windows('addon_page'),lambda m: m.byte(syms['g_wififlag'],0),
+                      lambda m: (m.byte(syms['g_bluetoothflag'],1),m.byte(syms['g_wififlag'],0))):  # both on: Wi-Fi goes (above)
             assert quiet_calls(1,setup)==quiet_calls(0,setup)
         passed()
         # The card apps' two asks (caps words wifiplay and wifihold): the first keeps the radio on and brings it back,

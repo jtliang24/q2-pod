@@ -20,7 +20,8 @@
  * The M1 Plus never has Wi-Fi and Bluetooth on together (its switches ask, and turn the other off),
  * and Bluetooth turned on while the radio rests asks nothing, as g_wififlag is 0: so nothing here
  * brings the radio back while Bluetooth is on (wake_ready), whoever asks is told so at once, and a
- * radio on beside Bluetooth (a restart with both saved on) goes at the first poll that may. */
+ * radio on beside Bluetooth (a restart with both saved on) goes at the first poll that may, the row
+ * on or off. */
 static struct {
     unsigned at, busy_at, woke_at, hold_timer;
 #if !M1PLUS
@@ -221,13 +222,13 @@ void smart_poll(void) {
      * starts another SMART_CONNECT_MS: one more 15 s at most; keep each waiter's own start if it
      * bites. */
     if (sw.woke_at && now - sw.woke_at >= SMART_CONNECT_MS) sw.woke_at = 0;
+    if (M1PLUS && g_wififlag && g_bluetoothflag) { /* both on: Wi-Fi goes now, whatever needs it */
+        if (smart_ready()) smart_switch(now);
+        return;
+    }
     if (!st.smart_wifi || (!g_wififlag && !sw.off)) {
         sw.armed = sw.lone = 0;
         smart_wake();
-        return;
-    }
-    if (M1PLUS && g_bluetoothflag && !sw.off) { /* both on: Wi-Fi goes now, whatever needs it */
-        if (smart_ready()) smart_switch(now);
         return;
     }
     int up = networkGetConnectStatus() > 0;
