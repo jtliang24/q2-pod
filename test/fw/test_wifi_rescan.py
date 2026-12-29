@@ -137,6 +137,13 @@ def test_a_second_start_ends_the_first_watcher(tmp_path):
     assert run(tmp_path, steps=steps) == dict(scans=0, sleeps=['15'])
 
 
+@pytest.mark.parametrize('hook', [WPA_HOOK, M1_HOOK], ids=['q2', 'm1'])
+@pytest.mark.parametrize('step', ['rm -f %s/pidfile', 'echo 5555 > %s/pidfile'], ids=['rest', 'rest and wake'])
+def test_wi_fi_resting_while_the_watcher_sleeps_ends_it(tmp_path, hook, step):
+    # Smart Wi-Fi's rest kills the supplicant, and a wake starts another, whose own watcher looks after it
+    assert run(tmp_path, steps={1: step % tmp_path}, hook=hook) == dict(scans=0, sleeps=['15'])
+
+
 def test_the_script_returns_while_the_watcher_still_sleeps(tmp_path):
     bin_dir = world(tmp_path, blocking=True)
     env = dict(os.environ, PATH=f'{bin_dir}:' + os.environ['PATH'])

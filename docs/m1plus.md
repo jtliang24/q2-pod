@@ -320,6 +320,9 @@ and name the M1 doesn't take, and why (V2.1 has it already, Q2 only, or not port
 | `play_pause_music` | `ringnav_play_pause` | `player_play_pause` |
 | `toolsGetMusicInfo` | `ringnav_music_info` | same |
 | `usbmode_page_init` | `ringnav_usbmode` | same |
+| `systemset_wifi_page_init` | `ringnav_wifi_page` | same |
+| (Network Services' Wi-Fi transfer click, `0x4a968c`) | `ringnav_netservice_row` | same |
+| (More's Download Cover & Lyrics click, `0x479cdc`) | `ringnav_online_match` | same |
 | `window_manager_paint` (leaf: its first words, pinned) | `ringnav_wm_paint` | same |
 
 ### 5.2 Call Sites, Private Functions and Names
@@ -411,6 +414,14 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
 - `albumskip.c`: V2.3's search is `search_page` and its queue `playqueue_dialog`, whose `queue_table_client` counts
   its rows once, as the Q2's does. Go to Album opens `albuminfo_page` on a record it puts in the showlist
   (`patch/m1plus_nav_goto.c`), so that open keeps no order (`m1_order_class`).
+- `smart_wifi.c`: the M1 never has Wi-Fi and Bluetooth on together. Its Bluetooth switch asks only while
+  `wififlag` is 1, so with the radio resting Bluetooth goes on unasked. So every wake (`smart_wake`,
+  `smart_wifi_wait`) passes `wake_ready`: Bluetooth off, its receive page closed, not powering off
+  (`standby_mode` 2) and the first scan taken. A refused one answers at once, and the radio comes back at the next
+  use once it may. With both saved on, a start brings both up, and the first poll that may turns Wi-Fi off, saving
+  nothing. The live sessions it reads are V2.3's own globals (`M1PLUS_GLOBAL_ALIASES`). CD Ripper's pages keep the
+  radio on, and in a `--dev` build so does a q2remote client, until its last connection leaves `/proc/net/tcp`.
+  Streaming's Tidal row holds its own press (`m1_tidal_row`). `q2wlan`, which powers the chip off, isn't built.
 - `photos.c`, `moved`: V2.1's `slide_menu` has no spacer and steps by its height, so on M1 Plus the viewer
   takes the touch (`swiped`) and the paint spaces the photos a screen apart.
 - `radio.c`, `dac_take`: V2.1's `set_outputchannel` takes a third argument, which V1.32's lacks. On the output

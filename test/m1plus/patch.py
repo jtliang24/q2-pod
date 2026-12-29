@@ -6698,12 +6698,13 @@ if is_m1plus:
     lev=VolumeSaveMachine(1); lev.write(55,'PLAYSET','VOLUME'); lev.write(35,'PLAYSET','BTVOLUME'); lev.take(); lev.flush()
     lev2=VolumeSaveMachine(1); lev2.write(35,'PLAYSET','BTVOLUME'); lev2.write(55,'PLAYSET','VOLUME'); lev2.write(36,'PLAYSET','BTVOLUME'); lev2.poll(3000)
     assert lev.config['VOLUME']==lev2.config['VOLUME']=='55' and lev.config['BTVOLUME']=='35' and lev2.config['BTVOLUME']=='36'; passed()
-    # Every other key is written as it was: at once, V2.3's result returned, Wi-Fi's switch included (Smart Wi-Fi isn't ported).
+    # Every other key is written as it was: at once, V2.3's result returned, Wi-Fi's switch included (Smart Wi-Fi's own toggles aside).
     lev=VolumeSaveMachine(1)
     for section,key in (('SYSSET','WIFI'),('PLAYSET','MAXVOLUME'),('PLAYSET','BOOTVOLUME'),('OTHER','VOLUME'),('OTHER','BTVOLUME'),('Q2POD','AIRVOL')):
         assert lev.write(7,section,key)==0 and lev.take()==[(section,key,7)],key
         lev.fail=1; assert lev.write(7,section,key)==1 and lev.take()==[],key; lev.fail=0
-        assert not [c for c in lev.calls if c[0].startswith(('unlink','remove','access'))],key
+        hint=['/run/q2-wifi-first']*(key=='WIFI')  # the user's Wi-Fi switch drops Smart Wi-Fi's first channel, in RAM
+        assert [lev.text(c[1]) for c in lev.calls if c[0].startswith(('unlink','remove','access'))]==hint,key
     passed()
     # Each ordinary end writes a change made just before it: power-off (into_poweroff's save), Restart, the card update's dialog
     # and Standby, before stock's part runs.
@@ -19316,7 +19317,7 @@ def m1_entry_pages():
     stream=m.top; assert m.nodes[stream]['name']=='streaming_page'
     m.page=stream; stream_rows=m.nodes[m.find('scroll_view')]['children']
     assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in stream_rows]==['Tidal','Tidal Downloads','AirPlay','Configuration']
-    assert m.handler(stream_rows[0],O['EVT_CLICK'])==(syms['m1_home_click'],stream_rows[0]) and m.nodes[stream_rows[0]]['name']=='1'
+    assert m.handler(stream_rows[0],O['EVT_CLICK'])==(payload_syms['m1_tidal_row'],stream_rows[0]) and m.nodes[stream_rows[0]]['name']=='1'
     assert m.text(m.get(0x980fd0+4))=='tidal'
     assert m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0)==0 and m.top==stream
     m=library(TOKEN='tok',**shown); m.card=[('Audiobooks',4),('Books',4)]  # Books is no media row (1.9.0)
@@ -22990,7 +22991,7 @@ if 'usbmode_page_init' in HOOKS:
     expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
               b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying library '
               b'sections art window field more fieldtext places typing covers coverat options playernow urls now wake fav')
-    expected+=b' bt secrets'
+    expected+=b' bt secrets wifiplay wifihold'
     if not is_m1plus:
         expected+=b' sort'
     assert set(caps.split())==set(expected.split()),caps
@@ -26463,13 +26464,13 @@ if is_m1plus:
     # M1 Plus, Power (m1plus_nav_power.c): upstream's rows first on V2.3's standby list (Idle's second page, its row
     # Power), iconless as V2.3's rows: Sleep Timer (its page's cases are below), Standby Limit, Charge Limit, Full Charge
     # Once, USB DAC Charging (usb_charge.c's; both rows' cases with the guard's), Battery History (battery.c), in view
-    # among the six rows, then In-Vehicle Mode
+    # among the six rows, Smart Wi-Fi (smart_wifi.c), then In-Vehicle Mode
     # (V2.3's own string); Boot to appears only with a takeover app on the card. V2.3's rows after. No Wake row (V2.3 has its own; the knob's press is not Centre), no Volume Guard (the touch wheel's).
-    POWER=['powerm_sleep','Standby Limit: Standby Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'Full Charge Once','USB DAC Charging: Off','Battery History','sset_carmode',
+    POWER=['powerm_sleep','Standby Limit: Standby Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'Full Charge Once','USB DAC Charging: Off','Battery History','Smart Wi-Fi','sset_carmode',
            '15min','20min','25min','30min','45min','1h']  # Auto-shutdown's added times, over V2.3's last row (its note)
-    assert texts()==POWER and icons==[None]*13 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
-    assert m.nodes[m.settings_view]['children']==rows[:7]+m.entries[:-1]+rows[7:]+m.entries[-1:] and texts().index('Battery History')<6
-    assert [switch_image(m,rows[i]) for i in (2,3,6)]==['switch_off']*3
+    assert texts()==POWER and icons==[None]*14 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
+    assert m.nodes[m.settings_view]['children']==rows[:8]+m.entries[:-1]+rows[8:]+m.entries[-1:] and texts().index('Battery History')<6
+    assert [switch_image(m,rows[i]) for i in (2,3,6,7)]==['switch_off']*4
     assert click(2)==[(1,'Q2POD','CHARGELIMIT')] and switch_image(m,rows[2])=='switch_on'
     assert click(2)==[(0,'Q2POD','CHARGELIMIT')] and texts()==POWER; passed()
     # In-Vehicle Mode: as V2.3's System row (on_syssetback_onclick's case 6, 0x4ae2ac; test/m1plus/build.py), the switch
@@ -26477,14 +26478,14 @@ if is_m1plus:
     assert syms['g_carmode']==syms['car_mode'] and syms['g_carmode_state']==syms['carmode_startflag']
     def carmode(): return m.u.mem_read(syms['car_mode'],1)[0],m.get(syms['carmode_startflag'])
     m.word(syms['carmode_startflag'],2)
-    assert click(6)==[(1,'SYSSET','CARMODE')] and carmode()==(1,0) and switch_image(m,rows[6])=='switch_on'
+    assert click(7)==[(1,'SYSSET','CARMODE')] and carmode()==(1,0) and switch_image(m,rows[7])=='switch_on'
     m.word(syms['carmode_startflag'],1)
-    assert click(6)==[(0,'SYSSET','CARMODE')] and carmode()==(0,0) and switch_image(m,rows[6])=='switch_off'
+    assert click(7)==[(0,'SYSSET','CARMODE')] and carmode()==(0,0) and switch_image(m,rows[7])=='switch_off'
     assert texts()==POWER; passed()
     class CarMachine(QueueMachine):  # V2.3's config_init read CARMODE=1
         def __init__(self): super().__init__(); self.byte(syms['car_mode'],1)
     m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=CarMachine)
-    assert texts()==POWER and switch_image(m,rows[6])=='switch_on'; passed()
+    assert texts()==POWER and switch_image(m,rows[7])=='switch_on'; passed()
 else:
     WAKE_ROW=['Wake: Single Press','Volume Guard']
     assert all(switch_image(m,rows[i])=='switch_off' for i in (0,2))
@@ -29790,20 +29791,20 @@ if not is_m1plus:
 
 
 
-if is_m1plus: not_ported('1.7.3 Smart Wi-Fi (m1plus_smart_wifi.c: the radio as the user left it)')
-if not is_m1plus:
+if HOOKS['systemset_wifi_page_init']:
     # Smart Wi-Fi (docs/internals.md#smart-wi-fi): with Power's row on and the user's Wi-Fi on, the radio
     # goes off once nothing has needed the network for SMART_IDLE_MS, through stock's own switch (wifi_switch
     # runs here, as Quick Settings and the Wi-Fi page call it) with its WIFI= write dropped in the payload's
     # write_int_config hook, and comes back when something needs it. The link and its signal are mocked;
-    # everything else is stock's or the payload's.
+    # everything else is stock's or the payload's. The M1 Plus's pages, stream types and rows are V2.3's.
+    STREAMING,MORE,WAS5,LATCH=('streaming_page','playmore_dialog',0xa0a9ee,0xa0a9ed) if is_m1plus else ('stream_page','playermore_page',0xa5377a,0xa53779)
     class SmartMixin:
         def __init__(self,*a,smart='1',**k):
             super().__init__(*a,**k)
             if smart: self.config['SMARTWIFI']=smart
             self.handlers.pop(syms['write_int_config'],None)  # the payload's hook runs; the write past it is recorded
             self.handlers[HOOKS['write_int_config'][0]+12]='w:write'
-            self.mock('remove@GLIBC_2.0','stop_wifisynclink','networkStart','networkStop')
+            self.mock('remove@GLIBC_2.0','stop_wifisynclink','networkStart','networkStop',*['dlna_servicestop']*is_m1plus)
             for n in ('networkGetConnectStatus','get_wifisignal'): self.handlers[syms[n]]='w:'+n
             self.link=0; self.status=None  # status: stock's connect status when not the link's (its own poll)
             self.nodes[self.wm]=dict(type='window_manager',name='',children=[],visible=1,enable=1)
@@ -29828,19 +29829,19 @@ if not is_m1plus:
     SW_WAIT='Connecting to Wi-Fi…'
     def wifi_calls(m):  # wifi_switch's own: its file, SyncLink, the name, the network and the write; the first argument
         calls=[(c[0].split('@')[0],c[1]) for c in m.calls]
-        keep=lambda c: (c[0] in ('networkStop','networkStart','write_int_config','stop_wifisynclink') or
+        keep=lambda c: (c[0] in ('networkStop','networkStart','write_int_config','stop_wifisynclink','dlna_servicestop') or
                         (c[0] in ('access','remove') and m.text(c[1])==SW_INIT) or (c[0]=='memset' and c[1]==syms['wifi_name']))
         return [c if c[0] in ('access','remove','memset','write_int_config') else c[:1] for c in calls if keep(c)]
     def wifi_state(m):
-        return [m.u.mem_read(a,1)[0] for a in (syms['g_wififlag'],syms['wifi_connectstatus'],syms['wifi_initstatus'],0xa5377a,
+        return [m.u.mem_read(a,1)[0] for a in (syms['g_wififlag'],syms['wifi_connectstatus'],syms['wifi_initstatus'],WAS5,
                                                syms['wifilink_timeout'])]+[bytes(m.u.mem_read(syms['wifi_name'],4))]
     def connected(m):  # stock's state on a link: its name, the connect state, the init file, SyncLink over Bluetooth
         m.files[SW_INIT]=b''; m.byte(syms['g_synclinkflag'],1); m.byte(syms['wifi_connectstatus'],2)
-        m.byte(0xa5377a,5); m.byte(syms['wifilink_timeout'],7); m.u.mem_write(syms['wifi_name'],b'Home\0')
+        m.byte(WAS5,5); m.byte(syms['wifilink_timeout'],7); m.u.mem_write(syms['wifi_name'],b'Home\0')
     # The user's switch, for the record: Quick Settings' tap with Wi-Fi on, saved through the hook.
     user=SmartMachine(smart=''); connected(user); user.calls=[]
     assert user.call(address=syms['wifi_switch'],args=(1,0,0,0),gap=0)==0; user_calls=wifi_calls(user)
-    assert [c[0] for c in user_calls]==['access','remove','stop_wifisynclink','memset','networkStop','write_int_config']
+    assert [c[0] for c in user_calls]==['access','remove',*(['dlna_servicestop','memset','networkStop'] if is_m1plus else ['stop_wifisynclink','memset','networkStop']),'write_int_config']
     assert [(c[1],user.text(c[2]),user.text(c[3])) for c in user.calls if c[0]=='write_int_config']==[(0,'SYSSET','WIFI')]; passed()
     # Smart Wi-Fi: armed on the first poll, nothing before SMART_IDLE_MS (no link here, as an unassociated
     # radio), then exactly that switch, in its order, without the write; the same state after.
@@ -29848,11 +29849,11 @@ if not is_m1plus:
     m.pass_(1); assert not m.switch()
     m.pass_(SW_IDLE-SW_POLL); assert not m.switch() and m.flag()==1
     m.pass_(SW_POLL); assert wifi_calls(m)==user_calls[:-1]
-    assert wifi_state(m)==wifi_state(user)==[0,0,0,0,30,b'\0\0\0\0']; passed()
+    assert wifi_state(m)==wifi_state(user)==[0,0,0,0,15 if is_m1plus else 30,b'\0\0\0\0']; passed()
     # network_checkstatus (stock's 500 ms timer) then finds Wi-Fi's flag clear and no link, and with the
     # latch its connect set (it sent ips=0 and lps=0) sends ips=1, as after the user's switch.
-    m.byte(0xa53779,1); m.calls=[]; m.call(address=syms['network_checkstatus'],args=(0,0,0,0),gap=0)
-    assert [m.text(c[1]) for c in m.calls if c[0]=='system@GLIBC_2.0']==['rtwpriv wlan0 pm_set ips=1'] and m.u.mem_read(0xa53779,1)==b'\0'; passed()
+    m.byte(LATCH,1); m.calls=[]; m.call(address=syms['network_checkstatus'],args=(0,0,0,0),gap=0)
+    assert [m.text(c[1]) for c in m.calls if c[0]=='system@GLIBC_2.0']==['rtwpriv wlan0 pm_set ips=1'] and m.u.mem_read(LATCH,1)==b'\0'; passed()
     # A page needing the network wakes it at the next poll: the switch's on branch, networkStart's
     # background connect, still without the write. Tidal Downloads (the card's) does not.
     m.windows('home_page','tidal_downloads'); m.pass_(SW_POLL); assert not m.switch() and m.flag()==0
@@ -29870,19 +29871,21 @@ if not is_m1plus:
     # Any other write passes the hook untouched, Smart Wi-Fi's radio off or not.
     m.calls=[]; assert m.call(address=syms['write_int_config'],args=(3,m.string('SYSSET'),m.string('BACKLIGHT'),0),gap=0)==0
     assert [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(3,'SYSSET','BACKLIGHT')] and m.flag()==0; passed()
-    # The row after USB DAC Charging: off by default and saved as SMARTWIFI. Turned off while Smart Wi-Fi has
+    # The row after USB DAC Charging (M1 Plus: after Battery History, sixth): off by default and saved as SMARTWIFI. Turned off while Smart Wi-Fi has
     # the radio off, the user's Wi-Fi comes back, unsaved, and is left alone.
-    m,rows,texts,icons,click=settings_page('power','scroll_view_powermanager',cls=SmartMachine,config={'SMARTWIFI':'0'})
-    assert texts()==['Standby Limit: Standby Off','Charge Limit (80%)','Full Charge Once','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History'] and icons[4]=='wifiset_wifi'
-    assert switch_image(m,rows[4])=='switch_off' and click(4)==[(1,'Q2POD','SMARTWIFI')] and switch_image(m,rows[4])=='switch_on'
+    m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=SmartMachine,config={'SMARTWIFI':'0'})
+    at=texts().index('Smart Wi-Fi')
+    if is_m1plus: assert texts()[4:7]==['USB DAC Charging: Off','Battery History','Smart Wi-Fi'] and icons[at] is None
+    else: assert texts()==['Standby Limit: Standby Off','Charge Limit (80%)','Full Charge Once','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History'] and icons[4]=='wifiset_wifi'
+    assert switch_image(m,rows[at])=='switch_off' and click(at)==[(1,'Q2POD','SMARTWIFI')] and switch_image(m,rows[at])=='switch_on'
     m.pass_(1); m.pass_(SW_IDLE); assert m.flag()==0
-    assert click(4)==[(0,'Q2POD','SMARTWIFI')] and switch_image(m,rows[4])=='switch_off'
+    assert click(at)==[(0,'Q2POD','SMARTWIFI')] and switch_image(m,rows[at])=='switch_off'
     m.pass_(SW_POLL); assert m.switch()==['networkStart'] and m.flag()==1
     m.pass_(SW_IDLE); m.pass_(SW_IDLE); assert not m.switch(); passed()
     # The user's own off: saved, and Smart Wi-Fi never brings it back.
     m=SmartMachine(); m.pass_(1); m.calls=[]; m.call(address=syms['wifi_switch'],args=(1,0,0,0),gap=0)
     assert m.switch()==['networkStop','write_int_config'] and m.flag()==0
-    m.windows('stream_page'); m.pass_(SW_IDLE); m.pass_(SW_IDLE); assert not m.switch(); passed()
+    m.windows(STREAMING); m.pass_(SW_IDLE); m.pass_(SW_IDLE); assert not m.switch(); passed()
     # Off by default: nothing, however long.
     m=SmartMachine(smart=''); m.pass_(1); m.pass_(SW_IDLE); assert not m.switch(); m.pass_(SW_IDLE); assert not m.switch() and m.flag()==1; passed()
     # What keeps it on (or, for a few, what doesn't): USB in, AirPlay or DLNA on, SyncLink over Wi-Fi or a
@@ -29891,14 +29894,14 @@ if not is_m1plus:
     # a link (not without one); and stock's own gates on its switch.
     def stream_queue(kind,status):
         def setup(m):
-            m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(O['MCL_TYPE'],kind); m.word(0xa55cc4,status)
+            m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(O['MCL_TYPE'],kind); m.word(PLAY_STATUS,status)
         return setup
     def setb(name,value): return lambda m: m.byte(syms[name],value)
     CASES=[('usb',setb('g_usbdet_value',1),True),('airplay',setb('g_airplayflag',1),True),('dlna',setb('g_dlnaflag',1),True),
            ('synclink wifi',setb('g_synclinkflag',2),True),('synclink session',setb('g_syncLink_status',1),True),
            ('synclink bt',setb('g_synclinkflag',1),False),('wifi transfer',setb('g_wifitransport_flag',1),True),
            ('paused tidal',stream_queue(0xf1,3),True),('stopped stream',stream_queue(2,1),True),
-           ('paused local',stream_queue(0xf001,3),False),('streaming page',lambda m: m.windows('home_page','stream_page'),True),
+           ('paused local',stream_queue(0xf001,3),False),('streaming page',lambda m: m.windows('home_page',STREAMING),True),
            ('tidal page',lambda m: m.windows('tidal_main_page'),True),('wifi page',lambda m: m.windows('wifi_page'),True),
            ('card app page',lambda m: m.windows('addon_page'),True),('card app qr',lambda m: m.windows('qrcode_page'),True),
            ('apps',lambda m: m.windows('sysset_page','apps_page'),True),
@@ -29906,10 +29909,24 @@ if not is_m1plus:
            ('time sync',lambda m: (m.byte(syms['g_syncnettime_flag'],1),setattr(m,'link',1)),True),
            ('time sync, no link',setb('g_syncnettime_flag',1),False),
            ('module down',lambda m: m.word(O['NET_TYPE'],1),True),('first scan',setb('wifi_initstatus',2),True),
-           ('connecting',setb('wifi_connectstatus',1),True),('test mode',setb('g_testmode_flag',1),True),
+           ('connecting',setb('wifi_connectstatus',1),True),*[('test mode',setb('g_testmode_flag',1),True)]*(not is_m1plus),
            ('Wi-Fi off',setb('g_wififlag',0),True),
-           ('now playing more',lambda m: m.windows('playing_page','playermore_page'),False),
+           ('now playing more',lambda m: m.windows('playing_page',MORE),False),
            ('firmware update',lambda m: m.windows('fwupdate_page'),False)]
+    if is_m1plus:
+        # V2.3's own names, each a use only at its own address: a name left a stub (0, or an address of the payload's)
+        # would let the radio go under a live session. HiFi's queue is 0xf0; a page of V2.3's that goes online holds it.
+        STOCK=symbols(B/'stock-demo')
+        for name,at,value in (('airplayflag','g_airplayflag',1),('dlnaflag','g_dlnaflag',1),('synclinkflag','g_synclinkflag',2),('syncLinkStatus','g_syncLink_status',1),
+                              ('wifitransport_flag','g_wifitransport_flag',1),('sync_nettime_flag','g_syncnettime_flag',1),('usbdet_value','g_usbdet_value',1)):
+            address=STOCK[name]; assert syms[at]==address,name
+            CASES.append((f'V2.3 {name}',lambda m,a=address,v=value,n=name: (m.byte(a,v),n=='sync_nettime_flag' and setattr(m,'link',1)),True))
+        CASES+=[('standby_mode',lambda m: m.word(STOCK['standby_mode'],2),True),('standby_mode 1',lambda m: m.word(STOCK['standby_mode'],1),False),
+                ('hifi queue',stream_queue(0xf0,3),True),('DLNA queue',stream_queue(3,3),True),('album queue',stream_queue(0xf003,3),False)]
+        CASES+=[(page,lambda m,page=page: m.windows('home_page',page),True) for page in
+                ('airplay_page','netservice_page','synclink_page','kbaddnet_dialog','kbpassword_dialog','wifitransport_page','onlinesearch_page','cdripper_page',
+                 'searchcdripper_page','tidalcollection_class','tida_search_all','tital_new','sourcenp_page')]
+        CASES+=[('tidal downloads',lambda m: m.windows('tidal_downloads'),False),('local music',lambda m: m.windows('home_page','album_page'),False)]
     for case,setup,kept in CASES:
         m=SmartMachine(); setup(m); m.pass_(1); m.pass_(SW_IDLE)
         assert (not m.switch())==kept and (kept or m.flag()==0),case
@@ -29965,8 +29982,9 @@ if not is_m1plus:
     # up, or SMART_CONNECT_MS on, and only while its page is still the one in use (toasts and the volume
     # overlay aside).
     class SmartRadio(SmartMixin,NetMachine): pass
-    HELD=[('stream_row','stream_row','stream_page','0'),('netservice_row','netservice_row','netservice_page','2'),
-          ('playermore_online','online_match','playermore_page',None)]
+    # M1 Plus: Streaming is the payload's page (its Tidal row's cases below), and Wi-Fi transfer's click its own routine's.
+    HELD=[*[('stream_row','stream_row','stream_page','0')]*(not is_m1plus),('netservice_row','netservice_row','netservice_page','2'),
+          ('playermore_online','online_match',MORE,None)]
     def held_machine(page,smart='1',mock=True):
         """Smart Wi-Fi's radio off, and page on top with stock's rows: a list_item per index holding a button
         of the same name, both named at +0x10 as stock's widget_set_name leaves them."""
@@ -29977,7 +29995,7 @@ if not is_m1plus:
             for w in (item,b): m.word(w+0x10,m.string(n))
         win=m.node('window',page,[m.node('scroll_view','scroll_view_streamsset' if page=='stream_page' else 'scroll_view',items)])
         m.nodes[m.wm]['children']=[m.node('window','home_page'),win]
-        for t in ('stream_row','netservice_row','online_match')*mock:
+        for t in dict.fromkeys(t for _,t,_,_ in HELD) if mock else ():
             a=int(manifest['patch_symbols'][f'stock_{t}_trampoline'],16); m.handlers[a]='stock_'+t
             m.u.hook_add(UC_HOOK_CODE,m.hook,begin=a,end=a)
         return m,win
@@ -29987,7 +30005,7 @@ if not is_m1plus:
         given the row's list_item (found by name) or the window."""
         arg=win if hook=='playermore_online' else m.nodes[held_row(m,win,row)]['children'][0]
         assert m.call(address=HOOKS[hook][0],args=(arg,m.event,0,0),gap=0)==0
-        return held_row(m,win,row) if row else arg
+        return arg if not row else 0 if is_m1plus else held_row(m,win,row)  # V2.3's transfer click reads nothing: given nothing
     def held_runs(m,t): return [c[1] for c in m.calls if c[0]=='stock_'+t]
     for hook,t,page,row in HELD:
         # Waits: toasted, the radio woken, no stock action; a second press toasts again, runs nothing and
@@ -30039,38 +30057,77 @@ if not is_m1plus:
             m,win=held_machine(page,smart=smart); m.link=link; n=len(m.toasts); held_press(m,hook,win,row)
             assert len(held_runs(m,t))==1 and not m.timers and SW_WAIT not in [x[3] for x in m.toasts[n:]],(hook,smart,link)
             passed()
-    # Network service's DLNA and AirPlay switches never wait, nor wake the radio: stock starts their
-    # services once there is a link. Stock gets the pressed button.
-    for row in '01':
-        m,win=held_machine('netservice_page'); held_press(m,'netservice_row',win,row)
-        assert held_runs(m,'netservice_row')==[m.nodes[held_row(m,win,row)]['children'][0]] and not m.timers and m.flag()==0; passed()
-    # A press from a page that is not the one expected (no page in use, say) is stock's at once.
-    m,win=held_machine('stream_page'); m.nodes[m.wm]['children']=[]; held_press(m,'stream_row',win,'0')
-    assert len(held_runs(m,'stream_row'))==1 and not m.timers; passed()
-    # Home's Split Streaming list (home.c stream_rows) has stock's Tidal row too, in Home's window beside
-    # its Library list, whose rows stock also names by index: held the same, and stock is given the
-    # Streaming list's row.
-    m,home=held_machine('home_page')  # the Library list's rows
-    b=m.node('button','0'); tidal=m.node('list_item','0',[b])
-    for w in (tidal,b): m.word(w+0x10,m.string('0'))
-    m.nodes[home]['children'].append(m.node('view','list_view_homestream',[m.node('scroll_view','scroll_view_streamsset',[tidal])]))
-    m.nodes[m.wm]['children']=[home]
-    assert m.call(address=HOOKS['stream_row'][0],args=(b,m.event,0,0),gap=0)==0
-    assert m.toasts[-1][3]==SW_WAIT and not held_runs(m,'stream_row') and len(m.timers)==1
-    m.link=1; m.advance(500,clear=False); assert held_runs(m,'stream_row')==[tidal] and not m.timers; passed()
-    # Stock's own code after the wait (the trampolines unmocked), given the row's list_item: Streaming's
-    # Tidal row opens its login page with the link, and after SMART_CONNECT_MS without one, stock's
-    # msg_notnetwork; Network service's Wi-Fi transfer switches to its page.
-    m,win=held_machine('stream_page',mock=False); m.mock('widget_get_window','navigator_switch_to')
-    held_press(m,'stream_row',win,'0'); m.link=1; m.advance(500)
-    assert [m.text(c[1]) for c in m.calls if c[0]=='navigator_to']==['tidal/tidal_login_page']; passed()
-    m,win=held_machine('stream_page',mock=False); m.mock('widget_get_window'); held_press(m,'stream_row',win,'0')
-    n=len(m.toasts); m.advance(SW_CONNECT)
-    assert [m.text(c[1]) for c in m.calls if c[0]=='getFormatString']==['msg_notnetwork'] and m.toasts[n:]==[('dialog/msginfo_dialog',1,2000,'')]
-    assert not [c for c in m.calls if c[0]=='navigator_to']; passed()
-    m,win=held_machine('netservice_page',mock=False); m.mock('widget_get_window','navigator_switch_to')
-    held_press(m,'netservice_row',win,'2'); m.link=1; m.advance(500)
-    assert [(m.text(c[1]),c[2]) for c in m.calls if c[0]=='navigator_switch_to']==[('systemset/wifitransport_page',0)]; passed()
+    if not is_m1plus:
+        # Network service's DLNA and AirPlay switches never wait, nor wake the radio: stock starts their
+        # services once there is a link. Stock gets the pressed button.
+        for row in '01':
+            m,win=held_machine('netservice_page'); held_press(m,'netservice_row',win,row)
+            assert held_runs(m,'netservice_row')==[m.nodes[held_row(m,win,row)]['children'][0]] and not m.timers and m.flag()==0; passed()
+        # A press from a page that is not the one expected (no page in use, say) is stock's at once.
+        m,win=held_machine('stream_page'); m.nodes[m.wm]['children']=[]; held_press(m,'stream_row',win,'0')
+        assert len(held_runs(m,'stream_row'))==1 and not m.timers; passed()
+        # Home's Split Streaming list (home.c stream_rows) has stock's Tidal row too, in Home's window beside
+        # its Library list, whose rows stock also names by index: held the same, and stock is given the
+        # Streaming list's row.
+        m,home=held_machine('home_page')  # the Library list's rows
+        b=m.node('button','0'); tidal=m.node('list_item','0',[b])
+        for w in (tidal,b): m.word(w+0x10,m.string('0'))
+        m.nodes[home]['children'].append(m.node('view','list_view_homestream',[m.node('scroll_view','scroll_view_streamsset',[tidal])]))
+        m.nodes[m.wm]['children']=[home]
+        assert m.call(address=HOOKS['stream_row'][0],args=(b,m.event,0,0),gap=0)==0
+        assert m.toasts[-1][3]==SW_WAIT and not held_runs(m,'stream_row') and len(m.timers)==1
+        m.link=1; m.advance(500,clear=False); assert held_runs(m,'stream_row')==[tidal] and not m.timers; passed()
+        # Stock's own code after the wait (the trampolines unmocked), given the row's list_item: Streaming's
+        # Tidal row opens its login page with the link, and after SMART_CONNECT_MS without one, stock's
+        # msg_notnetwork; Network service's Wi-Fi transfer switches to its page.
+        m,win=held_machine('stream_page',mock=False); m.mock('widget_get_window','navigator_switch_to')
+        held_press(m,'stream_row',win,'0'); m.link=1; m.advance(500)
+        assert [m.text(c[1]) for c in m.calls if c[0]=='navigator_to']==['tidal/tidal_login_page']; passed()
+        m,win=held_machine('stream_page',mock=False); m.mock('widget_get_window'); held_press(m,'stream_row',win,'0')
+        n=len(m.toasts); m.advance(SW_CONNECT)
+        assert [m.text(c[1]) for c in m.calls if c[0]=='getFormatString']==['msg_notnetwork'] and m.toasts[n:]==[('dialog/msginfo_dialog',1,2000,'')]
+        assert not [c for c in m.calls if c[0]=='navigator_to']; passed()
+        m,win=held_machine('netservice_page',mock=False); m.mock('widget_get_window','navigator_switch_to')
+        held_press(m,'netservice_row',win,'2'); m.link=1; m.advance(500)
+        assert [(m.text(c[1]),c[2]) for c in m.calls if c[0]=='navigator_switch_to']==[('systemset/wifitransport_page',0)]; passed()
+    if is_m1plus:
+        # Streaming is the payload's page: opening it wakes the radio, and its Tidal row, which V2.3's dispatcher
+        # checks the link once for, waits the same way. The row is found again when it runs, and it goes with its page.
+        def tidal_page(smart='1',before=lambda m: 0):
+            m=SmartRadio(smart=smart); m.poll(1); m.poll(SW_IDLE); before(m); m.mock('m1_home_click')
+            home=m.node('window','home_page'); m.top=home; m.stack=[home]; m.calls=[]
+            assert m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0,count=5_000_000)==0
+            m.nodes[m.wm]['children']=[home,m.top]
+            return m,m.top
+        def tidal_row(m,page): m.page=page; return m.nodes[m.find('scroll_view')]['children'][0]
+        def tidal_press(m,page):
+            row=tidal_row(m,page); f,ctx=m.handler(row,O['EVT_CLICK']); n=len(m.toasts); m.calls=[]
+            assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+            return [x[3] for x in m.toasts[n:]]
+        def tidal_runs(m): return [c[1] for c in m.calls if c[0]=='m1_home_click']
+        m,page=tidal_page(); assert m.switch()==['networkStart'] and m.flag()==1
+        assert tidal_press(m,page)==[SW_WAIT] and not tidal_runs(m) and len(m.timers)==1
+        assert tidal_press(m,page)==[SW_WAIT] and not tidal_runs(m) and len(m.timers)==1  # one wait
+        m.advance(500); assert not tidal_runs(m)
+        m.link=1; m.advance(500,clear=False); assert tidal_runs(m)==[tidal_row(m,page)] and not m.timers
+        m.advance(2000); assert not tidal_runs(m); passed()
+        m,page=tidal_page(); tidal_press(m,page); m.advance(SW_CONNECT-500); assert not tidal_runs(m)
+        m.advance(500); assert len(tidal_runs(m))==1 and not m.timers; passed()  # no link: V2.3's own answer, once
+        for gone in ('playing_page','closed'):
+            m,page=tidal_page(); tidal_press(m,page)
+            if gone=='closed': m.nodes[m.wm]['children'].remove(page)
+            else: m.nodes[m.wm]['children'].append(m.node('window',gone))
+            m.advance(500); assert not tidal_runs(m) and not m.timers,gone
+            m.link=1; m.advance(500); assert not tidal_runs(m); passed()
+        m,page=tidal_page(); old=tidal_row(m,page); tidal_press(m,page)  # the list drawn again during the wait
+        new=m.node('list_item','1'); view=m.find('scroll_view'); m.nodes[view]['children'][0]=new; m.word(new+O['W_PARENT'],view)
+        m.link=1; m.advance(500,clear=False); assert tidal_runs(m)==[new]; passed()
+        m,page=tidal_page(); tidal_press(m,page); view=m.find('scroll_view'); m.nodes[view]['children'].pop(0)  # and gone from it
+        m.link=1; m.advance(500,clear=False); assert not tidal_runs(m) and not m.timers; passed()
+        m,page=tidal_page(smart=''); assert not m.switch() and tidal_press(m,page)==[] and len(tidal_runs(m))==1 and not m.timers; passed()  # the row off: V2.3's, at once
+        # V2.3's own transfer click after the wait, its trampoline unmocked
+        m,win=held_machine('netservice_page',mock=False); held_press(m,'netservice_row',win,'2'); m.link=1; m.advance(500)
+        assert [m.text(c[1]) for c in m.calls if c[0]=='navigator_to']==['systemset/wifitransport_page']; passed()
     # The payload's own presses wait the same way: Upload Scrobbles (Library's row), from its page.
     m=SmartRadio(); m.config['TOKEN']='t'; m.poll(1); m.poll(SW_IDLE); assert m.flag()==0
     m.windows('localmusic_page'); m.calls=[]
@@ -30089,11 +30146,13 @@ if not is_m1plus:
     m=SmartRadio(); resume=int(manifest['patch_symbols']['stock_fwupdate_trampoline'],16); m.handlers[resume]='stock_fwupdate'
     m.u.hook_add(UC_HOOK_CODE,m.hook,begin=resume,end=resume); m.mock('strcpy@GLIBC_2.0','widget_set_tr_text')
     m.word(syms['g_power_capacity'],80)  # Network Update's own battery check passes
-    view=m.node('scroll_view','scroll_view_fwupdate'); m.top=m.node('window','fwupdate_page',[view])
-    for i in range(2):
-        row=m.node('list_item'); m.nodes[view]['children'].append(row); assert m.call(address=0x4c8760,args=(row,i,0,0),gap=0)==0
+    if is_m1plus: m.top=m.v21_page(ui_page('systemset/fwupdate_page')); view=named(m,m.top,NAMES['VIEW_FWUPDATE'])
+    else:
+        view=m.node('scroll_view','scroll_view_fwupdate'); m.top=m.node('window','fwupdate_page',[view])
+        for i in range(2):
+            row=m.node('list_item'); m.nodes[view]['children'].append(row); assert m.call(address=0x4c8760,args=(row,i,0,0),gap=0)==0
     assert m.call(address=HOOKS['systemset_fwupdate_page_init'][0],args=(m.top,5,0,0),gap=0,count=5_000_000)==0
-    online=m.nodes[m.nodes[view]['children'][1]]['children'][0]; label=m.nodes[online]['children'][0]
+    online=m.nodes[view]['children'][1]; online=online if is_m1plus else m.nodes[online]['children'][0]; label=m.nodes[online]['children'][0]
     m.poll(1); m.poll(SW_IDLE); assert m.flag()==0; m.nodes[m.wm]['children']=[m.top]
     def nu_press():
         f,ctx=[(f,c) for t,f,c in m.nodes[online]['handlers'] if t==O['EVT_CLICK']][-1]
@@ -30101,15 +30160,15 @@ if not is_m1plus:
     nu_press(); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500); m.link=1; nu_press(); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500,clear=False); assert len(m.threads)==1 and m.nodes[label]['text']=='Checking…'; passed()
-    class SmartShelf(SmartMixin,ShelfMachine): pass
+    class SmartShelf(SmartMixin,M1ShelfMachine if is_m1plus else ShelfMachine): urls=[]
     m=SmartShelf({SOURCES_LIST:bytearray((ROOT/'sources.list').read_bytes())}); m.rockbox_mode=0
-    m.poll(1); m.poll(SW_IDLE); assert m.flag()==0
+    m.poll(1); m.poll(SW_IDLE); assert m.flag()==0; m.threads.clear()  # M1 Plus: the card's boot logo copy
     apps_open(m); m.nodes[m.wm]['children']=[m.page]
     deezer=(m.labels().index('Deezer')-1)//2; m.row(deezer); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500); m.link=1; m.row(deezer); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500,clear=False); assert len(m.threads)==1 and m.labels()[2*deezer+2]=='Checking…'; passed()
     class SmartAlbumLyrics(SmartMixin,AlbumLyricsMachine): pass
-    m=SmartAlbumLyrics(); button=m.nodes[m.more()[5]]['children'][0]; label=m.nodes[button]['children'][1]
+    m=SmartAlbumLyrics(); button=m.more()[LYRICS_AT] if is_m1plus else m.nodes[m.more()[5]]['children'][0]; label=m.nodes[button]['children'][1]
     m.found=[m.song('T1'),m.song('T2')]
     for ms in (1,SW_IDLE):  # power_poll's: its settings, then Smart Wi-Fi's
         m.now+=ms; m.call(address=payload_syms['pod_settings'],args=(0,0,0,0),gap=0); m.call(address=payload_syms['smart_poll'],args=(0,0,0,0),gap=0)
@@ -30119,14 +30178,68 @@ if not is_m1plus:
     al_press(); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500); m.link=1; al_press(); assert m.toasts[-1][3]==SW_WAIT and not m.threads
     m.advance(500,clear=False); assert len(m.threads)==1 and m.nodes[label]['text']=='Downloading 1 of 2'; passed()
-    # A radio that can't come back (stock's own gate shut: the first scan not taken) still runs the press
-    # SMART_CONNECT_MS on, unheld, so it fails as without Smart Wi-Fi instead of waiting again.
-    m=SmartRadio(); m.config['TOKEN']='t'; m.poll(1); m.poll(SW_IDLE); assert m.flag()==0
-    m.byte(syms['wifi_initstatus'],2); m.windows('localmusic_page')
-    assert m.call(address=payload_syms['upload_scrobbles'],args=(0,0,0,0),gap=0)==0 and m.toasts[-1][3]==SW_WAIT and m.flag()==0
-    m.advance(SW_CONNECT-500); assert m.toasts[-1][3]==SW_WAIT
-    m.advance(500); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.timers and not m.threads
-    m.advance(SW_CONNECT); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.timers; passed()
+    if not is_m1plus:
+        # A radio that can't come back (stock's own gate shut: the first scan not taken) still runs the press
+        # SMART_CONNECT_MS on, unheld, so it fails as without Smart Wi-Fi instead of waiting again.
+        m=SmartRadio(); m.config['TOKEN']='t'; m.poll(1); m.poll(SW_IDLE); assert m.flag()==0
+        m.byte(syms['wifi_initstatus'],2); m.windows('localmusic_page')
+        assert m.call(address=payload_syms['upload_scrobbles'],args=(0,0,0,0),gap=0)==0 and m.toasts[-1][3]==SW_WAIT and m.flag()==0
+        m.advance(SW_CONNECT-500); assert m.toasts[-1][3]==SW_WAIT
+        m.advance(500); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.timers and not m.threads
+        m.advance(SW_CONNECT); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.timers; passed()
+    if is_m1plus:
+        # The M1 Plus's Wi-Fi and Bluetooth are never on together: with Bluetooth on, on its receive page, while powering
+        # off, or with the first scan not taken, no wake starts Wi-Fi, and whoever asks is told at once, unheld.
+        BT=STOCK['bluetoothflag']; assert syms['g_bluetoothflag']==BT
+        def refuse(how):
+            return {'bluetooth':lambda m,on: m.byte(BT,on),'receive page':lambda m,on: m.byte(STOCK['btrecv_pageflag'],2*on),
+                    'power off':lambda m,on: m.word(STOCK['standby_mode'],2*on),'first scan':lambda m,on: m.byte(syms['wifi_initstatus'],2*on)}[how]
+        for how in ('bluetooth','receive page','power off','first scan'):
+            gate=refuse(how)
+            def starts(m): return m.flag() or 'networkStart' in [c[0] for c in m.calls]
+            m=SmartRadio(); m.config['TOKEN']='t'; m.poll(1); m.poll(SW_IDLE); assert m.flag()==0
+            gate(m,1); m.windows('localmusic_page'); m.calls=[]; n=len(m.toasts)
+            assert m.call(address=payload_syms['upload_scrobbles'],args=(0,0,0,0),gap=0)==0  # a press of the payload's (need_link)
+            assert [x[3] for x in m.toasts[n:]]==['Connect to Wi-Fi first'] and not m.timers and not m.threads and not starts(m),how
+            for name in ('smart_wifi_wait','smart_wifi_auto','smart_wake','smart_wifi_off'):
+                m.calls=[]; got=m.call(address=payload_syms[name],args=(0,0,0,0),gap=0); assert not starts(m) and (name=='smart_wake' or got==0),(how,name)
+            for page in (STREAMING,'addon_page','wifi_page'):  # a use, polled
+                m.windows(page); m.poll(SW_POLL); assert not starts(m),(how,page)
+            gate(m,0); m.poll(SW_POLL); assert m.flag()==1 and 'write_int_config' not in m.switch(),how; passed()  # let go: back at the next poll
+            for hook,t,page,row in HELD:  # V2.3's own presses: at once
+                m,win=held_machine(page); gate(m,1); n=len(m.toasts); held_press(m,hook,win,row)
+                assert len(held_runs(m,t))==1 and not m.timers and m.flag()==0 and SW_WAIT not in [x[3] for x in m.toasts[n:]],(how,hook)
+            m,page=tidal_page(before=lambda m: gate(m,1)); assert not starts(m) and tidal_press(m,page)==[] and len(tidal_runs(m))==1 and not m.timers and not starts(m),how
+            # Turned on during the wait: told at the next tick
+            m,page=tidal_page(); tidal_press(m,page); m.call(address=syms['wifi_switch'],args=(1,0,0,0),gap=0); gate(m,1)
+            m.advance(500); assert len(tidal_runs(m))==1 and not m.timers,how; passed()
+            # The Wi-Fi page, and the row turned off with the radio resting
+            m=SmartMachine(); m.pass_(1); m.pass_(SW_IDLE); gate(m,1)
+            m.handlers[int(manifest['patch_symbols']['stock_wifi_page_trampoline'],16)]='stock_wifi_page'; m.calls=[]
+            assert m.call(address=HOOKS['systemset_wifi_page_init'][0],args=(m.top,0,0,0),gap=0)==0 and not starts(m); passed()
+        # The row turned off with Bluetooth on: Wi-Fi comes back once Bluetooth is off, not before.
+        m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=SmartMachine); at=texts().index('Smart Wi-Fi')
+        m.pass_(1); m.pass_(SW_IDLE); assert m.flag()==0
+        m.byte(BT,1); click(at); m.pass_(SW_POLL); m.pass_(SW_POLL); assert not m.switch() and m.flag()==0
+        m.byte(BT,0); m.pass_(SW_POLL); assert m.switch()==['networkStart'] and m.flag()==1; passed()
+        # Both saved on, as a start finds them: Wi-Fi goes at the first poll that may switch it, whatever would hold it,
+        # and nothing is saved. Without the row, both stay as they were.
+        for smart in ('1',''):
+            m=SmartMachine(smart=smart); m.byte(BT,1); m.byte(syms['g_usbdet_value'],1); m.byte(syms['wifi_initstatus'],2)
+            m.pass_(1); m.pass_(SW_POLL); assert not m.switch() and m.flag()==1
+            m.byte(syms['wifi_initstatus'],0); m.pass_(SW_POLL); assert m.switch()==['networkStop']*bool(smart) and m.flag()==(not smart)
+            m.pass_(SW_IDLE); assert not m.switch(); passed()
+        # Powering off, or on the receive page, the radio is left as it is.
+        for how in ('receive page','power off'):
+            m=SmartMachine(); m.pass_(1); refuse(how)(m,1); m.pass_(SW_IDLE); m.pass_(SW_IDLE); assert not m.switch() and m.flag()==1,how; passed()
+        # An automatic upload due with Bluetooth on is as with Wi-Fi switched off: nothing read from the card, no wake,
+        # and no retry's wait: sent once Bluetooth is off.
+        m=SmartScrobble(); m.pass_(1); m.pass_(SW_IDLE); m.byte(BT,1); sa_due(m); auto(m,0); auto(m)
+        assert m.flags==0 and m.flag()==0 and not m.starts
+        m.byte(BT,0); auto(m); assert m.flags==1 and m.flag()==1; m.link=1; auto(m); assert m.starts==1; passed()
+        # A station starts at once with no link to wait for.
+        m=SmartRadio(); m.poll(1); m.poll(SW_IDLE); m.byte(BT,1); m.top=m.node('window','home_page'); m.forked=4343
+        assert stations(m)==1 and 'fork' in [c[0] for c in m.calls] and m.flag()==0; passed()
     # A source app's station started before the link waits for it too before q2video runs, the local track stopped at
     # the press.
     m=SmartRadio(); m.poll(1); m.poll(SW_IDLE); m.top=m.node('window','home_page'); m.forked=4343
@@ -30135,7 +30248,48 @@ if not is_m1plus:
     m.advance(500); assert m.labels(np)[4]=='Connecting…'
     m.poll(); assert 'fork' not in [c[0] for c in m.calls]
     m.link=1; m.poll(); assert [c[0] for c in m.calls].count('fork')==1; passed()
+    if is_m1plus:
+        # Off, as it is by default: the poll makes no call but the clock's, whatever is on: the same pass as without it.
+        def quiet_calls(poll,setup):
+            m=SmartMachine(smart=''); setup(m)
+            if not poll: m.handlers[payload_syms['smart_poll']]='no_smart_poll'
+            seen=[]
+            for ms in (1,SW_POLL,SW_IDLE,SW_IDLE): m.pass_(ms); seen.append([(c[0],)+tuple(c[1:3]) for c in m.calls if c[0] not in ('no_smart_poll','time_now_ms')])
+            return seen,len(m.timers)
+        for setup in (lambda m: 0,lambda m: m.windows('addon_page'),lambda m: m.byte(syms['g_wififlag'],0),lambda m: m.byte(syms['g_bluetoothflag'],1)):
+            assert quiet_calls(1,setup)==quiet_calls(0,setup)
+        passed()
+        # The card apps' two asks (caps words wifiplay and wifihold): the first keeps the radio on and brings it back,
+        # the second only keeps a link that is up. A card app's own q2app says wifiplay=1.
+        for name,link,kept in (('addon_wifiplay',0,1),('addon_wifi_hold',1,1),('addon_wifi_hold',0,0)):
+            m=SmartBusy(name,1); m.link=link; m.pass_(1); m.pass_(SW_IDLE); m.pass_(SW_IDLE); assert (not m.flag())==(not kept),(name,link)
+        for text,playing,asks in (('wifi=1\nwifiplay=1\n',2,1),('wifi=1\nwifiplay=1\n',3,0),('wifi=1\n',2,0),('wifiplay=1\n',2,0)):
+            m=AppMachine(); card_app(m,'beat','name=Beat\n'+text); streaming(m)
+            m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(PLAY_STATUS,playing)
+            assert m.call(address=payload_syms['addon_wifiplay'],args=(0,0,0,0),gap=0)==asks,(text,playing)
+        passed()
+        # A --dev build's q2remote (port 2302) keeps the radio on while a client is there, or was in the last minute
+        # (TIME_WAIT); its listener alone doesn't. Read only with the row on and the radio on. No other build has it.
+        def tcp(*rows): return b''.join(l.ljust(149)+b'\n' for l in (b'  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+            *(b'%4d: %s %s %s 00000000:00000000 00:00000000 00000000     0        0 1' % (i,*r) for i,r in enumerate(rows))))
+        LISTEN=(b'00000000:08FE',b'00000000:0000',b'0A'); OTHER=(b'0100007F:1F90',b'00000000:0000',b'0A')
+        class RemoteMachine(SmartMachine):
+            tcp=b''; looks=0; at=0
+            def hook(self,u,address,size,unused):
+                name=self.handlers.get(address,'').split('@')[0].split(':')[-1]; a,b,c=[u.reg_read(r) for r in REGS[:3]]
+                if name=='open' and self.text(a)=='/proc/net/tcp': self.looks+=1; self.at=0; self.returns(0x77); return
+                if name=='read' and a==0x77:
+                    part=self.tcp[self.at:self.at+c]; self.at+=len(part); u.mem_write(b,part); self.returns(len(part)); return
+                return super().hook(u,address,size,unused)
+        client=lambda state,port=b'08FE': (b'0500A8C0:'+port,b'0900A8C0:C350',state)
+        for rows,kept in (((LISTEN,OTHER),0),((LISTEN,OTHER,client(b'01')),1),((LISTEN,client(b'06')),1),((LISTEN,client(b'01',b'1F90')),0),
+                          ((LISTEN,(b'0500A8C0:C350',b'0900A8C0:08FE',b'01')),0)):  # the last: a server of ours elsewhere
+            m=RemoteMachine(); m.tcp=tcp(*rows); m.pass_(1); m.pass_(SW_IDLE); assert m.flag()==bool(manifest['dev'] and kept),rows
+            assert bool(m.looks)==bool(manifest['dev'])
+            n=m.looks; m.pass_(SW_POLL); m.pass_(SW_POLL); assert (m.looks==n)==(not m.flag())  # not while the radio rests
+        m=RemoteMachine(smart=''); m.tcp=tcp(client(b'01')); m.pass_(1); m.pass_(SW_IDLE); assert m.looks==0; passed()
 
+if not is_m1plus:
     # Run stock's DLNA scheduler and service wrappers, stopping at the renderer library.
     class Dlna(SmartMixin,MsgMachine):
         def __init__(self):
@@ -30313,11 +30467,11 @@ def boot_row(value=None,app=True):
         assert m.call(address=HOOKS['systemset_powermanager_page_init'][0],args=(m.top,5,0,0),gap=0)==0
         kids=[k for k in m.nodes[view]['children'] if m.nodes[k].get('name')!='shutdown_time']  # less Auto-shutdown's added times
         if not app:  # no Boot to
-            assert len(kids)==9 and kids[7:]==entries
+            assert len(kids)==10 and kids[8:]==entries
             return m,None,None
-        assert len(kids)==10 and kids[8:]==entries
-        label=next(c for c in m.nodes[kids[7]]['children'] if m.nodes[c]['type']=='hscroll_label')
-        return m,kids[7],label
+        assert len(kids)==11 and kids[9:]==entries
+        label=next(c for c in m.nodes[kids[8]]['children'] if m.nodes[c]['type']=='hscroll_label')
+        return m,kids[8],label
     m.handlers[int(manifest['patch_symbols']['stock_power_trampoline'],16)]='stock_power'
     entries=[m.entry(0) for _ in range(2)]
     view=m.node('scroll_view','scroll_view_powermanager',entries.copy())

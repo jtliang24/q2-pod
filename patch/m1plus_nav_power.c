@@ -133,12 +133,12 @@ static void power_form(widget_t *win, int timer) {
  * Power is the list, and its first row opens the timer (m1_sleep_open), as the Q2's does.
  * Upstream's Power rows follow it: Standby Limit, Charge Limit,
  * Full Charge Once, USB DAC Charging (usb_charge.c's, the DAC_CHARGE that V2.3's DAC dialog
- * switches), Battery History, In-Vehicle Mode (V2.3's car_mode, its System row hidden:
- * m1plus_nav_sysset.c) and, with Rockbox on the card, Boot to; V2.3's rows follow. V2.3's page
- * finds its rows by name (widget_lookup), so their place is free. Its list shows six rows, so
- * Battery History is sixth, in view, not after In-Vehicle Mode as upstream has it. No icons, as
- * V2.3's rows. No Smart Wi-Fi (m1plus_smart_wifi.c), no Wake row (V2.3 has its own Double Tap, and
- * the knob's press is not Centre) and no Volume Guard (the touch wheel's). */
+ * switches), Battery History, Smart Wi-Fi (smart_wifi.c), In-Vehicle Mode (V2.3's car_mode, its
+ * System row hidden: m1plus_nav_sysset.c) and, with Rockbox on the card, Boot to; V2.3's rows
+ * follow. V2.3's page finds its rows by name (widget_lookup), so their place is free. Its list
+ * shows six rows, so Battery History is sixth, in view, not after In-Vehicle Mode as upstream has
+ * it. No icons, as V2.3's rows. No Wake row (V2.3 has its own Double Tap, and the knob's press is
+ * not Centre) and no Volume Guard (the touch wheel's). */
 int ringnav_powermanager(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };
     int result = stock_power_trampoline(win, ctx);
@@ -155,6 +155,7 @@ int ringnav_powermanager(widget_t *win, void *ctx) {
     usb_charge_row(win, view);
     widget_set_text_utf8(list_row_into(view, 0, battery_history, 0),
                          tr("Battery History")); /* battery.c's page */
+    pod_rows(win, VIEW_POWER, POD_SMART_WIFI, 1, icons);
     pod_rows(win, VIEW_POWER, POD_CARMODE, 1, icons);
     boot_row(view);
     for (unsigned k = 0, n = widget_count_children(view); stock + k < n; ++k)

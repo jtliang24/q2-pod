@@ -15,9 +15,17 @@
  * upload's own wake (smart_wifi_auto) until anything else uses the radio or it is switched again,
  * 2 once that upload's try is over (smart_wifi_release): the radio goes SMART_RELEASE_MS after its
  * last use, not SMART_IDLE_MS; wlan_at: the last poll with a radio in use, or q2wlan's last run
- * (wlan_poll). */
+ * (wlan_poll).
+ *
+ * The M1 Plus never has Wi-Fi and Bluetooth on together (its switches ask, and turn the other off),
+ * and Bluetooth turned on while the radio rests asks nothing, as g_wififlag is 0: so nothing here
+ * brings the radio back while Bluetooth is on (wake_ready), whoever asks is told so at once, and a
+ * radio on beside Bluetooth (a restart with both saved on) goes at the first poll that may. */
 static struct {
-    unsigned at, busy_at, woke_at, hold_timer, wlan_at;
+    unsigned at, busy_at, woke_at, hold_timer;
+#if !M1PLUS
+    unsigned wlan_at;
+#endif
     int off, quiet, armed, up, held, lone;
     int (*hold_fn)(void *, event_t *);
     void *hold_ctx;
@@ -32,9 +40,20 @@ static struct {
  * page's); never in test mode, while powering off or in the first-boot guide, where
  * on_wm_timer_networkstatus also leaves the network alone. */
 static int smart_ready(void) {
+#if M1PLUS
+    /* The Bluetooth receive page stops the network itself and starts it again as it closes. V2.3's
+     * power-off is standby_mode 2 (poweroff_page_init), and it has no test mode flag. */
+    if (bt__recv_pageflag || standby_mode == 2) return 0;
+#endif
     return *(volatile int *)NET_TYPE == 2 && !wifi_initstatus && wifi_connectstatus != 1 &&
            !g_testmode_flag && g_poweroff_state != 2 && (signed char)g_guideflag <= 0;
 }
+/* The radio may come back: every wake asks this first. */
+#if M1PLUS
+static int wake_ready(void) { return !g_bluetoothflag && smart_ready(); }
+#else
+#define wake_ready smart_ready
+#endif
 
 /* wifi_switch(1) for Smart Wi-Fi: the radio off when g_wififlag is set, else back on. */
 static void smart_switch(unsigned now) {
@@ -59,7 +78,7 @@ static void smart_switch(unsigned now) {
 
 /* Streaming's page and the Wi-Fi page: Smart Wi-Fi's radio back at once. */
 void smart_wake(void) {
-    if (sw.off && smart_ready()) smart_switch(time_now_ms());
+    if (sw.off && wake_ready()) smart_switch(time_now_ms());
 }
 
 /* write_int_config's hook (ringnav_write_config): wifi_switch's last act writes SYSSET WIFI. Smart
@@ -67,7 +86,9 @@ void smart_wake(void) {
  * mode): Smart Wi-Fi forgets it had the radio off and counts SMART_IDLE_MS from now (0). */
 int smart_config(const char *section, const char *key) {
     if (tk_strcmp(section, "SYSSET") || tk_strcmp(key, "WIFI")) return 0;
+#if !M1PLUS
     if (!g_wififlag) unlink(WLAN_WANT); /* a wifi_connect.sh still waiting for the chip gives up */
+#endif
     if (sw.quiet) return 1;
     sw.off = sw.linked_at_sleep = 0;
     unlink("/run/q2-wifi-first");
@@ -93,12 +114,34 @@ int ringnav_wifi_page(widget_t *win, void *ctx) {
  * Library's App Store, AirPlay's, Network service, SyncLink, the Wi-Fi page, Wi-Fi transfer and
  * their dialogs, and the online lyrics and cover search. */
 static int net_page_open(void) {
+#if M1PLUS /* V2.3's names, and CD Ripper, which looks its discs up online */
+    static const char *const pages[] = { "streaming_page",
+                                         "sourcenp_page",
+                                         "addon_page",
+                                         "qrcode_page",
+                                         "apps_page",
+                                         "airplay_page",
+                                         "netservice_page",
+                                         "synclink_page",
+                                         "wifi_page",
+                                         "kbaddnet_dialog",
+                                         "kbpassword_dialog",
+                                         "wifitransport_page",
+                                         "onlinesearch_page",
+                                         "cdripper_page",
+                                         "searchcdripper_page",
+                                         "tidal_",
+                                         "tidalcollection_class",
+                                         "tida_search_all",
+                                         "tital_new" };
+#else
     static const char *const pages[] = {
         "stream_page",       "sourcenp_page",       "addon_page",      "qrcode_page",
         "apps_page",         "airplay_page",        "netservice_page", "synclink_page",
         "wifi_page",         "wifitransport_page",  "editwifi_dialog", "kbwifiadd_dialog",
         "kbwifipass_dialog", "onlinematching_page", "tidal_"
     };
+#endif
     widget_t *wm = window_manager();
     for (unsigned i = 0, n = widget_count_children(wm); i < n; ++i) {
         const char *name = widget_get_prop_str(widget_get_child(wm, i), "name", "");
@@ -111,6 +154,21 @@ static int net_page_open(void) {
     return 0;
 }
 
+#if M1PLUS && Q2POD_DEV
+/* q2remote (remote.c, port 2302, 0x08FE) has a client, or had one in the last minute or so: each
+ * command is a connection of its own, which the kernel keeps in TIME_WAIT after its end.
+ * /proc/net/tcp's lines are 150 bytes: "   0: ADDRESS:PORT ADDRESS:PORT STATE", 0A listening. */
+static int remote_used(void) {
+    char s[150];
+    int fd = open("/proc/net/tcp", 0), used = 0;
+    if (fd < 0) return 0;
+    while (!used && read(fd, s, sizeof s) == (int)sizeof s)
+        used = !memcmp(s + 14, ":08FE ", 6) && memcmp(s + 34, "0A", 2);
+    close(fd);
+    return used;
+}
+#endif
+
 /* Something needs the network: a USB cable in; AirPlay or DLNA on (Network service), SyncLink over
  * Wi-Fi or a SyncLink session, Wi-Fi transfer; a stock stream queue (Tidal's: the types
  * on_wm_timer_networkstatus stops once offline, whatever it is doing, as Play must fetch its URL at
@@ -120,16 +178,20 @@ static int net_page_open(void) {
  * addon_wifiplay); a running app asking via .state (wifi_hold=1, addon_wifi_hold), while the link
  * is up: its ask keeps a link, and never brings the radio back or holds one with no link; or a page
  * above. A scrobble upload and a time sync pending on a link need it too (smart_poll), and are an
- * automatic upload's own. */
+ * automatic upload's own. The M1 Plus's stream types are 2, 3, 0xf0 (HiFi) and 0xf1 (Tidal). */
 static int smart_needed(void) {
+#if M1PLUS && Q2POD_DEV
+    if (!sw.off && remote_used()) return 1;
+#endif
     unsigned type = (unsigned)mclGetPlayType();
     return g_usbdet_value || g_airplayflag || g_dlnaflag || g_synclinkflag == 2 ||
            g_syncLink_status || g_wifitransport_flag || airplayGetFlag() == 2 || type - 2 < 2 ||
-           type - 0xf1 < 2 || station_status() == 2 || addon_running() || netupdate_busy() ||
-           album_lyrics_busy() || tidal_busy() || sw.hold_timer || addon_wifiplay() ||
-           (sw.up && addon_wifi_hold()) || net_page_open();
+           type - (M1PLUS ? 0xf0 : 0xf1) < 2 || station_status() == 2 || addon_running() ||
+           netupdate_busy() || album_lyrics_busy() || tidal_busy() || sw.hold_timer ||
+           addon_wifiplay() || (sw.up && addon_wifi_hold()) || net_page_open();
 }
 
+#if !M1PLUS
 /* With Wi-Fi off, the user's switch or Smart Wi-Fi's, stock only takes wlan0 down and the chip's
  * Wi-Fi side stays powered. Once Bluetooth has been off too for WLAN_OFF_MS, q2wlan (build.py)
  * switches it off in the background; wifi_connect.sh brings it back before the supplicant starts.
@@ -142,6 +204,7 @@ static void wlan_poll(unsigned now) {
         if (!access("/sys/class/net/wlan0", 0)) system("/usr/bin/q2wlan off &");
     }
 }
+#endif
 
 /* power_poll, every SMART_POLL_MS. The row off, or the user's Wi-Fi off: stock's, and a radio Smart
  * Wi-Fi had off comes back. Otherwise a use or a new link restarts the count, a use wakes the
@@ -151,7 +214,9 @@ void smart_poll(void) {
     unsigned now = time_now_ms();
     if (sw.at && now - sw.at < SMART_POLL_MS) return;
     sw.at = now | !now;
+#if !M1PLUS
     wlan_poll(now);
+#endif
     /* ponytail: while stock refuses its switch (smart_ready), a waiter that asks after this expiry
      * starts another SMART_CONNECT_MS: one more 15 s at most; keep each waiter's own start if it
      * bites. */
@@ -159,6 +224,10 @@ void smart_poll(void) {
     if (!st.smart_wifi || (!g_wififlag && !sw.off)) {
         sw.armed = sw.lone = 0;
         smart_wake();
+        return;
+    }
+    if (M1PLUS && g_bluetoothflag && !sw.off) { /* both on: Wi-Fi goes now, whatever needs it */
+        if (smart_ready()) smart_switch(now);
         return;
     }
     int up = networkGetConnectStatus() > 0;
@@ -176,8 +245,10 @@ void smart_poll(void) {
         smart_switch(now);
 }
 
-/* Smart Wi-Fi has the radio off (the user's switch is on). */
-int smart_wifi_off(void) { return sw.off; }
+/* Smart Wi-Fi has the radio off (the user's switch is on). On the M1 Plus, and can bring it back:
+ * with Bluetooth on, Wi-Fi is off as by the user's switch (scrobble_auto waits, and reads nothing).
+ */
+int smart_wifi_off(void) { return M1PLUS && !wake_ready() ? 0 : sw.off; }
 
 /* Something that needs the link starting (a card app's launch, a station, a press held
  * for it, an automatic scrobble upload through smart_wifi_auto): Smart Wi-Fi's radio woken now if
@@ -190,10 +261,13 @@ int smart_wifi_off(void) { return sw.off; }
 int smart_wifi_wait(void) {
     sw.lone = 0;
     if (!sw.off && !sw.woke_at) return 0;
+#if M1PLUS
+    if (sw.off && !wake_ready()) return sw.woke_at = 0; /* no link will come: told now */
+#endif
     unsigned now = time_now_ms();
     sw.busy_at = now;
     if (sw.off && !sw.woke_at) sw.woke_at = now | !now; /* the wait counts from the ask */
-    if (sw.off && smart_ready()) smart_switch(now);
+    if (sw.off && wake_ready()) smart_switch(now);
     if (now - sw.woke_at < SMART_CONNECT_MS &&
         (sw.off || get_wifisignal() <= 0 || networkGetConnectStatus() <= 0))
         return 1;
@@ -282,7 +356,9 @@ int need_link(int (*fn)(void *, event_t *), void *ctx) {
  * it, held the same way: Streaming's Tidal row, Network service's Wi-Fi transfer and Now Playing
  * More's online lyrics and cover match. None reads its event, and the rows are found again by name
  * (stock names each row's list_item and button by its index and reads only that name), so nothing
- * pressed is kept but the page. */
+ * pressed is kept but the page. The M1 Plus's Streaming is the payload's page, which holds its own
+ * Tidal row (m1plus_nav_library.c m1_tidal_row). */
+#if !M1PLUS
 static int row_of(widget_t *button) {
     const char *name = widget_get_prop_str(button, "name", "");
     return name[0] >= '0' && name[0] <= '9' && !name[1] ? name[0] - '0' : -1;
@@ -301,10 +377,12 @@ static int netservice_row_again(void *ctx, event_t *unused) {
     widget_t *row = held_row(sw.hold_win, ctx);
     return row ? stock_netservice_row_trampoline(row, (void *)0) : 0;
 }
+#endif
 static int online_match_again(void *win, event_t *unused) {
     return stock_online_match_trampoline(win);
 }
 
+#if !M1PLUS
 /* Streaming's stock row (stream_page_init binds 0x544a7c): Tidal (0), a login page with the link
  * and msg_notnetwork without; on Streaming's page or Home's Split Streaming list (home.c
  * stream_rows), both waking the radio. ponytail: on Home it runs while Home is still the page in
@@ -324,11 +402,25 @@ int ringnav_netservice_row(widget_t *button, event_t *event) {
                ? 0
                : stock_netservice_row_trampoline(button, event);
 }
+#else
+/* Network service's Wi-Fi transfer row (0x4a968c), which reads neither argument. V2.3's DLNA and
+ * AirPlay rows are routines of their own, which switch at once. */
+static int transfer_row_again(void *unused, event_t *event) {
+    return stock_netservice_row_trampoline((void *)0, (void *)0);
+}
+int ringnav_netservice_row(widget_t *button, event_t *event) {
+    return smart_hold(transfer_row_again, (void *)0, "netservice_page")
+               ? 0
+               : stock_netservice_row_trampoline(button, event);
+}
+#endif
 
-/* Now Playing More's Download Cover & Lyrics (0x53d134, its row's case, given More's window): More
+/* Now Playing More's Download Cover & Lyrics (0x53d134, its row's case, given More's window; V2.3's
+ * row's click, 0x479cdc, the same): More
  * itself is no network page, so the radio wakes only for this press. */
 int ringnav_online_match(void *win) {
-    return win == page_in_use() && smart_hold(online_match_again, win, "playermore_page")
+    return win == page_in_use() && smart_hold(online_match_again, win,
+                                              M1PLUS ? "playmore_dialog" : "playermore_page")
                ? 0
                : stock_online_match_trampoline(win);
 }

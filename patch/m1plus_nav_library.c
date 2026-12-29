@@ -22,11 +22,12 @@ static void m1_svc_row(void *row, int i, char *hide) {
  * 3 mymusic, 5 album, 6 songer, 7 genre, 8 composer, 9 hr, 11 many, 12 recent, 13 recentadd,
  * 14 playlist, 15 cdripper. The dispatcher checks the network for 1. Id 0, HiFi Music, has no
  * row: upstream has none, and V2.3's Home dropped it (HOMEMENU's default starts at 1). */
+static int m1_tidal_row(void *ctx, event_t *event);
 static void m1_native_row(void *view, const char *icon, const char *name, const char *title) {
     void *row = library_row(view, icon, 0, 0, title, 1);
     image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
     widget_set_name(row, name);
-    widget_on(row, EVT_CLICK, m1_home_click, row);
+    widget_on(row, EVT_CLICK, tk_strcmp(name, "1") ? m1_home_click : m1_tidal_row, row);
 }
 
 /* Tidal's main page with no session opens its login page from its init (tidal_tidal_main_init's
@@ -69,10 +70,20 @@ int m1_login_alive(unsigned long t, int sig) {
                : 3; /* ESRCH */
 }
 
+/* Streaming's Tidal row. V2.3's dispatcher checks the link once, so with Smart Wi-Fi bringing the
+ * radio back the press waits for it (smart_hold); the row is found again when it runs. */
+static int m1_tidal_row(void *ctx, event_t *event) {
+    if (smart_hold(m1_tidal_row, 0, "streaming_page")) return 0;
+    widget_t *row = st.stream_page ? widget_lookup(st.stream_page, "1", 1) : (void *)0;
+    return row ? m1_home_click(row, event) : 0;
+}
+
+/* Smart Wi-Fi's radio comes back first, as the Q2's Streaming has it (home.c ringnav_stream). */
 int streaming_open(void *ctx, event_t *event) {
     if (st.stream_page ||
         !(st.stream_page = page_open("streaming_page", m1_home_closed, page_keyup)))
         return 0;
+    smart_wake();
     int apps = st.svc_n = addon_scan();
     char hide[SVC_HIDE];
     svc_hidden(hide);

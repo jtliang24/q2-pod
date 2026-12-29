@@ -1015,14 +1015,11 @@ M1PLUS_PORTS = {
     'folder_click': ('unported', "Folder view's row click, a folder entered pushing its list in (1.9.0 dropped its "
                      "videos); V2.3's folder row click is not yet found"),
     # 1.7.3
-    'systemset_wifi_page_init': ('unported', '1.7.3: Smart Wi-Fi; its stand-ins are m1plus_smart_wifi.c'),
-    'stream_row': ('unported', "1.7.3: Smart Wi-Fi's held Tidal row; Smart Wi-Fi is unported"),
-    'netservice_row': ('unported', "1.7.3: Smart Wi-Fi's held Network service rows; Smart Wi-Fi is unported"),
+    'stream_row': ('native', "1.7.3: Smart Wi-Fi's held Tidal row; the M1's Streaming is the payload's page, whose own row "
+                             'holds the press (m1plus_nav_library.c m1_tidal_row)'),
     # 1.8.8's 853726a6: Scan Folders' Cancel drops every kept tick (scan_folders.c ringnav_cancelchoice)
     'on_cancelchoice_onclick': ('q2only', "1.8.8: Scan Folders' Cancel; V2.3's page has none (its navbar holds Return, "
                                           'Now Playing and Select All): the kept ticks go when the page is left'),
-    # 1.7.6
-    'playermore_online': ('unported', "1.7.3: Smart Wi-Fi's held online match; Smart Wi-Fi is unported"),
     # 1.8.1's V1.36 sites. Most hold V1.36's own behaviour back to V1.34's: V2.3 behaves as V1.32 there.
     'ALBUM_LABELS': ('q2only', "V1.36's Albums rows set their labels' focus through set_hscroll_label_attribute; "
                                'V2.3 has no such function'),
@@ -1112,8 +1109,8 @@ M1PLUS_PORTS = {
 #     (docs/m1plus-unported.md). PINYIN_APPENDS, CUE_SORT_PATHS and SORT_DIGITS are ported (SORT_SITES_M1PLUS, PINYIN_M1PLUS).
 #   GLOBALS bt_a2dp_direction: V2.3's own (headset.c headset_phone_link).
 #   LABELS' local_fav (Favourites): V2.3 has no such key; its fav is in M1_LABELS.
-#   thirdparty.py's WPA_RECONNECT: comes with the M1's rebuilt wpa_supplicant, which writes /run/q2-wifi-joined at a join;
-#     nothing makes its /run/q2-wifi-first (Smart Wi-Fi is unported).
+#   thirdparty.py's WPA_RECONNECT: comes with the M1's rebuilt wpa_supplicant, which writes /run/q2-wifi-joined at a join
+#     and takes smart_wifi.c's /run/q2-wifi-first.
 #   BOOT_HOOK's portable apps, Q2_APP_DIR and the splash's REDUCEMOTION test: the M1 takes BOOT_HOOK as it is.
 # 2.0.7's:
 #   DEQUE_STRINGS, DIRECTORY_BUFFER, DIRECTORY_FREE and patch_library_rows: V1.39's listing and queue speed-ups again,
@@ -1126,8 +1123,13 @@ M1PLUS_PORTS = {
 #     unplanned;
 #   DAC_HOOK and dac_no_boost (DAC Boost), KEYBOARDS (the extra layouts, Full Keyboard and Wheel Typing), assets/surround (Realistic Surround):
 #     unported with their settings rows (docs/m1plus-unported.md);
-#   Q2WLAN and WLAN_ON, patch_msc_remove, the clock module's cs43131_shutdown: V1.39's kernel modules; the M1's are another SoC's;
+#   Q2WLAN and WLAN_ON, patch_msc_remove: unported, and possible: V2.3's soc_msc.ko, rtl8733bs.sh and cmd_gpio are V1.39's,
+#     byte for byte, but its rtl8733bs.ko is an older driver, whose unbind and rebind need a trial on a device;
+#   the clock module's cs43131_shutdown: V1.39's soc_aic.ko; the M1's differs;
 #   STARTUP (q2startup): Startup Screen is unported, so BOOT_HOOK and LOGO_HOOK find no BOOT_PICK and pass over it.
+# build.py's NET_TYPE_READS, the same pair in networkStart and networkStop: lw $v1,-0xc5c($v0) off GOT page 0xa10000
+# (NET_TYPE 0xa0f3a4); li $v0,2.
+NET_TYPE_READS_M1PLUS = (0x8c43f3a4, 0x24020002)
 # build.py's TIDAL_HTTP at V2.3's strings (2.0.8): getTidalSubscriptionInfo, tidalAlbumDetailThd and
 # tidal_trackurl_thread ask over plain http with the login token in their headers. Each string has a NUL to spare before
 # the next and is snprintf'd into 255 bytes; httpRequest (0x4f7244), as for its https requests, checks no certificate.
@@ -1195,6 +1197,15 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_btcoding': 'btcoding',  # Bluetooth Quality's choice, an int below 8: its low byte (settings.c bt_options)
     # Wi-Fi's switch, which wifi_switch flips: automatic uploads stop with it off (scrobble_ui.c scrobble_auto, 2.0.9)
     'g_wififlag': 'wififlag',
+    # What Smart Wi-Fi keeps the radio on for (smart_wifi.c smart_needed, 1.7.3), and nothing else reads: AirPlay's and
+    # DLNA's switches (airplay_switch, dlna_switch), SyncLink's (2: over Wi-Fi) and its session, Wi-Fi transfer running
+    # (switch_wifitransport), and a time sync pending (the time zone row, networktime_adjust_thd). One left out reads 0.
+    'g_airplayflag': 'airplayflag',
+    'g_dlnaflag': 'dlnaflag',
+    'g_synclinkflag': 'synclinkflag',
+    'g_syncLink_status': 'syncLinkStatus',
+    'g_wifitransport_flag': 'wifitransport_flag',
+    'g_syncnettime_flag': 'sync_nettime_flag',
     'g_usblink_status': 'usblink_status',
     'g_equalizer_flag': 'equalizer_flag',
     'g_playcover_type': 'playcover_type',
@@ -1256,7 +1267,8 @@ M1PLUS_GLOBAL_ALIASES = {
 # the volume dialog (on_volume_tsup_fun), status bar and set_devicevolume use it while headset_output
 # is 2, and `volume` stays the jacks'. on_wm_keyup_fun swaps Previous and Next, and the volume keys,
 # while rotate_mode is 1 (the rotated screen, 0x4cdc98). doublewake_flag is Double Tap to Turn On's (SYSSET DOUBLEWAKE).
-M1PLUS_GLOBALS = ['g_btvolume', 'g_rotate_mode', 'g_doublewake_flag']
+# standby_mode is 2 from poweroff_page_init on, where the Q2's g_poweroff_state is (smart_wifi.c smart_ready).
+M1PLUS_GLOBALS = ['g_btvolume', 'g_rotate_mode', 'g_doublewake_flag', 'standby_mode']
 # V2.3 data V1.32 lacks, read as CONTEXT_DATA is (sizes checked). The grid's cards (pdeq_choicemenu) left with the iPod
 # Home (ipod-ui 4.5); Tidal's session holds the saved login m1_tidal_login reads (TIDAL_SAVED_LOGIN).
 M1PLUS_CONTEXT_DATA = {'theTidal': 2628}
@@ -1300,6 +1312,11 @@ M1PLUS_RAW_GLOBALS = {'g_power_longkey': 0xa088d8}
 M1PLUS_PRIVATE_FUNCTIONS = {
     'm1_home_click': 0x535780,  # V2.1 Home destination dispatcher; widget name is the native menu id
     'playlist_delete_click': 0x53f7cc,  # playlist_page's Delete button click (widget_on at 0x53f38c), hooked
+    # Two clicks that check the link once, hooked (Smart Wi-Fi's held presses): Network Services' Wi-Fi transfer row
+    # (listitem2, bound at 0x4a93e0), and Now Playing More's Download Cover & Lyrics (listitem3, bound at 0x479250), its
+    # window the ctx.
+    'netservice_row': 0x4a968c,
+    'playermore_online': 0x479cdc,
     'standby_row': 0x4aa224,  # Power's standby_listitem0 with the window as ctx
     'shutdown_row': 0x4aa0cc,  # Power's standby_listitem1, Auto-shutdown
     'shutdown_pick': 0x4a9d04,  # Power's window and a mode: its mark moved to standby_imgchoice<mode + 1>, the mode saved
@@ -1378,7 +1395,6 @@ M1PLUS_UNRESOLVED = {
 # docs/m1plus-ipod-ui.md item that ports it. test/m1plus/ports.py reports them.
 # NAVIGATION files the M1 compiles an M1 file of stand-ins for: the feature is unported (M1PLUS_PORTS' rows of its hooks)
 M1PLUS_NAV_STANDINS = {
-    'smart_wifi.c': 'm1plus_smart_wifi.c',  # Smart Wi-Fi (1.7.3): the radio as the user left it
     'setup.c': 'm1plus_setup.c',  # first-run Setup (2.0.0): it never opens
     'sound_panel.c': 'm1plus_sound_panel.c',  # Centre + Return's DSP Panel (2.1.0): it never opens
     'glass.c': 'm1plus_glass.c',  # card themes' glass, cover_blur.c's backgrounds and album_header.c (2.1.2): never on
@@ -1613,6 +1629,10 @@ M1PLUS_HOOKS = {
     'mclSetVol': (0x5d6a84, 'ringnav_btvol', 'btvol'),
     # A volume change is saved once it has settled (output_volume.c). Every other key goes straight to V2.3's writer.
     'write_int_config': (0x4d7298, 'ringnav_write_config', 'write_config'),
+    # Smart Wi-Fi (1.7.3): the Wi-Fi page wakes the radio before it reads wififlag, and two presses wait for the link
+    'systemset_wifi_page_init': (0x4b1aac, 'ringnav_wifi_page', 'wifi_page'),
+    'netservice_row': (0x4a968c, 'ringnav_netservice_row', 'netservice_row'),
+    'playermore_online': (0x479cdc, 'ringnav_online_match', 'online_match'),
     # Each Bluetooth device its own level, applied as the output changes (output_volume.c, bt_volume.c)
     'mclSetOutputWay': (0x5d4d14, 'ringnav_output', 'output'),
     # The hold menu: its sortselect_dialog opens non-modal, as V1.32's init leaves it
@@ -2383,7 +2403,7 @@ def compile_payload(out):  # pragma: no mutate block
     extra = compile_common(out, out/'stock-demo')  # also writes the libc/libcstl imports navigation.c uses
     # -Wno-unused-function: the Q2 pages M1 replaces (ringnav_display) are out, and their iPod helpers (setting_click) with no caller
     flags = [*FLAGS, '-DM1PLUS=1', '-Wno-unused-function']
-    # navigation.c and the files 1.7.3 split from it; Smart Wi-Fi is unported, its stand-ins in smart_wifi.c's place
+    # navigation.c and the files 1.7.3 split from it
     sources = [M1PLUS_NAV_STANDINS.get(name, name) for name in NAVIGATION if name not in M1PLUS_UNPORTED_SOURCES]
     nav = [out/f'{name[:-2]}.o' for name in sources]
     for name, o in zip(sources, nav):
@@ -2798,6 +2818,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(struct.unpack_from('<I', raw_demo, fileoff(raw_demo, ret - 8))[0] == 0x0320f809 and
           entry[0] == 0x10000000 | ((ret - 8 - (0x4d0044 + 4)) >> 2) & 0xffff and entry[1] >> 16 == 0x8f99 and
           got_word(entry[1]) == syms['next_music'], 'on_wm_timer_dialogresponse: unexpected unplayable skip')
+    check_words(raw_demo, 0x5d957c, NET_TYPE_READS_M1PLUS, 'networkStart type test')
+    check_words(raw_demo, 0x5d9888, NET_TYPE_READS_M1PLUS, 'networkStop type test')
     raw_player = cat('usr/bin/hciplayer')
     audio = patch_player(raw_player, out/'peq')
     check(sha(cat(BLUEALSA)) == BLUEALSA_SHA, 'Unexpected bluealsa')
