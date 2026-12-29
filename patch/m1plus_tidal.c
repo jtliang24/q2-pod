@@ -281,18 +281,19 @@ int tidal_app_cover(const char **cover, const char **name, void *r) {
 }
 
 /* The cover of a song Tidal Downloads has just copied, its row's image id, as a picture in
- * TIDAL_COVER: 1 when there is one. A row of V2.3's has no file, so it is fetched, as V2.3's cover
+ * to: 1 when there is one. A row of V2.3's has no file, so it is fetched, as V2.3's cover
  * thread does, at 640 px and within its 6 seconds. thumb makes none of a server's error page. The
  * songs of one album that follow each other share the first's. Only the download thread calls it.
- * An id as long as V2.3's 64-byte copy of it, or none, has no picture. */
+ * Only a FLAC takes one (tag). An id as long as V2.3's 64-byte copy of it, or none, has no picture.
+ */
 #define TIDAL_PICTURE "/tmp/.tidal_picture.jpg"
-int tidal_cover_thumb(const char *id) {
+int tidal_cover_thumb(const char *id, const char *path, const char *to) {
     static char had[48];
-    if (!*id || strlen(id) >= sizeof had) return 0;
-    if (!strcmp(id, had) && !access(TIDAL_COVER, 0)) return 1;
+    if (!*id || strlen(id) >= sizeof had || !tk_str_end_with(path, ".flac")) return 0;
+    if (!strcmp(id, had) && !access(to, 0)) return 1;
     *had = 0;
     int pic = tidalDownloadImage(id, 640, 640, TIDAL_PICTURE) == 1 &&
-              thumb(TIDAL_PICTURE, TIDAL_COVER, 640, 640);
+              thumb(TIDAL_PICTURE, to, 640, 640);
     unlink(TIDAL_PICTURE);
     if (pic) tk_snprintf(had, sizeof had, "%s", id);
     return pic;
