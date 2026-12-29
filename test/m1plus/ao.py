@@ -10,7 +10,8 @@ stock's 100 ms (usb_buffer), and on a USB DAC that negotiated 48 kHz for a 44.1 
 keeps the PCM open (ao_init's held request) where stock closes and reopens it. The jacks' DAC never stays muted after a
 natural start, whatever follows it (unmuted). Bluetooth's cases compare a cold change
 with a preload through stock's resampler on both routes, so they need no carry (2.6, round 2 step 7). With Crossfeed and
-Night Listening off every byte is as without them, and on, neither a gapless join nor a seek loses a frame.
+Night Listening off every byte is as without them, and on, neither a gapless join nor a seek loses a frame, nor do
+Crossfade, a new rate, a short track, a pause or AirPlay's mute.
 Usage: test/m1plus/ao.py BUILD_DIR [PLAYER]  (PLAYER: another V2.3 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer, to
 see stock fail). CASES=name,... runs only those. Needs ffmpeg on PATH, as test/hci_ao.py: gates.py's step puts
 nixpkgs' there."""
@@ -223,6 +224,32 @@ def effects_off():
     for name in 'tmp_q2mono', 'tmp_q2swap', 'tmp_q2cast': (h.work/'tmp'/name).unlink(missing_ok=True)
 
 
+def on_rates(p):
+    eq_on(p, (60, 6)); p.preloaded('n1.flac', 'b48.flac'); p.run(1.7)
+    for name in 'c96.flac', 'd44.flac', 'n1.flac': p.song(name); p.run(1.7)
+def on_short(p):
+    eq_on(p); p.preloaded('t100.flac', 't400.flac'); p.run(0.5)
+    for name in 't100.flac', 't100.flac', 'n1.flac': p.song(name); p.run(0.4)
+    p.run(1.3)
+def on_crossfade_rate(p):
+    put(p, 'tmp_q2xfade', 1000); eq_on(p); p.song('n5.flac'); assert p.until(p.ended, 8); p.song('h48.flac'); p.run(4)
+def on_pause(p):
+    eq_on(p); p.song('n2.flac'); p.run(0.8); p.press(); p.e.send_cmd('{mcl-pause\\null}'); p.run(0.5)
+    assert p.e.pcm.state == 6; p.e.send_cmd('{mcl-play\\null}'); p.run(3)
+def effects_on():
+    """Everything at its highest, through Crossfade, new rates, short tracks, a pause and AirPlay's mute: as many frames as with
+    it all Off, and heard in every part that isn't silent, so nothing on the way drops a frame or an effect."""
+    for script, ways in (off_crossfade, (0,)), (on_crossfade_rate, (0, 1)), (on_rates, (0, 1, 2)), (on_short, (0, 1)), (on_pause, (0, 2)), (off_mute, (0,)):
+        for way in ways:
+            off, on = (ran(script, way, **dict(zip(FILES, words))) for words in ((0, 0), (21 << 3 | 1 << 8 | 2 << 9 | 3, 2)))
+            assert any(off) and len(on) == len(off), (script.__name__, way, len(on), len(off))
+            part = len(off) // 64 * 4  # 16 of them
+            same = [i for i in range(0, len(off), part) if any(off[i:i + part]) and on[i:i + part] == off[i:i + part]]
+            print(f'  {script.__name__.split("_", 1)[1]} on way {way}: {len(on)} bytes, unchanged parts {same}', flush=True)
+            assert not same, (script.__name__, way, same)
+    for name in FILES + ('tmp_q2cast',): (h.work/'tmp'/name).unlink(missing_ok=True)
+
+
 def ints(data, width):
     kind = {2: 'h', 4: 'i'}[width]
     return array.array(kind, data[:len(data) // width * width])
@@ -267,7 +294,7 @@ def effects_seam():
         print(f'  seek: {len(wet) // 2} frames with and without; from 50 ms after it, the song at {at / 2 / 44100 - 0.05:.3f} s as played straight')
 
 
-CASES = (*h.CASES, usb_buffer, held_request, unmuted, effects_off, effects_seam)
+CASES = (*h.CASES, usb_buffer, held_request, unmuted, effects_off, effects_on, effects_seam)
 
 
 if __name__ == '__main__':

@@ -27564,6 +27564,10 @@ if is_m1plus:
             assert at is not None and texts()[at]==f'{title}: {name}' and icons[at]==icon,(title,name,texts())
         m,rows,texts,icons,click=level_page(sub)
         assert m.poll()==(None,None)  # no file for an effect never on
+        # A step starts the selected row's marquee again, at its new width; another row's runs on.
+        for row in rows[at],rows[at-1]:
+            m.word(payload_syms['mq'],row); assert len(click(at))==1 and m.get(payload_syms['mq'])==(0 if row==rows[at] else row),title
+        m,rows,texts,icons,click=level_page(sub)
         for v in (*range(1,len(names)),0):
             assert click(at)==[(v,'Q2POD',key)] and texts()[at]==f'{title}: {names[v]}',(title,v,texts())
             m.poll(); assert m.level(path)==v,(title,v)
@@ -27591,13 +27595,17 @@ if is_m1plus:
         for way in 0,1,2:
             m.way=way
             for v in (*range(1,len(names)),0):
+                m.word(payload_syms['mq'],rows[at])
                 assert click(at)==[(v,'Q2POD',key)] and texts()[at]==f'{title}: {names[v]}' and m.level(FEED)==word(v),(title,way,v)  # at once
+                assert m.get(payload_syms['mq'])==0,(title,way,v)  # its marquee from the start, as above
         m.refuse=True; assert click(at)==[] and texts()[at]==title+': Off' and m.toasts[-1][3]=='Could not save setting' and m.level(FEED)==word(0); passed()
     for config,want in (({},None),({'STEREOWIDTH':'5','WIDTHMODE':'1'},None),({'STEREOWIDTH':'0'},1<<3),({'STEREOWIDTH':'0','WIDTHMODE':'1'},1<<3),
                         ({'STEREOWIDTH':'16','WIDTHMODE':'1','DYNAMICS':'2','CROSSFEED':'3'},2<<9|1<<8|17<<3|3),({'SURROUND':'1','DSEXROOM':'1'},None)):
         m=LevelMachine(); m.config.update(config); m.way=1; assert m.poll()[0]==want,(config,m.poll())  # Realistic Surround has no key here
         if 'CROSSFEED' in config: m.way=2; assert m.poll()[0]==want-3
     for v,percent in ((0,50),(5,100),(11,55),(10,150),(18,125)): assert 'Stereo Width: %d%%'%percent in level_page(PLAY_CHANNELS,{'STEREOWIDTH':str(v)})[2]()
+    for v in '21','99','-1','x','':  # past the table, or no number: 100%, on the row and to the filter
+        m,_,texts,_,_=level_page(PLAY_CHANNELS,{'STEREOWIDTH':v}); assert 'Stereo Width: 100%' in texts() and m.poll()[0] is None,(v,texts(),m.shared)
     passed()
     # Stereo Width's row opens V2.3's Boot volume page, titled so and without its switch, 50-150% by fives: +/-, the slider
     # and the knob are heard at once, and the page's close saves the last one. One the card refuses goes back to the saved.
