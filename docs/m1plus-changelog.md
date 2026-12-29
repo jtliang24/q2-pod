@@ -5,9 +5,30 @@ carries and an M1 revision, `<version>-m1.<n>`. `tools/release_m1.py` takes the 
 turns its text into the release notes, as `tools/release.py` does with [changelog.md](changelog.md).
 Upstream's changes are in that file.
 
-- **2.1.1-m1.1**:
-  - Q2 Pod 2.1.1 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.8 that run on the M1 Plus, and the M1 Plus's own fixes, are below; Q2 Pod's own changelog has the rest.
+- **2.1.3-m1.1**:
+  - Q2 Pod 2.1.3 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.8 that run on the M1 Plus, and the M1 Plus's own fixes, are below; Q2 Pod's own changelog has the rest.
   - After updating, run **Scan music now** in **Update Local Music** once and let it finish. It reads every song again this first time.
+  - Sound: **Playback → Channels** has **Crossfeed**, for headphones and Bluetooth, and **Stereo Width**, **Smart Width** and **Dynamics**, for every output. **Playback → Volume** has **Night Listening**, which lifts quiet passages at a low volume. All start off, and **Stereo Width** at 100%.
+  - Sound: **EQ** no longer clips loud songs, and seeking clears the old sound from it.
+  - Bluetooth: on 48 kHz headphones, songs at 44.1 kHz keep their highest treble. With **Control Device Volume** off, every volume step changes the level, as it now does on USB DACs without their own volume control.
+  - Bluetooth: each device keeps its own volume. A new one starts no louder than your headphones.
+  - Bluetooth: the page lists your devices right after **Scan now**. Quality, the name, the headset's volume and the other switches are in **Bluetooth Options**, with two new ones, both on: **Receive Audio**, for a phone playing through the M1 Plus, and **Auto Reconnect**.
+  - Bluetooth: a phone asks before it interrupts a song that is playing.
+  - Bluetooth: the pairing prompt shows the whole code, and closes when the other device cancels or leaves.
+  - Bluetooth: headphones that aren't the ones playing no longer pause the music when they disconnect.
+  - Playback: with the screen off, hold **Next** or **Previous** to move through the playing song, on any page and the lock screen; it plays on from there when you let go. A press still skips. A hold while paused used to seek on **Now Playing** with the screen off. It now skips.
+  - Playback: **Resume & Skip → Album Skip** plays the next album when one you opened from Albums, an artist or Cover Flow ends. **Shuffle**, repeat or a changed queue stop this. Off by default.
+  - Power: **Smart Wi-Fi** turns Wi-Fi off after 5 minutes when nothing uses it, and back on when something needs it. Tidal, Wi-Fi transfer and **Download Cover & Lyrics** wait for the connection. It never turns Wi-Fi on while Bluetooth is on. Off by default.
+  - Power: **Auto-shutdown** can wait 15, 20, 25, 30 or 45 minutes or 1 hour. On a new or reset player it starts at 10 minutes; yours keeps its setting.
+  - Battery: with the screen off, the player wakes the processor less often.
+  - Battery: **Export Log** has the battery's voltage beside each new entry.
+  - Wi-Fi: networks with a quote or a backslash in their name can be joined, and a password can have a quote. If turning Wi-Fi on joins nothing, it looks again after 15, 30 and 60 seconds.
+  - **Export Settings** also saves the new sound settings, **Album Skip** and **Smart Wi-Fi**. 2.0.8-m1.1 can't import a backup made with any of them changed.
+  - Playlists: **Import Playlists** keeps a playlist if its file on the card is blank or can't be read.
+  - Queue: after a restart, deleting a song you added to a playlist's queue takes it out of the queue alone, even if the playlist has the same song.
+  - Library: **Era → Play All** plays an album split over several disc folders once.
+  - Lyrics files of 64 KB or more show all their lines again.
+  - Card apps can keep Wi-Fi on while music plays or while they run.
   - Now Playing: **Restore Previous Queue**, in the hold menu, brings back the queue you were playing before this one, at the same song and second.
   - Queue: **Play Next** and **Add to Queue** picks survive a restart in queues of up to 65,536 songs. Under **Shuffle**, Previous and Next follow the songs you heard.
   - Library: **Search** is the first row.
