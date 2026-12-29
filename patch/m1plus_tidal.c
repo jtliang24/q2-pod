@@ -10,6 +10,17 @@ extern int stock_tidaltrack_trampoline(void *a, void *b, void *c, void *d);
 
 #define FLAG(at) (*(volatile unsigned char *)(at))
 
+/* The online queue's song plays from a file on the card: its copy in Tidal Downloads, or a card
+ * app's card path. Set as each starts (m1plus_tidal.h stock_tidal_trampoline, tidal_app_song). */
+volatile int tidal_from_card __attribute__((section(".scratch")));
+
+/* Now Playing's play button (0x53ca54) asks the player how much of an online song is buffered, and
+ * shows the loading picture in its place at 0 unless the song is paused. The player buffers no
+ * file, so one from the card counts as whole. */
+int tidal_cache_buffer(void) {
+    return tidal_from_card && I(MCL_TYPE, 0) == 0xf1 ? 100 : mclGetCacheBuffer();
+}
+
 /* The worker whose song is still wanted (its pthread_self), 0 for none. A cancelled worker is
  * detached and runs on to its next cancellation point, maybe past the start of the one after it, so
  * each of its writes (tidal_worker_*) is made under this lock and only while it is still the one
@@ -213,7 +224,8 @@ void tidal_app_song(const char *path) {
     tidal_fetch_end();
     savestartbt = 0;
     song_unread();
-    if (path && *path) FLAG(MCL_CHANGED) = 1;
+    tidal_from_card = path && *path;
+    if (tidal_from_card) FLAG(MCL_CHANGED) = 1;
 }
 
 /* An app's URL is with the player: what the worker does then (0x51e25c), on the UI thread. The

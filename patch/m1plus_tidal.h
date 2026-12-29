@@ -16,6 +16,7 @@ int tidal_song(void *a, void *b, void *c, void *d);
 void tidal_app_song(const char *path);
 void tidal_url_started(int woken);
 int tidal_app_cover(const char **cover, const char **name, void *r);
+extern volatile int tidal_from_card;
 
 /* stock's, at tools/m1plus.py APP_URL_CALLS (checked against the demo's symbols) */
 #undef mclSetPause
@@ -30,6 +31,8 @@ int tidal_app_cover(const char **cover, const char **name, void *r);
 #define player_set_coverinfo ((int (*)(const char *, const char *, int))0x4df420u)
 #define tidalCheckIsUserFavorites                                                                  \
     ((int (*)(const char *, const char *, int, void *, unsigned char *))0x51da34u)
+
+#define mclGetCacheBuffer ((int (*)(void))0x5d69a8u)
 
 #undef STREAM_THREAD
 #undef COVER_ROW
@@ -58,6 +61,7 @@ int tidal_app_cover(const char **cover, const char **name, void *r);
 #define app_song(path) tidal_app_song(path)
 #define url_started(woken) tidal_url_started(woken)
 #define app_cover(cover, name, r) tidal_app_cover(cover, name, r)
+#define stock_tidal_trampoline(url) (tidal_from_card = *(url) == '/', stock_tidal_trampoline(url))
 /* A queue loading waits for a URL already inside stock's start (100 to 300 ms), which would
  * otherwise land over the queue's first song; one still waiting drops itself (playback_loads). */
 #define starts_land() (pthread_mutex_lock(au.start), pthread_mutex_unlock(au.start))

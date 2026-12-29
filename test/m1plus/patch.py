@@ -33226,6 +33226,8 @@ if is_m1plus:
             elif name=='cJSON_GetArraySize': ret=len(self.json[self.get(a)])
             elif name=='cJSON_GetArrayItem': v=self.json[self.get(a)]; ret=self.item(v[b]) if b<len(v) else 0
             elif name=='networkGetConnectStatus': ret=self.net
+            elif name=='mclGetCacheBuffer': ret=self.buffered
+            elif name=='mclGetPlayStatus': ret=self.play_status
             elif name=='deque_at': ret=self.items(a)[b]
             elif name=='deque_size': ret=len(self.items(a))
             elif name=='opendir': assert self.text(a)=='/mnt/mmc/.tidal'; self.dir=list(self.kept); ret=1
@@ -33375,6 +33377,27 @@ if is_m1plus:
     # No URL (signed out, or a song not on the plan): nothing starts and nothing is kept.
     m=tidal_run(url=False); assert m.work(TW_A) and not m.starts and not m.loads and m.state()[:2]==(0,0); passed()
     site_patched('TIDAL_START'); passed()
+    # Now Playing's play button (V2.3's own update of it, 0x53ca54), which the loading picture replaces while an online song's
+    # buffer is empty: a song played from the card has a button, first after a restart (V2.3's demo keeps its picture for
+    # it), a card app's too; a streamed one with nothing buffered has the picture, and so has any song still fetched.
+    def play_button(m,buffered=0,status=2):
+        btn,wait=m.node('button','btn_play'),m.node('image_animation','image_wait'); win=m.node('window','playing_page',[btn,wait])
+        m.handlers.pop(syms['mclGetPlayType'],None)
+        for n in ('mclGetCacheBuffer','mclGetPlayStatus'): m.handlers[syms[n]]='tw:'+n
+        m.mock('widget_lookup','widget_set_visible','widget_set_enable','image_animation_play','image_animation_pause','widget_use_style'); m.buffered,m.play_status=buffered,status
+        m.call(address=0x53ca54,args=(win,0,0,0),gap=0,clear=False,count=m.budget)
+        shown=[(m.nodes[w]['visible'],m.nodes[w]['enable']) for w in (btn,wait)]; assert shown in ([(1,1),(0,0)],[(0,0),(1,1)]),shown
+        return shown[0]==(1,1)
+    def kept_run(patched=True,n=0):
+        m=TidalWorkerMachine(patched); m.kept=['12345-2 Artist - Song 12345.flac']; m.pick(n); assert m.work(TW_A); return m
+    m=kept_run(); assert m.starts==[(TW_A,KEPT%2)] and play_button(m); m.byte(syms['onlinewait'],1); assert not play_button(m)
+    m.byte(syms['onlinewait'],0); m.made=[]; m.pick(1); assert not play_button(m); assert m.work(TW_A) and m.starts[-1]==(TW_A,m.urls['67890'])
+    assert (play_button(m),play_button(m,40),play_button(m,0,1))==(False,True,True); passed()
+    m=kept_run(); m.word(0x53cbc0,0x0320f809); assert not play_button(m); passed()  # with V2.3's own call it had none
+    m=TidalWorkerMachine()
+    for path,want in (('/mnt/mmc/a.flac',True),('',False),(0,False)): m.ui('tidal_app_song',m.string(path) if path!=0 else 0); m.byte(syms['onlinewait'],0); assert play_button(m)==want,path
+    m=kept_run(); m.word(O['MCL_TYPE'],0xf0); assert not play_button(m); passed()  # HiFi Music's
+    site_patched('TIDAL_BUFFER'); passed()
     # Download Playing Songs (tidal_all, tidal_poll): each song asked for with V2.3's worker, on a thread and a row of its
     # own, one at a time. Its answer is saved, never played: no start, no notice, no advance, no pause, the heart, the
     # spinner and the queue's rows as they were, its reply gone, and the next song asked for once its copy is done.

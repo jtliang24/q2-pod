@@ -458,6 +458,10 @@ before V2.3's start, which mutes the jacks and takes the start seek ahead of its
 Music's, goes through `tidal_start` with no id, and its songs aren't kept. The
 store pages' knob rows are in (`m1plus_contexts.inc`), unchecked without an account.
 
+Now Playing's play button (`0x53ca54`) asks the player how much of an online song is buffered (`mclGetCacheBuffer`) and has the
+loading picture in its place at 0. The player buffers no file, so `tidal_cache_buffer` (`TIDAL_BUFFER`) answers 100 for a song
+that plays from the card, as `tidal_from_card` was set at its start.
+
 **Tidal Downloads** is a row on the M1's own Streaming page (`streaming_open`), after the card apps, with the page, the switch
 and the order of the Q2's. **Download Playing Songs** has no stream thread to ask, so `tidal_poll` runs V2.3's worker itself
 (`tidal_ask` in `m1plus_tidal.c`), on a thread with a queue row of its own on its stack, while no other worker runs. Its
