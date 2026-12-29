@@ -54,10 +54,13 @@ void tidal_fetch_end(void) {
 /* A Tidal song is asked for: stock's get_tidal_trackurl, whose new worker is the one wanted once
  * stock has its handle. onlinewait, Now Playing's spinner, is raised here, not by the worker, which
  * may be cancelled before it has begun. Offline stock leaves things as they are, a worker still
- * fetching too; Download All's is ended first, so that one is never taken for this song's. */
+ * fetching too; Download All's is ended first, so that one is never taken for this song's.
+ * savestartbt set by now is an earlier song's: stock's restart of a paused one (save_start_player)
+ * sets it after the start, for a song on the card too, which never takes it. */
 int tidal_song(void *a, void *b, void *c, void *d) {
     pthread_mutex_lock(tidal_worker.lock);
     if (tidal_worker.all) worker_end();
+    savestartbt = 0;
     int ret = stock_tidaltrack_trampoline(a, b, c, d);
     tidal_worker.now = *(volatile unsigned long *)PLAYURL_ID;
     if (tidal_worker.now) FLAG(ONLINEWAIT) = 1;
@@ -204,9 +207,11 @@ __asm__(".globl tidal_worker_play\n.set push\n.set noreorder\ntidal_worker_play:
 static void song_unread(void) { FLAG(g_play_id3_info) = '?'; }
 
 /* An app's song is asked for. One on the card has its start followed by on_wm_idle_status's
- * refresh (MCL_CHANGED), which mclAutoChange asks for in its local branch alone. */
+ * refresh (MCL_CHANGED), which mclAutoChange asks for in its local branch alone. savestartbt is an
+ * earlier song's, as in tidal_song. */
 void tidal_app_song(const char *path) {
     tidal_fetch_end();
+    savestartbt = 0;
     song_unread();
     if (path && *path) FLAG(MCL_CHANGED) = 1;
 }

@@ -24797,6 +24797,9 @@ if 'usbmode_page_init' in HOOKS:
     m.byte(syms['savestartbt'],1); m.byte(TICK,0); m.calls=[]; m.call(address=start,args=(job,0,0,0),gap=0,clear=False)
     assert [m.text(c[1]) for c in m.calls if c[0]=='stock_tidal']==['https://jf/a.flac?ApiKey=k'] and 'mclSetPause' in [c[0] for c in m.calls]
     assert m.u.mem_read(syms['savestartbt'],1)[0]==0 and m.u.mem_read(TICK,1)[0]==1
+    if is_m1plus:  # the word left from before it was asked for is another song's: a paused one restarted on the card
+        m.byte(syms['savestartbt'],1); track(0); start,job=m.threads[0]; m.calls=[]; m.call(address=start,args=(job,0,0,0),gap=0,clear=False)
+        assert 'stock_tidal' in [c[0] for c in m.calls] and 'mclSetPause' not in [c[0] for c in m.calls] and m.u.mem_read(syms['savestartbt'],1)[0]==0; passed()
     assert track(0)[0]==1; first=m.threads[0]; assert track(2)[0]==1; m.calls=[]
     m.call(address=first[0],args=(first[1],0,0,0),gap=0,clear=False); assert 'stock_tidal' not in [c[0] for c in m.calls]
     m.call(address=m.threads[0][0],args=(m.threads[0][1],0,0,0),gap=0,clear=False)
@@ -24971,7 +24974,7 @@ if 'usbmode_page_init' in HOOKS:
         m.calls=[]; m.call(address=payload_syms['app_fav_load'],args=(0,0,0,0),gap=0,clear=False)
         held=[(c[0].split('@')[0],c[1]) for c in m.calls if c[0].split('@')[0] in LOCKS]
         AU=payload_syms['au']; assert held==[(LOCKS[0],AU),(LOCKS[1],AU),(LOCKS[0],AU+144),(LOCKS[1],AU+144)],[(n,hex(a-AU)) for n,a in held]; passed()
-        # A Tidal song's start is stock's: the same calls in the same order and the same stores as V2.3's own demo, with a
+        # A Tidal song's start, once an earlier song's pending pause is dropped, is stock's: the same calls in the same order and the same stores as V2.3's own demo, with a
         # worker running and without, offline too; then onlinewait, V2.3's worker's own first store, while one runs. HiFi
         # Music starts its songs through no hook but tidal_start.
         SEEN={'networkGetConnectStatus':0,'mclGetPlayPos':0,'tidal_playurl':1,'mclStop':0,'pthread_cancel':1,'pthread_join':2,'pthread_create':4,'pthread_detach':1,'sem_post':1}
@@ -24992,7 +24995,7 @@ if 'usbmode_page_init' in HOOKS:
             t=StockStart(patched,net); t.word(PLAYURL,handle); t.byte(WAIT,1); t.log.clear()
             return t.call(address=syms['get_tidal_trackurl'],args=(0,0,0,0),gap=0),t.log
         for net,handle in ((1,0),(1,77),(0,77)):
-            want=stock_start(False,net,handle); got=stock_start(True,net,handle); assert got[1].pop()==('store',WAIT,1,1) and got==want,(net,handle,want,got)
+            want=stock_start(False,net,handle); got=stock_start(True,net,handle); assert got[1].pop(0)==('store',syms['savestartbt'],1,0) and got[1].pop()==('store',WAIT,1,1) and got==want,(net,handle,want,got)
             assert [c[0] for c in want[1] if c[0]!='store']==(['networkGetConnectStatus'] if not net else ['networkGetConnectStatus','mclGetPlayPos','tidal_playurl',*(ENDS if handle else []),'pthread_create','pthread_detach']),want
         from build import fileoff
         ours,theirs=((B/n).read_bytes() for n in ('demo','stock-demo'))
@@ -33227,6 +33230,7 @@ if is_m1plus:
             elif name=='strchr': assert bytes([b]) not in self.raw(a)  # no } in these
             elif name=='send': self.starts.append((self.me,re.match(r'\{set-(?:song|next)url\\(.*?)\|ss=',self.text(b))[1]))
             elif name=='mclGetPlayPos': ret=self.get(O['MCL_POS'])
+            elif name=='restarted' and self.get(O['MCL_TYPE'])==0xf1: self.running=True; self.pick(self.get(O['MCL_POS'])); self.running=False
             self.returns(ret,clobber=True)
         def item(self,v):
             """A cJSON item: its place in self.json in the first word (V2.3 reads the type, string and number)."""
@@ -33268,10 +33272,11 @@ if is_m1plus:
         def state(self): return self.get(syms['playurl_id']),self.flag('onlinewait'),self.get(0xa0f238),self.flag('isFav_playing')
     ADV=0xa0f238
     def tidal_run(patched=True,url=True,paused=0,ask=False,**kw):
-        m=TidalWorkerMachine(patched,**kw); m.byte(syms['savestartbt'],paused)
+        m=TidalWorkerMachine(patched,**kw)
         if not url: m.urls={}
         if ask: m.ask(); assert [f for f,_ in m.made]==[payload_syms['tidal_ask_thread']] and m.state()[:2]==(TW_A,0) and m.run()==(2,0,0,'12345',0),(m.made,m.state(),m.run()); return m
         m.pick(); assert [r for _,r in m.made]==[m.rows[0]] and m.get(ADV)==0xffffffff
+        m.byte(syms['savestartbt'],paused)  # save_start_player's, once its start is made
         return m
     # Left alone, it does what V2.3's own demo's does, in its order: the start, the notices, the advance, a paused start's
     # pause; the URL is the row's path, the heart the song's, and the handle and the spinner are over.
@@ -33281,6 +33286,19 @@ if is_m1plus:
             m=tidal_run(patched,url,paused); assert m.work(TW_A); runs.append(([c for c in m.log if url or c[0]!='start'],m.state(),m.text(m.get(m.rows[0]+O['REC_PATH'])),m.flag('savestartbt'),[u.replace('http:','https:') for u in m.asked]))
             assert m.state()==(0,0,1,1)
         assert runs[0]==runs[1],runs; passed()
+    # V2.3's restart of a paused song (save_start_player: a jack, USB or Bluetooth change, or Standby's end) leaves the word
+    # that pauses an online song's start. After a song on the card nothing takes it, so the next Tidal song picked was
+    # paused as it started; a paused Tidal song still pauses again.
+    def restart(m,cls):
+        m.word(O['MCL_TYPE'],cls); m.handlers.pop(syms['save_start_player'],None); m.handlers[syms['mclStartPlayer']]='tw:restarted'; m.handlers[syms['mclGetSavePlayStatus']]='tw:saved'  # 0: not stopped (1)
+        m.log=[]; m.call(address=syms['save_start_player'],args=(1,0,0,0),gap=0,clear=False,count=m.budget)
+        assert [c[0] for c in m.log if c[0] in ('restarted','mclSetPause')]==['restarted','mclSetPause'] and m.flag('savestartbt')==1,m.log; m.log=[]
+    pauses=lambda m: m.log.count(('mclSetPause',None))
+    for patched in (False,True):
+        m=TidalWorkerMachine(patched); restart(m,1); assert not m.made
+        m.word(O['MCL_TYPE'],0xf1); m.pick(); assert m.work(TW_A) and len(m.starts)==1 and pauses(m)==(not patched) and m.flag('savestartbt')==0,(patched,m.log)
+        m=TidalWorkerMachine(patched); restart(m,0xf1); assert len(m.made)==1
+        assert m.work(TW_A) and len(m.starts)==1 and pauses(m)==1 and m.flag('savestartbt')==0,(patched,m.log); passed()
     # Its start is V2.3's: the jacks muted and the start seek taken before its first cancellation point, the sleep.
     for running in (0,1):
         m=tidal_run(); m.real_start(running); m.word(m.SEEK,77); assert m.work(TW_A) and m.mutes==[(TW_A,1)] and m.starts==[(TW_A,m.urls['12345'])] and m.get(m.SEEK)==0xffffffff,(m.mutes,m.starts)
