@@ -40,6 +40,7 @@ Upstream's changes are in that file.
   - Tidal: the player no longer crashes and restarts when you open Tidal or skip its songs. 2.0.0-m1.1, 2.0.5-m1.1 and 2.0.8-m1.1 have this fault.
   - Tidal and card apps that stream: a song picked after a paused one on the card no longer shows as paused while it plays.
   - Tidal: skipping quickly between songs no longer lets the earlier one start, pause or clear the spinner of the later one.
+  - Tidal: Home shows the cover of the Tidal song that is playing.
   - Card apps can stream: Internet Radio, Bandcamp previews and Jellyfin play their songs with titles, covers, lyrics and hearts, and an app that has closed starts again for its next song.
   - Card apps can show swipeable sections, covers beside rows and pages that load in place, ask for text, sync resume places, add their page to Now Playing's **⋯** and take typing from a keyboard. They can show their lists as Cover Flow, where holding the centre cover opens the app's options.
   - Card apps that sync music, such as Subsonic and Jellyfin, update the library themselves: their songs and playlists appear without **Update Local Music**.

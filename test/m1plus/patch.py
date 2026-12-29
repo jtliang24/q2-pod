@@ -10309,6 +10309,8 @@ if is_m1plus:
                 if url.startswith('file://') and url not in self.art_sources:
                     self.calls.append(('widget_load_image',u.reg_read(UC_MIPS_REG_A0),u.reg_read(UC_MIPS_REG_A1)))
                     self.returns(-1,clobber=True); return
+            if self.handlers.get(address)=='access@GLIBC_2.0':
+                self.returns(0 if 'file://'+self.text(u.reg_read(UC_MIPS_REG_A0)) in self.art_sources else -1,clobber=True); return
             return super().hook(u,address,size,unused)
     m=HomeArtworkMachine(); m.open(); m.top=m.home
     record=m.items(m.get(syms['mcl_pdeqplaylist']))[0]
@@ -10341,6 +10343,19 @@ if is_m1plus:
     m.word(record+O['REC_PATH'],m.string(book))
     assert home_cover(book,4)==placeholder
     passed()
+    # A Tidal song (play type 0xf1): V2.3's album_tidal.jpg once the cover thread's fetch was of this song's image and is
+    # done; before that the last album's cover never shows.
+    TIDAL='file:///tmp/album_tidal.jpg'; TIDAL_ROWS=(('11','aa-1'),('12','aa-1'),('13','bb-2'))
+    m=HomeArtworkMachine(); m.open(); m.top=m.home; m.art_sources={TIDAL,'file:///tmp/coverpic.jpg'}
+    record=m.items(m.get(syms['mcl_pdeqplaylist']))[0]; m.handlers[syms['tidalDownloadImage']]='tidalDownloadImage'
+    m.mock('access@GLIBC_2.0'); m.word(O['MCL_TYPE'],0xf1)
+    def tidal_song(i,kind=7,fetch=True):
+        m.word(record+O['REC_TIDAL_ID'],m.string(TIDAL_ROWS[i][0])); m.word(record+O['REC_COVER'],m.string(TIDAL_ROWS[i][1])); m.word(record+O['REC_ALBUM'],m.string('Album '+TIDAL_ROWS[i][1]))
+        if fetch: m.call(address=payload_syms['tidal_cover_get'],args=(m.string(TIDAL_ROWS[i][1]),320,320,m.string('/tmp/x')),gap=0)
+        m.word(record+O['REC_PATH'],m.string('https://cdn/'+TIDAL_ROWS[i][0])); return home_cover('',kind)
+    assert tidal_song(0,1)==placeholder and tidal_song(0)==TIDAL
+    assert tidal_song(1)==TIDAL and tidal_song(2,7,fetch=False)==placeholder and tidal_song(2,1)==placeholder and tidal_song(2)==TIDAL
+    m.word(O['MCL_TYPE'],1); m.word(record+O['REC_PATH'],m.string(album)); assert home_cover('',7)==placeholder and home_cover(album,2)=='file:///tmp/coverpic.jpg'; passed()
 
 # Now Playing: stock init runs first, then "n of m", the album and "-remaining" (slider max less
 # value, in seconds) fill in; later paints rewrite a label only when its source changed.
@@ -33402,6 +33417,31 @@ if is_m1plus:
     for path,want in (('/mnt/mmc/a.flac',True),('',False),(0,False)): m.ui('tidal_app_song',m.string(path) if path!=0 else 0); m.byte(syms['onlinewait'],0); assert play_button(m)==want,path
     m=kept_run(); m.word(O['MCL_TYPE'],0xf0); assert not play_button(m); passed()  # HiFi Music's
     site_patched('TIDAL_BUFFER'); passed()
+    # The playing Tidal song's cover, for Home (tidal_home_cover): V2.3's cover thread fetches its row's image and sets type 7
+    # (its own words, 0x4dfbec to 0x4df754, tidal_cover_get at the fetch); the file counts for that image's songs alone and
+    # once written. Other rows (a local queue's, a card app's, HiFi Music's) are now_cover's.
+    COVERS=('aa-1','bb-2')
+    def home_cover(m,row=0):
+        out=m.alloc(4); m.word(out,0x77); m.handlers[next(syms[s] for s in syms if s.split('@')[0]=='access')]='tw:access'
+        r=signed(m.call(address=payload_syms['tidal_home_cover'],args=(m.rows[row] if row is not None else 0,out,0,0),gap=0,clear=False))
+        return r,m.text(m.get(out)) if m.get(out) not in (0,0x77) else m.get(out)
+    def cover_thread(m,row,ok=1):
+        for n in ('access','remove','toolsTidalSpecCover'): m.handlers[next(syms[s] for s in syms if s.split('@')[0]==n)]='tw:'+n
+        sp,gp=0x70008000,0xa08550; m.fetched=ok; m.u.mem_write(sp+0x28,COVERS[row].encode()+b'\0'); m.word(sp+0x18,gp)
+        for r,v in ((UC_MIPS_REG_SP,sp),(UC_MIPS_REG_GP,gp),(UC_MIPS_REG_S1,0x750000),(UC_MIPS_REG_S2,0x74f5f4),(UC_MIPS_REG_S3,0x750000),(UC_MIPS_REG_S4,0x74f5dc)): m.u.reg_write(r,v)
+        m.during=[]; m.u.emu_start(0x4dfbec,0x4df754,count=m.budget); assert m.u.reg_read(UC_MIPS_REG_PC)==0x4df754
+    TIDAL_ART='file:///tmp/album_tidal.jpg'
+    m=TidalWorkerMachine(); m.pics=set()
+    for r,c in zip(m.rows,COVERS): m.word(r+O['REC_COVER'],m.string(c))
+    assert home_cover(m)==(0,0); cover_thread(m,0); assert home_cover(m)==(7,TIDAL_ART) and home_cover(m,1)==(0,0) and m.during==[(0,0)],(home_cover(m),m.during)
+    assert m.asked[-1]=='https://resources.tidal.com/images/aa/1/320x320.jpg'
+    cover_thread(m,1); assert home_cover(m)==(0,0) and home_cover(m,1)==(7,TIDAL_ART) and m.during==[(0,0)]
+    cover_thread(m,0,ok=0); assert home_cover(m)==home_cover(m,1)==(0,0); cover_thread(m,0)
+    m.word(m.rows[1]+O['REC_COVER'],m.string(COVERS[0])); assert home_cover(m,1)==(7,TIDAL_ART)  # the album's next song
+    m.word(m.rows[1]+O['REC_COVER'],0); assert home_cover(m,1)==(0,0); assert home_cover(m,None)[0]==-1
+    m.word(m.rows[1]+O['REC_TIDAL_ID'],m.string('app:1:0')); assert home_cover(m,1)==(-1,0x77)
+    for kind in (0xf0,1): m.word(O['MCL_TYPE'],kind); assert home_cover(m)==(-1,0x77)
+    passed(); site_patched('TIDAL_COVER'); passed()
     # A copy's own cover (download, tidal_cover_thumb): V2.3's row has an image id, so the picture is fetched once the song is
     # here, at 640 px, made a thumbnail and put in the FLAC; one fetch for an album's songs in a row. A failed fetch, a page
     # that is no picture, an .m4a, or a row with no id (or an address) keeps the song without one.

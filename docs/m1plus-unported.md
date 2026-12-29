@@ -466,6 +466,9 @@ V2.3's queue row holds Tidal's image id, not a picture file, so `tidal_cover_thu
 `tidalDownloadImage` (`0x518114`) once a FLAC's copy is on the card, for `tag` to put in it. Songs of one album saved in a row
 share one fetch. A failed one leaves the copy without a cover. Copies made before this keep none until they are saved again.
 
+Home's art takes the playing Tidal song's cover from Now Playing's file (`/tmp/album_tidal.jpg`, type 7). `tidal_cover_get` keeps
+the image id the cover thread asks for (`TIDAL_COVER`, `0x4dfc6c`), and `tidal_home_cover` gives the file only to that image's songs.
+
 **Tidal Downloads** is a row on the M1's own Streaming page (`streaming_open`), after the card apps, with the page, the switch
 and the order of the Q2's. **Download Playing Songs** has no stream thread to ask, so `tidal_poll` runs V2.3's worker itself
 (`tidal_ask` in `m1plus_tidal.c`), on a thread with a queue row of its own on its stack, while no other worker runs. Its

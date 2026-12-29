@@ -90,7 +90,7 @@ extern const char *ipod_home_shortcut(void), *shortcut_app(void), *pinned_app(vo
  * Tidal's (5) is keyed by its online URL, never a queue path, so Home leaves it out. */
 #if M1PLUS /* V2.3's (its Home's cover refresh, 0x535fe8): 2 embedded, 3 and 5 the folder's or     \
             * downloaded, 4 a built-in random cover, 6 HiFi Music's and 7 Tidal's (keyed by their  \
-            * online sources) */
+            * online sources; Home takes 7 from tidal_home_cover) */
 static const char *const player_covers[] = { 0,
                                              0,
                                              "file://" PEQ_ROOT "/tmp/coverpic.jpg",
@@ -1275,6 +1275,9 @@ static void cover_forget(void) {
  * home_repaint then shows the new art whole. A cover that pans is kept when the player's new file
  * holds the same picture (cover_same), and until that file is written when the new track is of the
  * same album. */
+#if M1PLUS
+extern int tidal_home_cover(void *r, const char **file); /* m1plus_tidal.c */
+#endif
 void coverflow_home_art(widget_t *top) {
     if (!home.art || top != home.win || !widget_get_visible(home.art)) return;
     if (!home.drift && drift_live()) {
@@ -1286,6 +1289,10 @@ void coverflow_home_art(widget_t *top) {
     const char *path = r ? P(r, REC_PATH) : (void *)0;
     const char *cover;
     unsigned char type = now_cover(r, &cover);
+#if M1PLUS
+    int tidal = tidal_home_cover(r, &cover);
+    if (tidal >= 0) type = (unsigned char)tidal;
+#endif
     const char *name = now_tag(r, REC_ALBUM);
     unsigned album = tags_key(now_tag(r, REC_ARTIST), name), written = now_cover_written(cover);
     unsigned key = hash_bytes(hash_bytes(fnv(FNV_SEED, (const unsigned char *)path), &type, 1),

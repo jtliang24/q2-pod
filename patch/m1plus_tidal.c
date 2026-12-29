@@ -21,6 +21,28 @@ int tidal_cache_buffer(void) {
     return tidal_from_card && I(MCL_TYPE, 0) == 0xf1 ? 100 : mclGetCacheBuffer();
 }
 
+/* The image id whose picture the cover thread last asked for (parseplaycover_thd, 0x4dfc6c), which
+ * goes with the type 7 it sets once the file is written. */
+static char cover_id[64] __attribute__((section(".scratch")));
+int tidal_cover_get(const char *id, int w, int h, const char *file) {
+    tk_snprintf(cover_id, sizeof cover_id, "%s", id);
+    return tidalDownloadImage(id, w, h, file);
+}
+
+/* The player's picture file of r, a song of a Tidal queue, for Home: file once the cover thread has
+ * written r's, 0 until then; r's path is no key, as it is empty until the URL is there. -1 for any
+ * other row, a card app's too. */
+#define TIDAL_ALBUM "/tmp/album_tidal.jpg"
+int tidal_home_cover(void *r, const char **file) {
+    const char *id = r && I(MCL_TYPE, 0) == 0xf1 ? P(r, REC_TIDAL_ID) : 0, *cover;
+    if (!id || tk_str_start_with(id, "app:")) return -1;
+    cover = P(r, REC_COVER);
+    int ready = g_playcover_type == 7 && cover && *cover && !strcmp(cover, cover_id) &&
+                !access(TIDAL_ALBUM, 0);
+    *file = ready ? "file://" TIDAL_ALBUM : 0;
+    return ready ? 7 : 0;
+}
+
 /* The worker whose song is still wanted (its pthread_self), 0 for none. A cancelled worker is
  * detached and runs on to its next cancellation point, maybe past the start of the one after it, so
  * each of its writes (tidal_worker_*) is made under this lock and only while it is still the one

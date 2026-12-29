@@ -689,6 +689,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
             (0x51e2e8, 0x0320f809, 'tidal_worker_end'), (0x51e2ec, 0xa2a20000, None), (0x51e2f0, 0x8fbc0020, 0x1000000b),
             (0x51e2f4, 0x8f82b964, 0), (0x51e304, 0x8f99b960, None), (0x51e314, 0x8f82b430, None),
             (0x51e318, 0xa2800000, None), (0x51e31c, 0xac400000, None), (0x51e320, 0x00001025, None)),
+        # parseplaycover_thd's jalr tidalDownloadImage(id, 320, 320, file) for the playing Tidal song -> jal
+        # tidal_cover_get (m1plus_tidal.c), which keeps the id for Home's art. Pinned: the call's lw $t9 and its slot,
+        # playcover_type = 1 while the picture loads.
+        'TIDAL_COVER': ((0x4dfc6c, 0x0320f809, 'tidal_cover_get'), (0x4dfc58, 0x8f99b8b0, None), (0x4dfc70, 0xaed50000, None)),
         # The play button's update in show_player_face (0x53ca54), for the online types alone: its jalr mclGetCacheBuffer
         # -> jal tidal_cache_buffer (m1plus_tidal.c). Pinned: the call's lw $t9, its slot and the blez on the answer.
         'TIDAL_BUFFER': ((0x53cbc0, 0x0320f809, 'tidal_cache_buffer'), (0x53cb34, 0x8f99c294, None),
@@ -902,6 +906,7 @@ CALL_SITE_PURPOSES = {
     'TIDAL_URL_COPY': 'a Tidal URL too long for the player is none',
     'TIDAL_START': 'played Tidal songs are kept on the card',
     'TIDAL_WORKER_CALLS': "a cancelled Tidal worker changes nothing of the next song's",
+    'TIDAL_COVER': "Home shows the playing Tidal song's cover",
     'TIDAL_BUFFER': 'a Tidal song played from the card has a play button, not the loading picture',
     'TIDAL_OFFLINE': 'the Tidal worker ended offline leaves no handle',
     'LOW_BATTERY': 'save before the final battery warning',
