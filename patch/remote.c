@@ -22,6 +22,7 @@
 #define LINE 4096
 #define HELLO_S 10
 
+#include "m1plus_model.h" /* M1PLUS 0 on the Q2, for -Wundef */
 #ifdef REMOTE_HOST
 #include <fcntl.h>
 #include <netinet/in.h>

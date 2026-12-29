@@ -396,6 +396,14 @@ def test_m1_emit_themes(tmp_path, themes):
     assert left and all(f'#define OWN_{k} (THEME_KEYS + {len(m1_keys)}) /* M1 Plus: its theme is unported */\n' in h for k in left)
 
 
+@pytest.mark.parametrize('name', ['boot', 'remote', 'video'])
+def test_a_helper_both_models_build_defines_m1plus_for_the_q2(name):
+    # The Q2's compile_helper passes no M1PLUS and has -Wundef an error: the default comes first, outside any #if
+    before, included, _ = (m1plus.ROOT/'patch'/f'{name}.c').read_text().partition('#include "m1plus_model.h"')
+    assert included and '#if M1PLUS' not in before
+    assert len(re.findall(r'^#if', before, re.M)) == len(re.findall(r'^#endif', before, re.M))
+
+
 def test_compile_helper(tmp_path, monkeypatch):
     """build.compile_helper's link, compiled for the M1."""
     commands = []
