@@ -242,7 +242,7 @@ These are on the M1 and pass the suites, but the passes so far had nothing to ch
 
 ## Untested on a device: feedback welcome
 
-Tidal, AirPlay, DLNA, USB CD drives, WPA3-only Wi-Fi, Wi-Fi names with symbols, Bluetooth pairing by code and keeping scrobbling logins in Vault are untested with the current port: its changes to them pass the
+Tidal, AirPlay, DLNA, USB CD drives, WPA3-only Wi-Fi, Wi-Fi names with symbols, Bluetooth pairing by code, MQA files with the sound effects and keeping scrobbling logins in Vault are untested with the current port: its changes to them pass the
 emulator tests, but nobody has tried them on an M1 Plus. The sound effects have had one casual listen. If you use one, feedback is very welcome, whether it works or not. These are the
 parts most worth trying:
 
@@ -256,6 +256,7 @@ parts most worth trying:
 | **Wi-Fi names with symbols** (a network or hotspot with a quote, a backslash or spaces in its name or password) | It shows its real name, joins, joins again by itself after a restart, and can be forgotten |
 | **Bluetooth pairing by code** (a device that shows a six-digit code) | All six digits show. Accept pairs and Cancel doesn't. Cancelled on the other device, the prompt closes by itself, also with the screen dark |
 | **Sound effects** (a good ear and headphones) | Crossfeed, Stereo Width, Smart Width and Dynamics (Playback > Channels) and Night Listening (Playback > Volume), on the 3.5 mm and 4.4 mm jacks, Bluetooth and a USB DAC: each does what its name says, with no click at a song change or a seek. A USB DAC plays without Crossfeed |
+| **MQA with the sound effects** (an MQA file, with V2.3's MQA setting on) | It plays as MQA with the effects off. With Crossfeed on, say whether it still shows as MQA and whether it sounds right |
 | **Scrobbling logins in Vault** (the card app Vault, and a ListenBrainz or Last.fm account) | With your logins in `scrobble.ini` and a listen to send, **Upload Scrobbles**, then **Remove** at the prompt: the file keeps `SECRETS=1` in place of the login. After another listen, **Upload Scrobbles** still sends it |
 
 Please [open an issue](https://github.com/jtliang24/q2-pod/issues). Say which version you have (**System → About → CFW. Version**), what you did, what you expected and what
