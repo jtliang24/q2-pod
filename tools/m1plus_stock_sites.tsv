@@ -159,10 +159,15 @@ demo	0x4dfa84	0x4	parseplaycover_thd	the load of $25 for 3rd of 4 calls to tools
 demo	0x4dfa94	0x4	parseplaycover_thd	3rd of 4 calls to toolsGetExternCover, after "btcode_ldacauto"; tools/m1plus.py PLAYER_COVER
 demo	0x4dfbc4	0x4	parseplaycover_thd	the load of $25 for 4th of 4 calls to toolsGetExternCover, after "/tmp/hifi_album.jpg"; tools/m1plus.py CALL_SITES
 demo	0x4dfbc8	0x4	parseplaycover_thd	4th of 4 calls to toolsGetExternCover, after "/tmp/hifi_album.jpg"; tools/m1plus.py CALL_SITES
+demo	0x4dfc58	0x4	parseplaycover_thd	the load of $25 for the only call to tidalDownloadImage, after "/tmp/down_tidal_album.jpg"; tools/m1plus.py TIDAL_COVER
+demo	0x4dfc6c	0x4	parseplaycover_thd	the only call to tidalDownloadImage, after "/tmp/down_tidal_album.jpg"; patch/m1plus_tidal.c tidal_cache_buffer, tools/m1plus.py TIDAL_COVER
+demo	0x4dfc70	0x4	parseplaycover_thd	`sw $21, 0x0($22), forming playcover_type`, the delay slot of the only call to tidalDownloadImage, after "/tmp/down_tidal_album.jpg"; tools/m1plus.py TIDAL_COVER
 demo	0x4dfca0	0x4	parseplaycover_thd	`sw $16, 0x10($sp)` (2nd of 2 such), before the only call to toolsTidalSpecCover, after "/tmp/album_tidal.jpg"; tools/m1plus.py toolsTidalSpecCover
 demo	0x4e067c	0x4	get_id3info	`move $6, $zero` (1st of 2 such), before 1st of 2 calls to setparsecover_info; patch/m1plus_tidal.c tidal_app_cover
 demo	0x4e07ac	0x4	get_id3info	the load of $25 for 1st of 2 calls to strcpy; tools/m1plus.py ID3_PATH
 demo	0x4e07b8	0x4	get_id3info	1st of 2 calls to strcpy; tools/m1plus.py ID3_PATH
+demo	0x4e07f0	0x4	get_id3info	`lw $4, GOT[a page]` (5th of 10 such), before 5th of 10 calls to snprintf; tools/m1plus.py g_song_name
+demo	0x4e080c	0x4	get_id3info	`lw $4, GOT[a page]` (6th of 10 such), before 3rd of 4 calls to memset; tools/m1plus.py g_song_name
 demo	0x4e0880	0x4	get_id3info	`nop`, the delay slot of the only call to a pointer; patch/m1plus_tidal.c tidal_answer
 demo	0x4e0898	0x4	get_id3info	`lw $25, GOT[setparsecover_info]` (24th of 31 such), before 2nd of 2 calls to setparsecover_info; tools/m1plus.py COVERINFO_CALL
 demo	0x4e08a4	0x4	get_id3info	`lw $4, 0x28($16)`, before 2nd of 2 calls to setparsecover_info; patch/m1plus_offsets.inc REC_COVER, tools/m1plus.py CALL_SITES
@@ -430,6 +435,10 @@ demo	0x53c954	0x4	sub_53c4b0	the load of $25 for the only call to scroll_view_sc
 demo	0x53c964	0x4	sub_53c4b0	the only call to scroll_view_scroll_to, after "lrc_time"; tools/m1plus.py LYRIC_FOLLOW
 demo	0x53cad0	0x4	sub_53ca54	`addiu $6, $zero, 0x1` (1st of 2 such), before 1st of 2 calls to widget_lookup, after "btn_play1"; patch/m1plus_ipod.json playing
 demo	0x53cae8	0x4	sub_53ca54	`addiu $6, $zero, 0x1` (2nd of 2 such), before 2nd of 2 calls to widget_lookup, after "btn_play1"; patch/m1plus_ipod.json playing
+demo	0x53cb34	0x4	sub_53ca54	`lw $25, GOT[mclGetCacheBuffer]` (6th of 26 such), before 1st of 6 calls to widget_set_visible, after "image_wait"; tools/m1plus.py TIDAL_BUFFER
+demo	0x53cbc0	0x4	sub_53ca54	the only call to mclGetCacheBuffer, after "btn_play"; tools/m1plus.py TIDAL_BUFFER
+demo	0x53cbc4	0x4	sub_53ca54	`nop`, the delay slot of the only call to mclGetCacheBuffer, after "btn_play"; tools/m1plus.py CALL_SITES
+demo	0x53cbc8	0x4	sub_53ca54	`blez $2, +50 words`, before 3rd of 6 calls to widget_set_visible, after "btn_play"; tools/m1plus.py CALL_SITES
 demo	0x53d4d4	0x4	getx_by_playtime	`addiu $2, $zero, 0x128`; patch/m1plus_ipod.json playing
 demo	0x53d4ec	0x4	getx_by_playtime	`addiu $2, $2, 0xc`; patch/m1plus_ipod.json playing
 demo	0x53d504	0x4	playing_page_update_ab_markers	`addiu $6, $zero, 0x1` (1st of 2 such), before 1st of 2 calls to widget_lookup; patch/m1plus_ipod.json playing
@@ -486,6 +495,7 @@ demo	0x54079c	0x4	playlist_page_init	`sw $16, -0x4940($2)`, the delay slot of th
 demo	0x5407bc	0x4	playlist_page_init	the only call to playlist_rebuild; patch/m1plus_ipod.json playlist
 demo	0x540fa8	0x4	screensaver_page_bind_widget	`addiu $5, $zero, 0x2004`, before the only call to widget_on, after "app_gesture"; tools/m1plus.py saver_unlock
 demo	0x5410f8	0x4	saver_unlock	the load of $25 for the only call to navigator_back, after "timer_idex"; tools/m1plus.py saver_unlock
+demo	0x54137c	0x4	sub_541120	`lw $5, GOT[a page]` (9th of 14 such), before 1st of 2 calls to widget_set_text_utf8, after "view_scrlabel_title"; tools/m1plus.py g_song_name
 demo	0x5474b8	0x4	usbmode_exit	`addiu $5, $5, 0x6c1c, forming "ntfs-3g %s /mnt/mmc"`, the delay slot of 1st of 2 calls to sprintf, after "touch  /tmp/mmc_add"; tools/m1plus.py CARD_MOUNT_M1PLUS
 demo	0x547b00	0x4	usbmode_page_init	3rd of 4 calls to system, after "rm /tmp/mmc_add -f"; tools/m1plus.py CARD_UMOUNTS
 demo	0x547b04	0x4	usbmode_page_init	`addiu $4, $4, -0x1108, forming "umount /mnt/mmc"`, the delay slot of 3rd of 4 calls to system, after "rm /tmp/mmc_add -f"; tools/m1plus.py CARD_UMOUNTS
