@@ -24961,6 +24961,7 @@ if 'usbmode_page_init' in HOOKS:
         passed()
         # get_id3info itself, through its patched cover call: each song's title and cover though no song has a path, asked for
         # once; the cover by its URL (2), a Tidal song's by its image id (4), DLNA's by its URL.
+        m.handlers.pop(syms['get_id3info'],None)  # V2.3's own runs, not the mock lock_titles' call gets
         def id3(pos,kind=0xf1):
             m.word(O['MCL_TYPE'],kind); m.word(O['MCL_POS'],pos); m.calls=[]; m.call(address=syms['get_id3info'],args=(0,0,0,0),gap=0,clear=False,count=2_000_000)
             covers=[(m.text(c[1]),c[3]) for c in m.calls if c[0]=='player_set_coverinfo']; m.word(O['MCL_TYPE'],0xf1)
