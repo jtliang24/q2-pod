@@ -30582,6 +30582,9 @@ if is_m1plus:
                                         ('NPCENTRED',3),('KEYTONEHP',2),('SCRUBSINGLE',2),('TIMETITLE',3),('STATUSBAR',4),('SHOWQ2POD',2),
                                         ('ACCENT_R',256),('ACCENT_G',256),('ACCENT_B',256),
                                         ('MINIMAL_ACCENT_R',256),('MINIMAL_ACCENT_G',256),('MINIMAL_ACCENT_B',256)))]
+    # Added after 2.0.8-m1.1, in a longer file of their own: written only for a choice that isn't its default.
+    M1_ADDED=[('Q2POD',k,n) for k,n in (('STEREOWIDTH',21),('CROSSFEED',4),('NIGHTLISTEN',3),('WIDTHMODE',2),('DYNAMICS',3),('ALBUMSKIP',2),('SMARTWIFI',2))]
+    M1_USUAL={k:5 if k=='STEREOWIDTH' else 0 for _,k,_ in M1_ADDED}
     M1_FIRST={'NIGHTK':2000,'XFADESEC':1}  # the least value of a key that doesn't start at 0
     M1_LOCAL=b'[ACCOUNT]\nUSER=someone\nPASSWORD=private account\n[Q2POD BTV]\n123ABCDEF456=73\n'
     M1_PREFS=(b'[PLAYSET]\nVOLUME=35\nBTVOLUME=61\nMAXVOLUME=60\nMEMORYPLAY=1\nGAPLESS=1\nGAIN=1\nJUMPFOLDER=1\nEQMODE=4\n'
@@ -30601,7 +30604,7 @@ if is_m1plus:
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,''); a,b,c=[u.reg_read(r) for r in REGS[:3]]
             if name=='q:navigator_to_with_context' and self.text(a)=='dialog/confirminfo_dialog':
-                self.prompts.append(self.text(b+8))
+                self.prompts.append(self.text(b+8)+('\n'+self.text(b+8+0x200) if self.get(b)==7 else ''))  # 7: two lines
                 if self.during: self.during()
                 self.returns(self.answer,clobber=True); return
             if name=='rockbox_stat' and self.text(b)==M1_BACKUP:
@@ -30617,13 +30620,13 @@ if is_m1plus:
         m=ResetMachine(config); assert m.click(0)==(['Settings saved to SD card'],[],0,[M1_BACKUP+'.tmp'])
         assert m.files[M1_CONFIG]==config and set(m.files)=={'/proc/mounts',M1_CONFIG,M1_BACKUP}
         return m.files[M1_BACKUP]
-    def m1_backup(values):
+    def m1_backup(values,keys=M1_KEYS):
         """The file for {key: value}, its checksum taken here: every section and key in order, then the slots, and two
         zero bytes after an odd count of them (the struct's padding, which the checksum leaves out)."""
         h=2166136261
-        for section,key,_ in M1_KEYS:
+        for section,key,_ in keys:
             for text in (f'[{section}]',key): h=(fnv1a(text.encode(),h)*16777619)&0xffffffff
-        slots=b''.join(struct.pack('<H',values[k]+1 if k in values else 0) for _,k,_ in M1_KEYS)
+        slots=b''.join(struct.pack('<H',values[k]+1 if k in values else 0) for _,k,_ in keys)
         return b'M1S1'+struct.pack('<I',fnv1a(slots,h))+slots+bytes(-len(slots)%4)
     def m1_sections(text):
         """config.ini's lines by section."""
@@ -30719,6 +30722,42 @@ if is_m1plus:
     for k,v in (('NIGHTK',1900),('NIGHTK',2050),('XFADESEC',0),('RESUMEMIN',15),('RESUMEMIN',22),('NIGHTFROM',1260),('LIGHTUNTIL',99),
                 ('KNOB',65534)): refused(m1_backup({k:v}),(k,v))
     m.files.pop(M1_BACKUP); assert m.click(1)==(['No valid settings backup'],[],0,[]); passed()
+
+if is_m1plus:
+    # The added settings. At their defaults, said or not, the file is the one 2.0.8-m1.1 reads and writes.
+    M1_VALUES=dict(MEMORYPLAY=1,GAPLESS=1,JUMPFOLDER=1,COVERMODE=1,TIME24H=0,DOUBLEWAKE=1,ROTATEMODE=1,KNOB=0,KNOBDIR=1,
+                   HIDEAPPS=1,RESUMEMIN=45,THEME=1,LIGHT=2)
+    assert m1_backup(M1_VALUES)==data
+    def with_added(values,config=M1_PREFS+M1_LOCAL): return config.replace(b'[Q2POD]\n',b'[Q2POD]\n'+''.join(f'{k}={v}\n' for k,v in values.items()).encode())
+    assert m1_export(with_added(M1_USUAL))==data; passed()
+    # Each at every other value, alone, and all at once: the longer file, asked for as one older versions refuse; back in, each
+    # is as it was, those the file lacks are gone, and it goes out again the same.
+    ASK_OLD,ASK_NEW='Replace the settings backup?',"Replace backup?\nOlder versions can't import it."
+    others={'STEREOWIDTH':9,'CROSSFEED':2,'NIGHTLISTEN':1,'WIDTHMODE':1,'DYNAMICS':1,'ALBUMSKIP':1,'SMARTWIFI':1}
+    cases=[{k:v} for _,k,n in M1_ADDED for v in range(n) if v!=M1_USUAL[k]]+[others,{k:n-1 for _,k,n in M1_ADDED}]
+    for values in cases:
+        want=m1_backup({**M1_VALUES,**values},M1_KEYS+M1_ADDED); assert len(want)==180 and m1_export(with_added(values))==want,values
+    for values in cases[0],cases[20],{'CROSSFEED':3},{'SMARTWIFI':1},others:
+        want=m1_backup({**M1_VALUES,**values},M1_KEYS+M1_ADDED)
+        m=ResetMachine(with_added({k:n-1 for _,k,n in M1_ADDED},other),want); assert m.click(1)[:3]==([],[M1_IMPORT],1)
+        rows=m1_sections(m.files[M1_CONFIG])['Q2POD']; assert sorted(l for l in rows if l.split('=')[0] in M1_USUAL)==sorted(f'{k}={v}' for k,v in values.items()),rows
+        assert m1_export(m.files[M1_CONFIG])==want
+        m=ResetMachine(with_added(values),data); assert m.click(0)[:2]==(['Settings saved to SD card'],[ASK_NEW]) and m.files[M1_BACKUP]==want
+        m=ResetMachine(with_added(M1_USUAL),want); assert m.click(0)[:2]==(['Settings saved to SD card'],[ASK_OLD]) and m.files[M1_BACKUP]==data
+    passed()
+    # An older file has none of them, so each goes back to its default.
+    m=ResetMachine(with_added(others,other),data); assert m.click(1)[:3]==([],[M1_IMPORT],1)
+    assert not any(l.split('=')[0] in M1_USUAL for l in m1_sections(m.files[M1_CONFIG])['Q2POD']) and m1_export(m.files[M1_CONFIG])==data; passed()
+    # The longer file damaged, cut to the older's length or a slot, or longer, and a value past its range: refused. The same value
+    # in config.ini is no backup, as with every other key.
+    new=m1_backup({**M1_VALUES,**others},M1_KEYS+M1_ADDED); m=ResetMachine(other); files=dict(m.files)
+    for at in range(8+2*len(M1_KEYS+M1_ADDED)): refused(new[:at]+bytes([new[at]^1])+new[at+1:],at)
+    for bad in (new[:-1],new[:-2],new[:len(data)],new[:8]+new[8:len(data)],new+b'\0',new+bytes(4),data[:8]+new[8:],new[:8]+data[8:],data+new[len(data):]): refused(bad,len(bad))
+    for _,k,n in M1_ADDED:
+        for v in (n,65534): refused(m1_backup({k:v},M1_KEYS+M1_ADDED),(k,v))
+        for v in (n,'x','-1',''):
+            m2=ResetMachine(with_added({k:v}),data); assert m2.click(0)==(['Could not export settings'],[],0,[]) and m2.files[M1_BACKUP]==data,(k,v)
+    passed()
 
 if is_m1plus:
     # Cancel, and each step of a write that fails: both files as they were, nothing left beside them, no restart.
