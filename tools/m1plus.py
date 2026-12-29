@@ -65,6 +65,7 @@ def m1_dev_tag(number):
 INPUTS = {M1PLUS_ZIP_SHA: ('M1 Plus Firmware V2.3/update.bin', M1PLUS_BIN_SHA), M1PLUS_BIN_SHA: (None, M1PLUS_BIN_SHA)}
 # Stock routines only the M1 Plus payload calls, beside build.py's FUNCTIONS (compile_common merges them).
 M1PLUS_FUNCTIONS = {
+ 'get_id3info': ('int', 'void'),  # the playing song's tags, into playsong_id3info, song_name and song_artist
  'm1_home_click': ('int', 'void *, event_t *'),
  'dmrStartService': ('int', 'const char *, int'),  # the DLNA receiver's start, always 1 (m1plus_dlna.c)
  'main_loop_queue_event': ('int', 'void *, const void *'),  # card-player touch requests
@@ -1303,6 +1304,8 @@ M1PLUS_CONTEXT_ALIASES = {
     'p_deque_playlist': 'pdeq_playlist',  # the playlists getAllPlayList loads (loadLocalClassList, 0x4eecfc)
     'p_vector_select_record': 'pvec_selectrecord',
     'g_play_id3_info': 'playsong_id3info',
+    'g_song_name': 'song_name',  # get_id3info writes both (0x4e07f0, 0x4e080c), and the lock window draws them (0x54137c)
+    'g_song_artist': 'song_artist',
     'p_deque_screensaverlist': 'pdeq_screensaverlist',
     'g_power_chargestate': 'pmucharge_status',  # get_battery_capacity keeps 0-2 in both
     # The pull-down (ipod-ui 4.7): on_wm_tsmove_fun and dropdown_dialog's handlers keep V1.32's states (1 and 2 dragged

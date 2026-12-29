@@ -33684,6 +33684,36 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     m.ip=b'192.0.2.2'; assert m.poll(1)==1 and m.starts==[('192.0.2.2',55588,0)]; passed()
     m=Dlna(bound=False); m.byte(STOP_FLAG,1); assert m.poll(1)==1 and m.starts==[('192.0.2.1',55588,1)]; passed()  # no library yet: nothing written
     not_ported("2.0.8 Keyboard's settings and layouts, Realistic Surround, DAC Boost, and Show Both Ends (their settings rows unported)")
+if is_m1plus:
+    # V2.3's lock window (0x541120), and lock_titles over it. A paused song a restart brought back has had no tags read, as V2.3
+    # does that as a song starts: the window says "Life is short,Play more" and "Shanling", so they are read then, once. A
+    # song whose tags are read keeps V2.3's text, and one changed under the window shows its own.
+    class LockMachine(CoverflowMachine):
+        def __init__(self,cls,tags):
+            super().__init__(cls=cls); self.music_tags=tags; self.handlers[syms['toolsGetMusicInfo']]='c:toolsGetMusicInfo'; self.handlers.pop(syms['get_id3info'],None)
+            self.mock('setparsecover_info','hscroll_label_set_speed','progress_bar_set_value','toolsTrimLeft','strcpy@GLIBC_2.0'); self.word(0xa08550-0xc7c,syms['strcpy@GLIBC_2.0'])  # its GOT slot, 0 until it is bound
+            self.lock_title,self.lock_artist=(self.node('hscroll_label',n) for n in ('view_scrlabel_title','view_scrlabel_artist'))
+            bar=self.node('view','view_bottomview',[self.lock_title,self.lock_artist]); self.win=self.node('window','screensaver',[bar])
+            self.top=self.win
+            self.word(syms['lockscreen_pageflag'],1); self.byte(syms['backlight_status'],1)
+            for n,size in (('song_name',512),('song_artist',256),('playsong_id3info',0xa9c)): self.u.mem_write(syms[n],bytes(size))
+        def lock_text(self): return self.nodes[self.lock_title].get('text'),self.nodes[self.lock_artist].get('text')
+        def window_opens(self): self.call(address=0x541120,args=(self.win,1,0,0),gap=0,count=self.budget); return self.lock_text()
+        def loop_pass(self): self.calls=[]; self.call(address=payload_syms['info_poll'],args=(0,0,0,0),gap=0,count=self.budget); return self.lock_text()
+        def reads(self): return [c[1] for c in self.calls if c[0]=='toolsGetMusicInfo' and isinstance(c[1],str)]
+    TAGS={'/p/A':('Motivation','Carly Rae Jepsen','Day and Night','',17,1)}
+    for cls,tags,want in ((1,TAGS,('Motivation','Carly Rae Jepsen')),(1,{},('A','Unknow'))):  # its tags, or its file's name and V2.3's own word
+        m=LockMachine(cls,tags); assert m.window_opens()==('Life is short,Play more','Shanling'),m.lock_text()
+        assert m.loop_pass()==want and m.reads()==['/p/A'],(m.lock_text(),m.text(syms['song_name']))
+        assert m.loop_pass()==want and not m.reads(); passed()  # once
+    m=LockMachine(1,TAGS)
+    def tagged(title,artist): m.u.mem_write(syms['song_name'],title.encode()+b'\0'); m.u.mem_write(syms['song_artist'],artist.encode()+b'\0')
+    tagged('One','Two'); assert m.window_opens()==m.loop_pass()==('One','Two') and not m.reads(),m.lock_text()
+    tagged('Three','Four'); assert m.loop_pass()==('Three','Four'),m.lock_text(); passed()
+    m=LockMachine(1,TAGS)  # dark, or no lock window: nothing is read
+    for at,v in ((syms['backlight_status'],0),(syms['lockscreen_pageflag'],0)):
+        was=bytes(m.u.mem_read(at,4)); m.byte(at,v); m.loop_pass(); assert not m.reads(); m.u.mem_write(at,was)
+    passed()
 print(f'{checks} MIPS execution scenarios passed; toolkit services mocked, stock lock filter executed.')
 if is_m1plus:
     print(f'M1 Plus: {len(GAPS)} known gaps, {len(NOT_PORTED)} checks not ported (listed above).')
