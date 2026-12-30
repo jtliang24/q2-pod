@@ -9042,3 +9042,8 @@ package. `main`, the tag and the release commit are `ba916758`.
 
 **Flash:** only docs differ from V0Q7m, which passed its device check the same day. V0Q7m takes pre-releases, so the M1 gets this one through
 Network update.
+
+**Checks on the release, by the user:** **Clear All Downloads** passed. After a day unused, Tidal needed a restart, then played. V2.3's `load_qrcode`
+(`0x516564`) renews the login (`userRefleshTokenThd`, `0x515b34`) only the first time Tidal's page opens after a start (`tidal_first_login`,
+`0x98129c`); later it only checks the old one (`userRefleshSessionThd`, `0x515668`), which fits a login that ran out. The last battery warning during
+a download and Export Log's voltage are left for round 6's device pass.
