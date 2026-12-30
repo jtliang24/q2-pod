@@ -19832,6 +19832,18 @@ def m1_home_modes():
     for i in range(1,7): assert m.call()==11 and m.selected(view)==i
     click_target(m,named(m,m.top,'img_settings'))  # Centre opens the chosen row's image: Settings
     assert m.confirm()==11 and m.dispatched()[-1][1]==named(m,m.top,'img_settings'); passed()
+    # Play/Pause held on Library opens Update Library, V2.3's systemset/updatemusic_page, and its release plays nothing:
+    # on the row in Split and Full, on the card in Carousel. addon.c's scanning looks the window up by the name
+    # the page's asset gives it, which is not its path.
+    for mode in (0,1,2):
+        m,view,w=home(mode,0); m.mock('widget_animator_start','widget_animator_pause')
+        if mode==2: m.call(O['KEY_NEXT']); m.advance(1000); assert m.get(w['slide_menu']+O['SLIDE_INDEX'])==1
+        else: m.paint(view); m.call(); assert m.selected(view)==1
+        m.press(100); m.calls=[]; assert m.hold()==11,mode
+        assert [ui_page(m.text(c[1])) for c in m.calls if c[0]=='navigator_to']==['systemset/updatemusic_page'],mode
+        assert m.release()==0 and not m.dispatched(),mode
+    assert decode((B/'ui/systemset/updatemusic_page.bin').read_bytes())[2]['name']=='updatemusic_page'
+    passed()
     # The knob walk scrolls by whole rows (aesthetics item 5): no reading margin, so no strip of the row above shows
     # under the art; the top is a multiple of HOME_ROW but at the list's end (seven rows less the list's height), down
     # and back up, in Split and Full, Minimal and Classic. Full scrolls only in Minimal (HOME_TOP), by its 6 px end.
