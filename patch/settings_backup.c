@@ -213,7 +213,7 @@ typedef struct {
 _Static_assert(__builtin_offsetof(backup, blur) == 8 + 2 * (SLOTS + 1) && sizeof(blur_choice) == 18,
                "Q2S1 has no padding around theme choices");
 /* Even the shortest entry takes ten bytes in config.ini. Keep this off the UI stack. */
-#define BLUR_MAX (CONFIG_MAX / 10)
+#define BLUR_MAX (M1PLUS ? 0 : CONFIG_MAX / 10)
 #define BACKUP_MAX (sizeof(backup) + BLUR_MAX * sizeof(blur_choice))
 
 /* Every key in order, and the checksum of each layout's. */
@@ -593,8 +593,10 @@ static void settings_file(backup *b, int restore) {
             if (confirm_over(ask, tr("Replace"), 0) != 10) return;
         }
         unsigned slots = layouts[layout];
+#if !M1PLUS
         if (slots >= THEME_SLOTS && slots < SLOTS)
             memmove(b->value + slots, &b->themes, 2 + b->themes * sizeof *b->blur);
+#endif
         unsigned bytes = backup_bytes(b, slots);
         b->checksum = backup_sum(b, slots, sum[layout]);
 #if !M1PLUS

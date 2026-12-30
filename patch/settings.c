@@ -846,7 +846,11 @@ void pod_text(int i) {
         return;
     }
     if (i == POD_DYNAMICS) {
+#if M1PLUS /* locale_info_tr isn't hooked, so tr_key has no text */
+        const char *level = !dynamics ? tr("Off") : dynamics == 1 ? tr("Low") : tr("High");
+#else
         const char *level = dynamics ? tr_key(dynamics == 1 ? "gain_low" : "gain_high") : tr("Off");
+#endif
         value_row(sg.pod_label[i], tr("Dynamics"), level, 80);
         return;
     }

@@ -3047,6 +3047,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         ui+m1plus_ipod.PLAYING_ORIGINAL: (ui+m1plus_ipod.PLAYING_PAGE, m1plus_ipod.playing_stock(cat(ui+m1plus_ipod.PLAYING_PAGE), original=True)),  # Centred 1.x
         HELPER: (HELPER_LIKE, compile_helper(out, cat, 'video', 'q2video', HELPER_LIBS)),
         SCROBBLE_CA: ('etc/hosts', (ROOT/'assets/scrobble-ca.pem').read_bytes()),
+        # the licence, and the notice its additional terms keep with stereo.c (DSE); the rooms and their notices are unported
+        'etc/q2-pod-license.txt': ('etc/hosts', (ROOT/'LICENSE').read_bytes()),
+        'etc/dse-notice.txt': ('etc/hosts', (ROOT/'assets/surround/dse-notice.txt').read_bytes()),
         Q2MOUNT: ('etc/init.d/S20urandom', Q2MOUNT_SH),  # an executable script's, as build.py's
         S12USBCHARGE: ('etc/init.d/S20urandom', S12USBCHARGE_M1PLUS),
         BOOT: (HELPER_LIKE, compile_helper(out, cat, 'boot', 'q2boot', HELPER_LIBS[:1])),
