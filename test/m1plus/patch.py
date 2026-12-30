@@ -2380,20 +2380,20 @@ m = Machine(); w = m.node('dialog', SCAN_WINDOW)
 title = m.text(m.call(address=payload_syms['bar_title_of'], args=(w, m.alloc(4), 0, 0), gap=0))
 assert title == ('Update Local Music' if is_m1plus else 'Update Library'), title; passed()
 # A card input app's typing=1 (typing.c, caps word typing): with a keyboard open it listens on TYPING, a byte a datagram;
-# a character goes to the box, Backspace and Done click the open layout's own keys. V2.3's two keyboards name the pages
-# widget apart, kb_default_t9's kb_t9cn and kb_ascii_t9's pages, each its keyboard's first child.
+# a character goes to the box, Backspace and Done click the open layout's own keys, on every page of the built keyboard.
 if is_m1plus:
+    from ipod import decode
     class TypingMachine(Machine):
-        def __init__(self,kb,pages):
+        def __init__(self,page):
             super().__init__(); self.queue=[]; self.bound=[]
             for n in ('socket','bind','recv','unlink','close'):
                 self.handlers[next(a for s,a in syms.items() if s.split('@')[0]==n)]='t:'+n
             self.mock('input_method','input_method_commit_text','timer_modify','reset_poweroptions_timer','pointer_event_init','input_method_request')
             self.mock('edit_get_cursor','edit_set_cursor','edit_set_select','text_edit_set_caret_visible','widget_invalidate_force')
             self.record_syscalls(); self.byte(syms['g_backlight_status'],1)
-            self.views=[self.node('view',f'v{v}',[self.node('button','key:backspace'),self.node('button','action')]) for v in range(3)]
-            panel=self.node('pages',pages,self.views); self.nodes[panel]['active']=2
-            keyboard=self.node('keyboard',kb,[panel]); self.im=self.alloc(0x40); self.edit=self.node('edit','q2_edit',text='ab'); self.word(self.im+O['IM_WIDGET'],self.edit)
+            tree=lambda n: self.node(n[0],n[2].get('name',''),[tree(c) for c in n[3]])
+            keyboard=tree(decode((B/'ui/kb_default_t9.bin').read_bytes())); panel=named(self,keyboard,'panel'); self.nodes[panel]['active']=page
+            self.view=self.nodes[panel]['children'][page]; self.im=self.alloc(0x40); self.edit=self.node('edit','q2_edit',text='ab'); self.word(self.im+O['IM_WIDGET'],self.edit)
             self.nodes[self.wm]=dict(type='window_manager',name='',children=[keyboard],visible=1); self.top=keyboard
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,'')
@@ -2409,12 +2409,12 @@ if is_m1plus:
             self.queue.append(k); self.calls=[]
             self.call(address=payload_syms['typing_poll'],args=(1,0,0,0),gap=0,count=2_000_000,clear=False)
             return self.calls
-    for kb,pages in (('kb_default_t9','kb_t9cn'),('kb_ascii_t9','pages')):
-        t=TypingMachine(kb,pages); c=t.send(ord('A'))
+    for kb in range(5):  # lower, upper, symnum, symbol and chinese
+        t=TypingMachine(kb); c=t.send(ord('A'))
         assert t.bound==['/run/q2-typing'] and [t.text(x[2]) for x in c if x[0]=='input_method_commit_text']==['A'],(kb,t.bound,c)
-        for key,i in ((8,0),(13,1)):  # Backspace, Done: the key of the page shown
+        for key,name in ((8,'key:backspace'),(13,'action')):  # Backspace, Done: the key of the page shown
             c=t.send(key); clicked=[x[3] for x in c if x[0]=='pointer_event_init']
-            assert clicked==[t.nodes[t.views[2]]['children'][i]],(kb,key,c)
+            assert clicked==[named(t,t.view,name)]!=[0],(kb,key,c)
         c=t.send(5); assert [x[1:3] for x in c if x[0]=='edit_set_cursor']==[(t.edit,2)],(kb,c)  # Ctrl-E: the text's end
         c=t.send(27); assert [x[1:3] for x in c if x[0]=='input_method_request']==[(t.im,0)],(kb,c)  # Esc: the box left
         passed()
@@ -32796,28 +32796,65 @@ assert m.call(address=peq_local['e3_touch'],args=(0,m.event,0,0),event_type=O['E
 assert m.get(e3_at+16)==E3_PRESETS and m.get(ui_at+76)==ADVANCED and m.get(ui_at+88)==1  # ui.tab, ui.from_simple (after 1.9.2's ui.channel)
 passed()
 
-# A Frequency or Q edit's keyboard opens on its digits (peq_ui.c numbers). V2.3's two keyboards have no "panel" or
-# "symnum": each one's pages widget is its first child, and the digits page is "number", which types every character
-# the fields take.
+# A Frequency or Q edit's keyboard opens on its digits (peq_ui.c numbers), which type every character the fields take.
 if is_m1plus:
-    def kb_text(n):
-        out=n[2].get('name','')[4:] if n[2].get('name','').startswith('opt:') else n[2].get('text','')
-        return out+''.join(kb_text(c) for c in n[3] if len(out)==0)
-    class DigitsMachine(Machine):
+    class DigitsMachine(LoadPlain):
         def hook(self,u,address,size,unused):
             if self.handlers.get(address)=='input_method': return self.returns(self.im)
             return super().hook(u,address,size,unused)
-    for kb,pages in (('kb_default_t9','kb_t9cn'),('kb_ascii_t9','pages')):
-        first=decode(subprocess.check_output(['unsquashfs','-cat',str(B/'rootfs.squashfs'),
-                                              f'release/assets/default/raw/ui/{kb}.bin']))[3][0]
-        number=[c for c in first[3] if c[2].get('name')=='number']
-        assert (first[0],first[2].get('name'))==('pages',pages) and len(number)==1,(kb,first[:3])
-        assert set('0123456789.-')<=set(''.join(kb_text(c) for c in number[0][3])),kb
-        m=DigitsMachine(); m.mock('input_method','pages_set_active_by_name','edit_set_select','text_edit_set_select','widget_get_text_utf8')
-        panel=m.node('pages',pages); root=m.node('keyboard',kb,[panel,m.node('candidates')])
-        m.im=m.alloc(0x40); edit=m.node('edit','q2_edit'); m.word(m.im+O['IM_WIDGET'],edit); m.word(m.im+O['IM_KEYBOARD'],root)
-        m.word(ui_at+8,edit); m.call(address=peq_local['numbers'],args=(0,0,0,0),gap=0)
-        assert [(c[1],m.text(c[2])) for c in m.calls if c[0]=='pages_set_active_by_name']==[(panel,'number')],(kb,m.calls)
+    m=DigitsMachine(); m.mock('input_method','pages_set_active_by_name','edit_set_select','text_edit_set_select','widget_get_text_utf8')
+    root=asset_tree(m,'kb_default_t9.bin'); panel=named(m,root,'panel')
+    assert set('0123456789.')<={m.nodes[k].get('name') for r in m.nodes[named(m,panel,'symnum')]['children'] for k in m.nodes[r]['children']}
+    m.im=m.alloc(0x40); edit=m.node('edit','q2_edit'); m.word(m.im+O['IM_WIDGET'],edit); m.word(m.im+O['IM_KEYBOARD'],root)
+    m.word(ui_at+8,edit); m.call(address=peq_local['numbers'],args=(0,0,0,0),gap=0)
+    assert [(c[1],m.text(c[2])) for c in m.calls if c[0]=='pages_set_active_by_name']==[(panel,'symnum')],m.calls
+    passed()
+
+# Every text box gets the one keyboard: V2.3's edits name kb_default_t9, or none, or kb_ascii_t9 (the password boxes, and
+# New Playlist's by the saved language), and the payload's name the first. Another window's name is left alone.
+if is_m1plus:
+    for name,want in (('kb_default_t9','kb_default_t9'),('kb_ascii_t9','kb_default_t9'),('search_page','search_page')):
+        m=LoadPlain(); ui_loaded(m,name,m.node('window','x',[]))
+        assert [m.text(c[1]) for c in m.calls if c[0]=='stock_ui_load']==[want],(name,m.calls)
+    ui='release/assets/default/raw/ui/'; boxes=set()
+    listed=subprocess.check_output(['unsquashfs','-l','-d','',str(B/'rootfs.squashfs'),ui],text=True)
+    for page in re.findall(r'^/'+ui+r'(.+\.bin)$',listed,re.M):
+        todo=[decode(subprocess.check_output(['unsquashfs','-cat',str(B/'rootfs.squashfs'),ui+page]))]
+        while todo:
+            n=todo.pop(); todo+=n[3]
+            if n[0]=='edit': boxes.add((n[2].get('keyboard'),n[2].get('input_type')))
+    assert {k for k,_ in boxes}=={None,'kb_default_t9','kb_ascii_t9'} and {t for _,t in boxes}=={None,'text','password'},boxes
+    passed()
+
+# The built keyboard's space, held 400 ms and slid, moves the text's cursor and types nothing (kb_cursor.c); a short press
+# is V2.3's own space. The key has no repeat, or V2.3's button would click at 300 ms, before the hold is one.
+if is_m1plus:
+    class TrackpadMachine(DigitsMachine):
+        def __init__(self):
+            super().__init__(); self.im=self.alloc(0x40); self.edit=self.node('edit','search_edit',text='Blue Train'); self.cursor=10; self.opacity=255; self.aborts=0
+            self.word(self.im+O['IM_WIDGET'],self.edit); self.word(self.edit+O['EDIT_MODEL'],self.alloc(16))
+            self.mock('input_method','text_edit_get_cursor','edit_set_cursor','text_edit_set_select','text_edit_set_caret_visible','widget_set_opacity','widget_dispatch_event_to_target_recursive')
+            self.kb=asset_tree(self,'kb_default_t9.bin'); ui_loaded(self,'kb_ascii_t9',self.kb)
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address); b=u.reg_read(REGS[1])
+            if name=='text_edit_get_cursor': return self.returns(self.cursor)
+            if name=='edit_set_cursor': self.cursor=b
+            if name=='widget_set_opacity' and self.nodes[u.reg_read(REGS[0])].get('name')=='panel': self.opacity=b
+            if name=='widget_dispatch_event_to_target_recursive': self.aborts+=self.get(b+O['EVENT_TYPE'])==O['EVT_POINTER_ABORT']
+            return super().hook(u,address,size,unused)
+        def send(self,w,kind,x):
+            assert O['EVENT_X']==O['EVENT_KEY']  # a pointer event's x is where call() writes a key's code
+            return [self.call(x,address=f,args=(ctx,self.event,0,0),event_type=kind,gap=0) for k,f,ctx in list(self.nodes[w].get('handlers',[])) if k==kind]
+    DOWN,MOVE,UP=(O[n] for n in ('EVT_POINTER_DOWN','EVT_POINTER_MOVE_BEFORE','EVT_POINTER_UP_BEFORE'))
+    for page in ('lower','upper','symnum','symbol','chinese'):
+        m=TrackpadMachine(); space=named(m,named(m,m.kb,page),'space')
+        assert 'repeat' not in m.nodes[space]['asset'],page
+        assert m.nodes[named(m,named(m,m.kb,page),'key:backspace')]['asset']['repeat']=='300',page
+        assert m.send(space,DOWN,240)==[0],page
+        m.advance(200); assert m.send(m.kb,MOVE,238)==[0] and m.send(m.kb,UP,238)==[0] and (m.cursor,m.opacity,m.aborts)==(10,255,0),page
+        m.send(space,DOWN,240); m.advance(500); assert m.opacity<128,page
+        assert m.send(m.kb,MOVE,210)==[11] and m.cursor==7 and m.send(m.kb,MOVE,230)==[11] and m.cursor==9,(page,m.cursor)
+        assert m.send(m.kb,UP,230)==[11] and (m.opacity,m.aborts)==(255,1),page  # the press ends as an abort: no space
     passed()
 
 # V2.3's edit sends EVT_VALUE_CHANGED at every blur, changed or not, and a tap on it ends in one; the Q2's sends it for

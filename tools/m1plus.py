@@ -13,7 +13,7 @@ from build import (BTCTL_SHA, ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECOR
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
                    PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, WIFI_RESCAN, CJK, ENGLISH, ENGLISH_IN,
-                   LABELS, relabel, PIXEL_LEAVES, check_words, got, patch_pinyin, patch_sort_digits, CUE_SORT_PATHS, SORT_DIGITS, j, jal)
+                   T9_H, T9_PAGES, T9_ROWS, LABELS, relabel, PIXEL_LEAVES, check_words, got, patch_pinyin, patch_sort_digits, CUE_SORT_PATHS, SORT_DIGITS, j, jal)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = 'eddbec78d1994e64973461fe46ebcfad5022a448bde529fd0cbadbf6e183aef4'
@@ -2522,8 +2522,7 @@ def compile_helper(out, cat, src, name, rels):
 
 # V2.3's UI pages in English as the Q2's are (build.py english_ui, with tr_text so a language pack reaches them): the
 # texts build.py's tables lack, each in V2.3's own en_US.bin words for the row where it has them (upstream's LABELS
-# rename where the key is the Q2's too), else plain English. V2.3's two T9 keyboards take the Q2's renames (M1_KEYS): 中
-# is the case toggle, so the pinyin page is never reached, 英 reads abc, and the full-width punctuation keys type ASCII.
+# rename where the key is the Q2's too), else plain English. V2.3's two T9 keyboards are rebuilt (t9_keyboard).
 M1_ENGLISH = {
     **ENGLISH, '这是我的歌曲': 'Title', '添加到播放列表': 'Add to Playlist', '添加到我的最爱': 'Add To Favorites',
     '自动关机': 'Shutdown', '下一曲键退出': 'Press Next to exit', 'USB DAC供电开关': 'USB DAC Charging',
@@ -2551,9 +2550,7 @@ M1_ENGLISH = {
     'USB已连接': 'USB Connected',
     # V2.3's playlist sort dialog, in its en_US.bin words (title_sort, sort_alphabet, playlist_sort_time)
     '排序方式': 'List sort order', '首字母排序': 'Alphabetical', '添加时间排序': 'Time added'}
-M1_ENGLISH_IN = {**ENGLISH_IN, 'systemset/lighttime_page.bin': {'常亮': 'Off'},  # Screen Off: never (powerm_lighton)
-                 'kb_default_t9.bin': {'中': 'abc', '《》': '«»', '英': 'abc', '，': ',', '。？！': '.?!'},
-                 'kb_ascii_t9.bin': {'《》': '«»'}}
+M1_ENGLISH_IN = {**ENGLISH_IN, 'systemset/lighttime_page.bin': {'常亮': 'Off'}}  # Screen Off: never (powerm_lighton)
 # V2.3's Wi-Fi File Transfer page: its title label shows the whole title (V2.3's length cuts it at 17 characters),
 # and its instruction scrolls when a language's line is wider than the screen, as the Q2's (wifits_info1) does.
 def wifitransport_page(data):
@@ -2607,6 +2604,53 @@ def tidal_playingmore_dialog(data):
         row.update({f'style:{state}:bg_color': '#00000000' for state in ('normal', 'over', 'disable', 'focused')})
     return encode(root)
 
+# V2.3's T9 keyboard rebuilt with upstream's pages, names and four rows (build.py T9_PAGES), so the shared code
+# (kb_cursor.c, language.c, typing.c, peq_ui.c) finds its widgets: the strip is candidates, hidden, the pages panel, over
+# the whole window. The strip comes first and in the window's grey, as upstream's: V2.3 shows it again at each letter
+# (0x6024dc), under the keys then. A key is upstream's in V2.3's own look (kb_ascii_t9's two styles, texts for the page
+# keys and OK, pictures for delete and space), a page's first row setting its columns and a shorter last row's space
+# filling them. Space has no repeat: held, it is the trackpad (kb_cursor.c). ringnav_ui_load opens this one for
+# kb_ascii_t9 too, whose file is the same.
+M1_T9, M1_T9_W, M1_T9_GAP = ('kb_default_t9.bin', 'kb_ascii_t9.bin'), 320, 2
+M1_T9_KEYS = {'keyboard_del': ('key:backspace', ''), 'keyboard_space': ('space', ''), 'keyboard_enter': ('action', 'OK'),
+              'keyboard_lower': ('page:upper', 'ABC'), 'keyboard_upper': ('page:lower', 'abc')}
+M1_T9_IMAGES = {'key:backspace': 'kb_del', 'space': 'kb_space'}
+
+
+def t9_keyboard(data):
+    from ipod import decode, encode
+    root = decode(data)
+    check(encode(root) == data and root[1] == [0, 219, 100, 261] and [n[2].get('name') for n in root[3]] ==
+          ['kb_t9cn', 'can_didates'] and [n[2].get('name') for n in root[3][0][3]] ==
+          ['number', 'symbols', 'lower', 'upper', 'chinese'], 'Unexpected T9 keyboard')
+    panel, strip = root[3]
+    lang = {page[2]['name']: page[2]['lang'] for page in panel[3] if 'lang' in page[2]}
+
+    def key(spec, w):
+        name, text = M1_T9_KEYS.get(spec) or (spec if isinstance(spec, tuple) else (spec, spec.removeprefix('opt:')))
+        props = {'name': name, 'style': 'kb_btn1_style' if name == 'action' or name.startswith('page:') else 'kb_btn2_style'}
+        if text: props['text'] = text
+        if name == 'key:backspace': props['repeat'] = '300'
+        image = [['image', [0, 0, 100, 100], {'self_layout': 'default(x=center,y=middle,w=100%,h=100%)', 'draw_type': 'icon',
+                                              'image': M1_T9_IMAGES[name]}, []]] if name in M1_T9_IMAGES else []
+        return ['button', [0, 0, w, 0], props, image]
+
+    def row(y, keys, columns):
+        each, left = divmod(M1_T9_W - M1_T9_GAP * (columns + 1), columns)
+        widths = [each + (i < left) for i in range(columns)]
+        widths[len(keys) - 1:] = [sum(widths[len(keys) - 1:]) + M1_T9_GAP * (columns - len(keys))]
+        return ['view', [0, y, M1_T9_W, T9_H], {'children_layout': f'default(r=1,c=0,xm={M1_T9_GAP},s={M1_T9_GAP})'},
+                [key(k, w) for k, w in zip(keys, widths)]]
+
+    panel[3] = [['view', [0, 0, 100, 100], {'self_layout': 'default(x=0,y=0,w=100%,h=100%)', 'name': name,
+                                            **({'lang': lang[name]} if name in lang else {})},
+                 [row(y, keys, len(rows[0])) for y, keys in zip(T9_ROWS, rows)]] for name, rows in T9_PAGES.items()]
+    panel[1] = [0, 0, 100, 261]
+    panel[2].update(name='panel', active='0', value='0', self_layout='default(x=0,y=0,w=100%,h=261)')
+    strip[2].update({'name': 'candidates', 'visible': 'false', 'style:normal:bg_color': root[2]['style:normal:bg_color']})
+    root[3] = [strip, panel]
+    return encode(root)
+
 M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page,  # V2.3 page -> its edit, before english_ui
             'dialog/playlist_sort_dialog.bin': playlist_sort_dialog,
             'dialog/playmore_dialog.bin': lambda data: clear_rows(data, 'listitem', '#000000', 29),
@@ -2614,24 +2658,16 @@ M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page,  # V2.3 page
             'systemset/rippingset_page.bin': lambda data: clear_rows(data, ('listitem0', 'item_timeask'), '#000000', 10),
             'dialog/playqueue_dialog.bin': lambda data: clear_rows(data, 'btn_table_row', '#141414', 4),
             'tidal/tidal_playingmore_dialog.bin': tidal_playingmore_dialog,
-            'hifi/userlogin_page.bin': userlogin_page}
-M1_KEYS = {'kb_default_t9.bin': {'opt:《》': 'opt:«»', '，': ',', 'opt:。？！': 'opt:.?!'},
-           'kb_ascii_t9.bin': {'opt:《》': 'opt:«»'}}
+            'hifi/userlogin_page.bin': userlogin_page, **dict.fromkeys(M1_T9, t9_keyboard)}
 
 
-def m1_english_ui(rel, data, english=M1_ENGLISH, english_in=M1_ENGLISH_IN, keys=M1_KEYS):
-    """build.py english_ui as it was before 2.0.0's keyboard (unported on the M1): rel's widgets' Chinese text in
-    English, and on a keyboard of keys its EN key a case key and its keys renamed with their text."""
+def m1_english_ui(rel, data, english=M1_ENGLISH, english_in=M1_ENGLISH_IN):
+    """build.py english_ui without the keyboards, which t9_keyboard rebuilds: rel's widgets' Chinese text in English."""
     from ipod import decode, encode, walk
     root = decode(data)
     check(encode(root) == data, f'{rel}: UI round trip differs')
-    upper = {id(n) for page in walk(root) if page[2].get('name') == 'upper' for n in walk(page)}
     for n in walk(root):
         props = n[2]
-        if rel in keys and props.get('name') == 'page:chinese':  # EN: the case toggle
-            props['name'], props['text'] = ('page:lower', 'abc') if id(n) in upper else ('page:upper', 'ABC')
-        if rel in keys and props.get('name') in keys[rel]:
-            props['name'] = keys[rel][props['name']]
         text = props.get('text', '')
         if not CJK.search(text):
             continue
@@ -2639,8 +2675,7 @@ def m1_english_ui(rel, data, english=M1_ENGLISH, english_in=M1_ENGLISH_IN, keys=
             props['text'] = text.replace('，', ', ')
         else:
             props['text'] = english_in.get(rel, {}).get(text) or english[text]
-            if rel not in keys:  # a language pack's line for it (language.c); the keyboard's keys stay
-                props['tr_text'] = props['text']
+            props['tr_text'] = props['text']  # a language pack's line for it (language.c)
     check(not any(CJK.search(n[2].get('text', '')) for n in walk(root)), f'Chinese left in {rel}')
     return encode(root)
 # V2.3's strings/en_US.bin relabelled as the Q2's is (build.py relabel): upstream's LABELS rows whose key and old value
@@ -3116,7 +3151,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         path = 'release/assets/default/raw/ui/' + rel
         original = cat(path)
         data = (m1plus_ipod.patch_asset(rel, original) if rel in m1plus_ipod.UI_ASSETS else
-                M1_PAGES[rel](original) if rel in M1_PAGES else original)
+                M1_PAGES[rel](cat('release/assets/default/raw/ui/' + M1_T9[0]) if rel in M1_T9 else original)
+                if rel in M1_PAGES else original)
         if rel in chinese:
             data = m1_english_ui(rel, data)
         if data == original:

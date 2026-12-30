@@ -21,10 +21,12 @@ from test_ipod import style_file, w
 
 
 def m1_t9():
-    label = test_build.label
-    return test_build.ui(['view', [0, 0, 1, 1], {'name': 'upper'}, [label('中', name='page:chinese')]],
-                         ['view', [0, 0, 1, 1], {'name': 'lower'}, [label('中', name='page:chinese'),
-                                                                    label('《》', name='opt:《》'), label('，', name='，')]])
+    """V2.3's kb_default_t9 as far as t9_keyboard reads it: its window, its pages' names and langs, its strip."""
+    pages = [w(name, **({'lang': lang} if lang else {})) for name, lang in
+             (('number', ''), ('symbols', ''), ('lower', 'en_us'), ('upper', ''), ('chinese', 'zh_cn'))]
+    return ['keyboard', [0, 219, 100, 261], {'name': 'kb_default_t9', 'style:normal:bg_color': '#333333'},
+            [['pages', [0, 40, 100, 221], {'name': 'kb_t9cn', 'active': '4', 'value': '2'}, pages],
+             ['candidates', [0, 0, 100, 40], {'name': 'can_didates', 'style:normal:bg_color': '#000000'}, []]]]
 
 
 def test_the_m1s_mbedtls_has_thread_support_and_its_own_cache(monkeypatch):
@@ -40,13 +42,52 @@ def test_the_m1s_mbedtls_has_thread_support_and_its_own_cache(monkeypatch):
     assert m1[0] != q2[0] and m1[1] != q2[1] and m1[2] == q2[2]
 
 
-def test_m1_english_ui_t9_key_toggles_case():
-    root = ipod.decode(m1plus.m1_english_ui('kb_default_t9.bin', ipod.encode(m1_t9())))
-    upper, lower = root[3]
-    assert upper[3][0][2] == {'text': 'abc', 'name': 'page:lower'}
-    assert lower[3][0][2] == {'text': 'ABC', 'name': 'page:upper'}
-    assert lower[3][1][2] == {'text': '«»', 'name': 'opt:«»'}
-    assert lower[3][2][2] == {'text': ',', 'name': ','}  # the keys keep no language pack line
+def test_m1_t9_keyboard_is_upstreams_in_v23s_window():
+    """Upstream's names, pages and rows, so its C finds them; the strip hidden, and under the pages, which are
+    over the whole window: V2.3 shows it again at each letter typed."""
+    root = ipod.decode(m1plus.t9_keyboard(ipod.encode(m1_t9())))
+    strip, panel = root[3]
+    assert (root[1], root[2]['name']) == ([0, 219, 100, 261], 'kb_default_t9')  # stock closes it by this name
+    assert strip[2] == {'name': 'candidates', 'visible': 'false', 'style:normal:bg_color': '#333333'}  # as the window's
+    assert (panel[1], panel[2]['name'], panel[2]['active'], panel[2]['value']) == ([0, 0, 100, 261], 'panel', '0', '0')
+    assert {p[2]['name']: p[2].get('lang') for p in panel[3]} == {
+        **dict.fromkeys(build.T9_PAGES), 'lower': 'en_us', 'chinese': 'zh_cn'}
+    named = {'keyboard_del': 'key:backspace', 'keyboard_space': 'space', 'keyboard_enter': 'action',
+             'keyboard_lower': 'page:upper', 'keyboard_upper': 'page:lower'}
+    for page, rows in zip(panel[3], build.T9_PAGES.values()):
+        assert [r[1] for r in page[3]] == [[0, y, 320, 60] for y in (4, 68, 132, 196)]
+        assert [[k[2]['name'] for k in r[3]] for r in page[3]] == [
+            [named.get(k, k[0] if isinstance(k, tuple) else k) for k in r] for r in rows]
+
+
+def test_m1_t9_rows_fill_the_screen_and_line_up():
+    pages = ipod.decode(m1plus.t9_keyboard(ipod.encode(m1_t9())))[3][1][3]
+    for page in pages:
+        ends = []
+        for row in page[3]:
+            assert row[2]['children_layout'] == 'default(r=1,c=0,xm=2,s=2)'
+            x = [2 + sum(k[1][2] + 2 for k in row[3][:i]) for i in range(len(row[3]) + 1)]
+            assert x[-1] == 320 and min(k[1][2] for k in row[3]) >= {4: 77, 5: 61}[len(page[3][0][3])], page[2]['name']
+            ends.append(x[1:-1])
+        assert all(e == ends[0][:len(e)] for e in ends)  # a short last row's keys are under the others
+
+
+def test_m1_t9_keys_repeat_only_on_delete():
+    keys = [n for n in ipod.walk(ipod.decode(m1plus.t9_keyboard(ipod.encode(m1_t9())))) if n[0] == 'button']
+    assert {k[2]['name'] for k in keys if 'repeat' in k[2]} == {'key:backspace'}  # a held space is the trackpad's
+    assert {(k[2]['name'], k[3][0][2]['image']) for k in keys if k[3]} == {('key:backspace', 'kb_del'), ('space', 'kb_space')}
+    assert all(k[2].get('text') or k[3] for k in keys)
+    assert {k[2]['name'] for k in keys if k[2]['style'] == 'kb_btn1_style'} == {
+        'action', 'page:upper', 'page:lower', 'page:symnum', 'page:symbol'}
+
+
+@pytest.mark.parametrize('change', [lambda r: r[1].__setitem__(1, 200), lambda r: r[3][0][2].update(name='panel'),
+                                    lambda r: r[3][0][3].pop(), lambda r: r[3].pop()])
+def test_m1_t9_keyboard_refuses_another_tree(change):
+    root = m1_t9()
+    change(root)
+    with pytest.raises(ValueError, match='^Unexpected T9 keyboard$'):
+        m1plus.t9_keyboard(ipod.encode(root))
 
 
 def test_m1_english_ui_other_pages_keep_their_names_and_take_a_pack_line():
