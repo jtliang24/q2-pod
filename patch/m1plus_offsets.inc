@@ -102,6 +102,8 @@
 #define ROW_LABEL_STYLE "srlabel_leftwhite21_style"
 #define ROW_CHEVRON "right_arrow"
 #define VIEW_SYSSET "sysset_scrollview"
+#define VIEW_LANGUAGE "language_scrollview"
+#define SIGN_IN "kbaddnet_dialog" /* Wi-Fi's window with a network's name to type (language.c) */
 #define VIEW_POWER "standby_scrollview" /* Idle (powermanager_page) */
 #define VIEW_DISPLAY "display_scrollview"
 #define VIEW_PLAYSET "playset_scrollview"

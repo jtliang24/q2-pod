@@ -268,6 +268,7 @@ void keyboard_rows(widget_t *view, int (*pick)(void *, event_t *)) {
 
 /* Each asset has the same root name, kb_default_t9. Only the selected pair is loaded. */
 const char *keyboard_name(void) {
+    if (M1PLUS) return "kb_default_t9"; /* the one it builds */
     int full = pod_value(POD_KB_FULL), i = keyboard_layout();
     if (!i) {
         if (language_ja()) return full ? "kb_full_kana" : "kb_kana";
@@ -329,7 +330,8 @@ const char *tr_key(const char *key) { return ringnav_locale_tr(lg.locale, key); 
  * free text starts there: a text box (input_type 0, as stock reads it at 0x6a372c). A sign-in
  * keeps the letters: a password box (kbwifipass_dialog and searchbox_dialog name kb_default_t9
  * for theirs), Wi-Fi's editwifi_dialog, whose one text box takes a network's name or its
- * password, and a card app's field (addon.c marks it _ringnav_letters).
+ * password (V2.3's: kbaddnet_dialog, a box each, and HiFi's userlogin_page), and a card app's
+ * field (addon.c marks it _ringnav_letters).
  * ponytail: stock's engine has Simplified pinyin alone (0x6b5010: zh_cn or en_us), so a
  * Traditional pack gets Simplified candidates. Japanese has kana and no kanji. Korean is an
  * explicit layout with its own composer. A box is a sign-in only by those marks: q2app has
@@ -349,11 +351,12 @@ void language_keyboard(widget_t *kb) {
     input_method_t *im = input_method();
     widget_t *box = im ? P(im, IM_WIDGET) : (void *)0; /* set before it loads (0x6a36e4) */
     if (!box || widget_get_prop_int(box, "input_type", -1) ||
-        widget_get_prop_int(box, "_ringnav_letters", 0) ||
-        !tk_strcmp(widget_get_prop_str(window_of(box), "name", ""), "editwifi_dialog"))
+        widget_get_prop_int(box, "_ringnav_letters", 0))
         return;
+    const char *window = widget_get_prop_str(window_of(box), "name", "");
+    if (!tk_strcmp(window, SIGN_IN) || (M1PLUS && !tk_strcmp(window, "userlogin_page"))) return;
     if (!lg.loaded) lang_load();
-    widget_t *panel = lg.zh || lg.ja ? widget_lookup(kb, "panel", 1) : 0,
+    widget_t *panel = lg.zh || (lg.ja && !M1PLUS) ? widget_lookup(kb, "panel", 1) : 0,
              *upper = panel ? widget_lookup(kb, "upper", 1) : 0,
              *key = upper ? widget_lookup(upper, "page:lower", 1) : 0; /* the arrow */
     if (!key) return;
@@ -515,7 +518,7 @@ static void page_row(widget_t *view, int i, const char *name, int on) {
  * card's, the one in use ticked, as Theme's rows are. */
 int ringnav_language(widget_t *win, void *ctx) {
     int result = stock_language_trampoline(win, ctx);
-    widget_t *view = win ? widget_lookup(win, "scroll_view_language", 1) : (void *)0;
+    widget_t *view = win ? widget_lookup(win, VIEW_LANGUAGE, 1) : (void *)0;
     if (!view) return result;
     language_offered();
     widget_destroy_children(view);

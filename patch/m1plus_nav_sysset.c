@@ -12,7 +12,7 @@
 #define SYSSET_OTHER                                                                               \
     ((const char *)3) /* a row matching no role (a later firmware's, or sset_prove) */
 static const char *const sysset_ids[] = {
-    "system_language" /* 0 Language, hidden */,
+    "system_language" /* 0 Language, hidden without a pack */,
     "sset_wifiset" /* 1 Wireless */,
     "sset_netservice" /* 2 Network */,
     "sset_display" /* 3 Display */,
@@ -88,19 +88,19 @@ static void sysset_ipod_order(void *view) {
  * (m1plus_nav_display.c), where Double Tap to Turn On is too. Appearance's row opens Display's
  * Appearance page (2.0.7). */
 int ringnav_systemset(void *win, void *ctx) {
-    /* V2.3's rows whose roles are other pages' rows now, and Language, as the Q2's (1.8.4): Q2
-     * Pod's pages and labels are English only, so V2.3's other languages read half-blank; hidden
-     * until they are translated (docs/internals.md, English). */
-    static const char *const hidden[] = { "system_language", "sset_carmode", "sset_keylock",
-                                          "sset_doublewake", "sset_tswake" };
+    /* V2.3's rows whose roles are other pages' rows now, and Language, last here, unless the card
+     * has a language pack's tables, which its page lists (language.c), as the Q2's. */
+    static const char *const hidden[] = { "sset_carmode", "sset_keylock", "sset_doublewake",
+                                          "sset_tswake", "system_language" };
     int result = stock_systemset_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, VIEW_SYSSET, 1) : (void *)0;
     if (!view) return result;
     display_link(view, ICON_DISPLAY, DISPLAY_APPEARANCE);
     display_link(view, ICON_FOLDERJUMP, DISPLAY_CONTROLS);
     sysset_ipod_order(view);
+    unsigned hide = sizeof hidden / sizeof *hidden - (language_offered() > 0);
     for (unsigned i = 0, n = widget_count_children(view); i < n; ++i)
-        for (unsigned k = 0; k < sizeof hidden / sizeof *hidden; ++k)
+        for (unsigned k = 0; k < hide; ++k)
             if (draws_image(widget_get_child(view, i), hidden[k], 0))
                 widget_set_visible(widget_get_child(view, i), 0, 0);
     return result;

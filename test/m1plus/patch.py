@@ -8712,6 +8712,12 @@ assert len(cards)==8 and cards[2]=='btn_coverflow', cards
 home_hook=HOOKS['home_page_init']
 assert struct.unpack_from('<I',demo,fileoff(demo,home_hook[0]))[0]==j(payload_syms['coverflow_home'])
 passed()
+def locale(m,table='en_US.bin'):
+    """m with V2.3's locale in use, its table the build's: a tr_text key has its text from here (language.c tr_key)."""
+    data=(B/table).read_bytes(); at=m.alloc(len(data)); m.u.mem_write(at,data)
+    info,held=m.alloc(0x40),m.alloc(0x40); m.word(info+0xc,held); m.word(held+0x2c,at)  # as locale_info_tr reads them (0x65cfe0)
+    assert m.text(m.call(address=HOOKS['locale_info_tr'][0],args=(info,m.string('gain_low'),0,0),gap=0))=='Low'
+    return m
 def asset_tree(m,path):
     """A built UI asset as mock widgets, the window's parent the window manager, with what the payload
     reads: type, name, visible, enable, geometry and, for a scroll view, its content height and the
@@ -26344,7 +26350,7 @@ if is_m1plus:
         m.handlers[O['LIST_VIEW_LAYOUT']]='stock_list_layout'; assert lay(m,view)==0
         return m,view
     def m1_page(hook,view_name,window,sub=0):
-        m=settings_page(hook,view_name,sub=sub,cls=RowMachine,mock=('widget_resize',),stock_rows=4 if hook=='display' else 2)[0]
+        m=locale(settings_page(hook,view_name,sub=sub,cls=RowMachine,mock=('widget_resize',),stock_rows=4 if hook=='display' else 2)[0])
         for r in m.nodes[m.settings_view]['children']: m.word(r+O['W_H'],0); m.word(r+O['W_W'],0)  # V2.3's are made 0x0
         return laid(m,m.settings_view,window)
     def m1_stock_list(window,texts,labelled=()):  # rows V2.3 built: a label at 12,20 each, their click V2.3's
@@ -27714,7 +27720,7 @@ class LevelMachine(QueueMachine):
     def poll(self): self.call(address=payload_syms['headset_eq_poll'],args=(0,0,0,0),gap=500); return self.level(FEED),self.level(LIFT)
 FEED,LIFT='/tmp/q2crossfeed','/tmp/q2nightlisten'
 def level_page(sub,config={}):
-    out=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15,cls=LevelMachine,sub=sub)
+    out=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15,cls=LevelMachine,sub=sub); locale(out[0])
     out[0].byte(syms['g_headset_output'],0); out[0].byte(syms['g_po_status'],1); return out  # 3.5 mm, its plug in
 if is_m1plus:
     for sub,title,key,names,icon,path in ((PLAY_CHANNELS,'Crossfeed','CROSSFEED',('Off','Low','Medium','High'),'pset_balance',FEED),
@@ -31035,7 +31041,6 @@ if is_m1plus:
     assert m.files=={**CARD_PACK,'/mnt/data/q2-font.ttf':PACK_TTF},sorted(m.files)
     m.toasts=[]; m.call(address=payload_syms['keyboard_fonts'],args=(0,0,0,0),gap=0)
     assert [m.text(c[2]+8) for c in m.calls if c[0]=='navigator_to_with_context']==['Language fonts installed'],m.calls; passed()
-if is_m1plus: not_ported('1.9.1 Languages: the Language row and page, a pack\'s texts (locale_info_tr, systemset_language_page_init)')
 # Q2 only: the wheel's centre press on Boot to.
 if not is_m1plus:
     # Wheel centre reaches Boot to through the existing selection/dispatch path.
@@ -31063,64 +31068,70 @@ if not is_m1plus:
             f,ctx=m.handler(b,O['EVT_CLICK']); assert m.nodes[m.nodes[b]['children'][1]]['text']==key and m.nodes[m.nodes[b]['children'][0]]['image']==key
             m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and m.opened[-1]==(page,None),key
         passed()
-    # Language: a card app whose q2app says lang=1 shows the row; its page lists English and each table by its own name, the
-    # one in use ticked; a pick copies the table to /mnt/data, names it in config.ini and restarts, and the next start's
-    # texts are its, by key and English, Q2 Pod's own by English alone.
-    LANG_COPY='/mnt/data/q2-lang-de.tsv'
-    LANG_CARD={'/mnt/mmc/.langs/q2app':b'name=Languages\nhidden=1\nlang=1\n',
-               '/mnt/mmc/.langs/lang/de.tsv':'# Deutsch\nmsg_saved\tSaved\tGespeichert\nRestart to apply?\tRestart to apply?\tNeu starten?\n'.encode()}
-    class LangMachine(BootMachine):
-        answer=10  # the confirm's OK
-        stock={'msg_saved':'Saved','msg_gone':'Gone'}  # stock's en_US table; any other key comes back as itself
-        def hook(self,u,address,size,unused):
-            if address==syms['navigator_to_with_context'] and self.text(u.reg_read(REGS[0]))=='dialog/confirminfo_dialog':
-                self.opened.append(('dialog/confirminfo_dialog',self.text(u.reg_read(REGS[1])+8))); self.returns(self.answer); return
-            if address==int(manifest['patch_symbols']['stock_locale_tr_trampoline'],16):
-                key=u.reg_read(REGS[1]); self.returns(self.string(self.stock[self.text(key)]) if self.text(key) in self.stock else key); return
-            return super().hook(u,address,size,unused)
-    def lang_machine(files=LANG_CARD,config={}):
-        m=LangMachine(dict(files)); m.config.update(config); m.restack=True
-        m.mock('fflush@GLIBC_2.0','fsync@GLIBC_2.0','fileno@GLIBC_2.0','unlink@GLIBC_2.0')
-        m.scope_tree={'/mnt/mmc':[('.langs',4),('.other',4)],'/mnt/mmc/.langs/lang':[('de.tsv',8),('notes.txt',8)]}
-        m.handlers[payload_syms['stock_reboot_trampoline']]='stock_reboot'  # past ringnav_reboot's save
-        for hook in ('systemset','language'):
-            m.handlers[int(manifest['patch_symbols'][f'stock_{hook}_trampoline'],16)]='stock_'+hook
-        return m
-    def lang_page(m):
-        stock=[m.entry(0) for _ in range(12)]
-        view=m.node('scroll_view','scroll_view_language',stock.copy())
-        m.top=m.node('window','language_page',[m.node('list_view','list_view_language',[view])])
-        assert m.call(address=HOOKS['systemset_language_page_init'][0],args=(m.top,5,0,0),gap=0)==0 and m.calls[0][:3]==('stock_language',m.top,5)
-        buttons=[m.nodes[r]['children'][0] for r in m.nodes[view]['children']]
-        assert not set(m.nodes[view]['children'])&set(stock)
-        return buttons,[(m.nodes[m.nodes[b]['children'][0]]['image'],m.nodes[m.nodes[b]['children'][1]]['text']) for b in buttons]
-    for files,shown in ((LANG_CARD,1),({k:v for k,v in LANG_CARD.items() if k.endswith('q2app')},0),({},0)):
-        m=lang_machine(files)
-        entries=[m.entry(0) for _ in range(10)]
-        view=m.node('scroll_view','scroll_view_sysset',entries.copy())
-        m.top=m.node('window','sysset_page',[m.node('list_view','list_view_sysset',[view])])
-        assert m.call(address=HOOKS['systemset_sysset_page_init'][0],args=(m.top,5,0,0),gap=0)==0
-        assert m.nodes[entries[0]]['visible']==shown,files; passed()
-    m=lang_machine(); buttons,rows=lang_page(m)
-    assert rows==[('select','English'),('unselect','Deutsch')],rows  # notes.txt no table, .other no q2app
-    f,ctx=m.handler(buttons[0],O['EVT_CLICK']); m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
-    assert not m.opened and not any(c[0]=='stock_reboot' for c in m.calls)  # English is in use: nothing
-    m.answer=0; f,ctx=m.handler(buttons[1],O['EVT_CLICK']); m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
-    assert m.opened==[('dialog/confirminfo_dialog','Restart to apply?')] and LANG_COPY not in m.files and 'LANG' not in m.config  # Cancel
-    m.answer=10; m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
-    assert m.files[LANG_COPY]==LANG_CARD['/mnt/mmc/.langs/lang/de.tsv'] and m.config['LANG']=='de' and any(c[0]=='stock_reboot' for c in m.calls)
-    assert LANG_COPY+'.new' not in m.files; passed()
-    # The next start, the card gone: stock's texts by key and English, Q2 Pod's by English; a text without a line, or
-    # whose English changed, stays English.
-    m=lang_machine({LANG_COPY:LANG_CARD['/mnt/mmc/.langs/lang/de.tsv']},{'LANG':'de'}); m.scope_tree={}
-    m.handlers[int(manifest['patch_symbols']['stock_locale_tr_trampoline'],16)]='stock_locale_tr'
-    stock_tr=lambda key: m.text(m.call(address=HOOKS['locale_info_tr'][0],args=(0x1234,m.string(key),0,0),gap=0))
-    assert [stock_tr(k) for k in ('msg_saved','msg_gone','asset English')]==['Gespeichert','Gone','asset English']
-    assert m.text(m.call(address=payload_syms['tr'],args=(m.string('Restart to apply?'),0,0,0),gap=0))=='Neu starten?'
-    other=m.string('Cancel'); assert m.call(address=payload_syms['tr'],args=(other,0,0,0),gap=0)==other  # the same pointer
-    m.stock={'msg_saved':'Saved!'}; assert stock_tr('msg_saved')=='Saved!'  # stock's English changed: its line no longer fits
-    buttons,rows=lang_page(m); assert rows==[('unselect','English')],rows; passed()  # no card, no row to reach it by
-    print('Languages: the row with a pack, the page, a pick, Cancel, the copy at the next start passed.')
+# Language: a card app whose q2app says lang=1 shows the row; its page lists English and each table by its own name, the
+# one in use ticked; a pick copies the table to /mnt/data, names it in config.ini and restarts, and the next start's
+# texts are its, by key and English, Q2 Pod's own by English alone.
+LANG_COPY='/mnt/data/q2-lang-de.tsv'
+LANG_CARD={'/mnt/mmc/.langs/q2app':b'name=Languages\nhidden=1\nlang=1\n',
+           '/mnt/mmc/.langs/lang/de.tsv':'# Deutsch\nmsg_saved\tSaved\tGespeichert\nRestart to apply?\tRestart to apply?\tNeu starten?\n'.encode()}
+class LangMachine(BootMachine):
+    answer=10  # the confirm's OK
+    stock={'msg_saved':'Saved','msg_gone':'Gone'}  # stock's en_US table; any other key comes back as itself
+    def hook(self,u,address,size,unused):
+        if address==syms['navigator_to_with_context'] and self.text(u.reg_read(REGS[0]))=='dialog/confirminfo_dialog':
+            self.opened.append(('dialog/confirminfo_dialog',self.text(u.reg_read(REGS[1])+8))); self.returns(self.answer); return
+        if address==int(manifest['patch_symbols']['stock_locale_tr_trampoline'],16):
+            key=u.reg_read(REGS[1]); self.returns(self.string(self.stock[self.text(key)]) if self.text(key) in self.stock else key); return
+        return super().hook(u,address,size,unused)
+def lang_machine(files=LANG_CARD,config={}):
+    m=LangMachine(dict(files)); m.config.update(config); m.restack=True
+    m.mock('fflush@GLIBC_2.0','fsync@GLIBC_2.0','fileno@GLIBC_2.0','unlink@GLIBC_2.0')
+    m.scope_tree={'/mnt/mmc':[('.langs',4),('.other',4)],'/mnt/mmc/.langs/lang':[('de.tsv',8),('notes.txt',8)]}
+    m.handlers[payload_syms['stock_reboot_trampoline']]='stock_reboot'  # past ringnav_reboot's save
+    for hook in ('systemset','language'):
+        m.handlers[int(manifest['patch_symbols'][f'stock_{hook}_trampoline'],16)]='stock_'+hook
+    return m
+def lang_page(m):
+    stock=[m.entry(0) for _ in range(12)]
+    view=m.node('scroll_view',NAMES['VIEW_LANGUAGE'],stock.copy())
+    m.top=m.node('window','language_page',[m.node('list_view','list_view_language',[view])])
+    assert m.call(address=HOOKS['systemset_language_page_init'][0],args=(m.top,5,0,0),gap=0)==0 and m.calls[0][:3]==('stock_language',m.top,5)
+    buttons=[r if is_m1plus else m.nodes[r]['children'][0] for r in m.nodes[view]['children']]  # V2.3's row is its own button
+    assert not set(m.nodes[view]['children'])&set(stock)
+    if is_m1plus:  # its label before its tick
+        def part(b,kind): return next(m.nodes[c] for c in m.nodes[b]['children'] if m.nodes[c]['type']==kind)
+        return buttons,[(part(b,'image')['image'].removesuffix('ed'),part(b,'hscroll_label')['text']) for b in buttons]
+    return buttons,[(m.nodes[m.nodes[b]['children'][0]]['image'],m.nodes[m.nodes[b]['children'][1]]['text']) for b in buttons]
+for files,shown in ((LANG_CARD,1),({k:v for k,v in LANG_CARD.items() if k.endswith('q2app')},0),({},0)):
+    m=lang_machine(files)
+    entries,kids=sysset_page(m)
+    assert m.nodes[entries[0]].get('visible',1)==shown,files
+    # M1 Plus: the row's place among those shown, after Date & Time as the Q2's, and no other row's place or show changed
+    if is_m1plus:
+        on=[SYSSET_V21[entries.index(k)] for k in kids if k in entries and m.nodes[k].get('visible',1)]
+        assert on==['sset_wifiset','sset_netservice','sset_display','sset_powermanager','system_time',*(['system_language']*shown),
+                    'system_scrotate','sset_theme','system_update','system_reset','system_formatcard','sset_prove','sset_about'],on
+    passed()
+m=lang_machine(); buttons,rows=lang_page(m)
+assert rows==[('select','English'),('unselect','Deutsch')],rows  # notes.txt no table, .other no q2app
+f,ctx=m.handler(buttons[0],O['EVT_CLICK']); m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+assert not m.opened and not any(c[0]=='stock_reboot' for c in m.calls)  # English is in use: nothing
+m.answer=0; f,ctx=m.handler(buttons[1],O['EVT_CLICK']); m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+assert m.opened==[('dialog/confirminfo_dialog','Restart to apply?')] and LANG_COPY not in m.files and 'LANG' not in m.config  # Cancel
+m.answer=10; m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+assert m.files[LANG_COPY]==LANG_CARD['/mnt/mmc/.langs/lang/de.tsv'] and m.config['LANG']=='de' and any(c[0]=='stock_reboot' for c in m.calls)
+assert LANG_COPY+'.new' not in m.files; passed()
+# The next start, the card gone: stock's texts by key and English, Q2 Pod's by English; a text without a line, or
+# whose English changed, stays English.
+m=lang_machine({LANG_COPY:LANG_CARD['/mnt/mmc/.langs/lang/de.tsv']},{'LANG':'de'}); m.scope_tree={}
+m.handlers[int(manifest['patch_symbols']['stock_locale_tr_trampoline'],16)]='stock_locale_tr'
+stock_tr=lambda key: m.text(m.call(address=HOOKS['locale_info_tr'][0],args=(0x1234,m.string(key),0,0),gap=0))
+assert [stock_tr(k) for k in ('msg_saved','msg_gone','asset English')]==['Gespeichert','Gone','asset English']
+assert m.text(m.call(address=payload_syms['tr'],args=(m.string('Restart to apply?'),0,0,0),gap=0))=='Neu starten?'
+other=m.string('Cancel'); assert m.call(address=payload_syms['tr'],args=(other,0,0,0),gap=0)==other  # the same pointer
+m.stock={'msg_saved':'Saved!'}; assert stock_tr('msg_saved')=='Saved!'  # stock's English changed: its line no longer fits
+buttons,rows=lang_page(m); assert rows==[('unselect','English')],rows; passed()  # no card, no row to reach it by
+print('Languages: the row with a pack, the page, a pick, Cancel, the copy at the next start passed.')
 print('Boot settings: conditional row/order, restart, card removal and failed atomic writes passed.')
 
 if 'AUDIO_EXTENSION_CALLS' in SITES:
@@ -32863,6 +32874,45 @@ if is_m1plus:
             n=todo.pop(); todo+=n[3]
             if n[0]=='edit': boxes.add((n[2].get('keyboard'),n[2].get('input_type')))
     assert {k for k,_ in boxes}=={None,'kb_default_t9','kb_ascii_t9'} and {t for _,t in boxes}=={None,'text','password'},boxes
+    passed()
+
+# The built keyboard under a language pack (language.c language_keyboard). A Chinese one's opens on its pinyin page for a
+# search or free text, V2.3's strip over the keys and every row under it on the panel, OK's too; a Japanese one's is the
+# same keyboard as without a pack, as kb_kana isn't built. A sign-in keeps the letters in any language: a password box
+# (input_type 1), Wi-Fi's Add Network, HiFi's account and a card app's field.
+if is_m1plus:
+    class LangKeyboard(UiLoad,LangMachine):
+        def hook(self,u,address,size,unused):
+            if self.handlers.get(address)=='input_method': return self.returns(self.im)
+            return super().hook(u,address,size,unused)
+    def lang_keyboard(code,window='search_page',**box):
+        """The keyboard a box in window opens with code's pack in use: (machine, its tree, the page it turned to, its lang)."""
+        m=LangKeyboard({} if not code else {f'/mnt/data/q2-lang-{code}.tsv':b'# x\nmsg_saved\tSaved\tx\n'}); m.config['LANG']=code
+        m.mock('input_method','pages_set_active_by_name','input_method_set_lang','widget_set_self_layout_params')
+        edit=m.node('edit','edit'); m.nodes[edit].update({'input_type':0,**box}); win=m.node('window',window,[edit]); m.word(edit+O['W_PARENT'],win); m.word(win+O['W_PARENT'],m.wm)
+        m.im=m.alloc(0x40); m.word(m.im+O['IM_WIDGET'],edit); root=asset_tree(m,'kb_default_t9.bin'); ui_loaded(m,'kb_default_t9',root)
+        assert [m.text(c[1]) for c in m.calls if c[0]=='stock_ui_load']==['kb_default_t9'],(code,m.calls)
+        return m,root,[m.text(c[2]) for c in m.calls if c[0]=='pages_set_active_by_name'],[m.text(c[2]) for c in m.calls if c[0]=='input_method_set_lang']
+    def keys_of(m,root):
+        """Each key's name, text and place, and the strip's show."""
+        panel=named(m,root,'panel')
+        return m.nodes[named(m,root,'candidates')]['visible'],[[(m.nodes[k]['name'],m.nodes[k].get('text') or m.nodes[k]['asset'].get('text')) for k in m.nodes[r]['children']]+[m.get(r+O['W_Y']),m.get(r+O['W_H'])]
+                for p in m.nodes[panel]['children'] for r in m.nodes[p]['children']]
+    plain=keys_of(*lang_keyboard('')[:2])
+    for code in ('','de','ja'):
+        m,root,page,lang=lang_keyboard(code); assert (page,lang)==([],[]) and keys_of(m,root)==plain,code
+    passed()
+if is_m1plus:
+    for code in ('zh_CN','ja','de'):
+        for window,box in (('kbpassword_dialog',{'input_type':1}),('kbaddnet_dialog',{}),('userlogin_page',{}),('search_page',{'_ringnav_letters':1})):
+            m,root,page,lang=lang_keyboard(code,window,**box); assert (page,lang)==([],[]) and keys_of(m,root)==plain,(code,window)
+    passed()
+if is_m1plus:
+    m,root,page,lang=lang_keyboard('zh_CN'); strip,rows=keys_of(m,root); panel=named(m,root,'panel')
+    assert (page,lang,strip)==(['chinese'],['zh_cn'],1) and [r[-2:] for r in rows]==[[y,50] for y in (4,58,112,166)]*5,rows
+    assert m.get(panel+O['W_Y'])==40 and m.get(panel+O['W_H'])==221==261-40 and 166+50<=221
+    turned=[(a,b) for r,q in zip(plain[1],rows) for a,b in zip(r[:-2],q[:-2]) if a!=b]
+    assert turned==[(('page:lower','abc'),('page:chinese','中'))],turned  # the capitals' case key, alone
     passed()
 
 # The built keyboard's space, held 400 ms and slid, moves the text's cursor and types nothing (kb_cursor.c); a short press

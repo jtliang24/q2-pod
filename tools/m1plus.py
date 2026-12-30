@@ -1093,12 +1093,6 @@ M1PLUS_PORTS = {
                                         '0 or 180 only (tk_set_lcd_orientation from main, awtk_configinit and the '
                                         'screen-rotate page), so ringnav_rotate would always fall through to stock'),
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.3 has none"),
-    # 1.9.1
-    'locale_info_tr': ('unported', "1.9.1's Languages (language.c): a card language pack's translation of every "
-                                   "stock text; V2.3's is at 0x65cfb4"),
-    'systemset_language_page_init': ('unported', "1.9.1's Languages: the Language page's rows of the card's packs; "
-                                                 "V2.3's page is its own (0x4a8b10), and the M1's System Setting hides "
-                                                 'Language (1.8.4)'),
     # 2.0.0
     'systemset_datetime_page_init': ('native', "2.0.0's 295a38e1 Date & Time 24-Hour row: V2.3's page keeps its own "
                                                '(datetime_24h, TIME24H)'),
@@ -1134,7 +1128,7 @@ M1PLUS_PORTS = {
 #   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
 #     the flat look is held back from its Modern (m1_themes);
 #   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
-# 1.9.1's (locale_info_tr and systemset_language_page_init are unported above; CARD_UMOUNTS and card apps
+# 1.9.1's (CARD_UMOUNTS and card apps
 # without root, CARD_MOUNT_M1PLUS below, are ported; BT_SERVICE, BT_SINK_DEFAULT in patch_bluealsa and
 # BT_KEEPALIVE's BTRECEIVE test follow the Receive Audio row):
 #   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000 (V2.3 nothing past 0xa15738);
@@ -1570,6 +1564,9 @@ M1PLUS_HOOKS = {
     # other than 1 (0x4cdce4), as it does the buttons
     'main_loop_post_key_event': (0x697f9c, 'ringnav_post_key', 'post_key'),
     'systemset_sysset_page_init': (0x4ae4d8, 'ringnav_systemset', 'systemset'),
+    # Languages (language.c): the Language page's rows of the card's packs, and a pack's line for each of V2.3's texts
+    'systemset_language_page_init': (0x4a8b10, 'ringnav_language', 'language'),
+    'locale_info_tr': (0x65cfb4, 'ringnav_locale_tr', 'locale_tr'),
     # Update Local Music's page: Full scan (library_scan.c)
     'systemset_updatemusic_page_init': (0x4afcbc, 'ringnav_updatemusic', 'updatemusic'),
     'systemset_display_page_init': (0x4a6918, 'ringnav_display', 'display'),

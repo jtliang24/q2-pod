@@ -846,11 +846,7 @@ void pod_text(int i) {
         return;
     }
     if (i == POD_DYNAMICS) {
-#if M1PLUS /* locale_info_tr isn't hooked, so tr_key has no text */
-        const char *level = !dynamics ? tr("Off") : dynamics == 1 ? tr("Low") : tr("High");
-#else
         const char *level = dynamics ? tr_key(dynamics == 1 ? "gain_low" : "gain_high") : tr("Off");
-#endif
         value_row(sg.pod_label[i], tr("Dynamics"), level, 80);
         return;
     }
@@ -874,8 +870,7 @@ void pod_text(int i) {
     for (unsigned k = 0; k < sizeof hides; ++k)
         if (hides[k] == i) {
             /* The Library's own tr_text key or Q2 Pod label, even for an unavailable row. */
-            /* M1 Plus: locale_info_tr isn't hooked, so tr_key has no text, and its rows are Q2 Pod's */
-            list_switch(sg.pod_label[i], M1PLUS ? tr(name) : tr_key(name), !v);
+            list_switch(sg.pod_label[i], tr_key(name), !v);
             return;
         }
     if (i == POD_HIDE_FOLDER || i == POD_HIDE_STREAM) v = !v;

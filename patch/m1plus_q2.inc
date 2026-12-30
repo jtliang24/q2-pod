@@ -24,6 +24,8 @@
  * lists <page>_scrollview, and its 40 px settings icons pset_ and sset_. */
 #define VIEW_ABOUT "scroll_view_about"
 #define VIEW_SYSSET "scroll_view_sysset"
+#define VIEW_LANGUAGE "scroll_view_language"
+#define SIGN_IN "editwifi_dialog"
 #define VIEW_POWER "scroll_view_powermanager"
 #define VIEW_DISPLAY "scroll_view_display"
 #define VIEW_PLAYSET "scroll_view_playset"
