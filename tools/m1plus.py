@@ -395,6 +395,28 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # of the export folder stays. addon_m3u_dir lists only a card app's request's files while its library update
         # imports (addon_library.c), else the whole folder, and gives the import the watchdog's long count (1.6.2).
         'M3U_DIR_CALL': ((0x4efafc, 0x0320f809, 'addon_m3u_dir'), (0x4efaf8, 0x8f99bb00, None)),
+        # build.py's patch_m3u_import (2.1.4): each file is parsed before checkPlayListByName can lead to a deletion, so
+        # one that can't be read leaves the old playlist. V2.3's importPlayList and toolsParseM3u8Format are V1.39's,
+        # word for word but for the GOT offsets and calls. The first deque_at becomes addon_m3u_at(files, index), whose
+        # null skips to the next file (0x4efc74); the reload after the deletion, which would empty the parsed songs,
+        # goes; and the second parse's place checks the new playlist's id, reloading the list before stock's exit.
+        'M3U_IMPORT': ((0x4efb48, 0x8f99f5dc, 0x02802825), (0x4efb4c, 0x02802825, 'addon_m3u_at'),
+                       (0x4efb50, 0x0320f809, 0x02202025), (0x4efb54, 0x02202025, 0x10400047),  # beqz $v0, 0x4efc74
+                       (0x4efb98, 0x0411fc0c, 0),
+                       (0x4efbd8, 0x16a20017, 0x10000017),  # bne $s5, $v0 -> b 0x4efc38
+                       (0x4efc38, 0x8f99f5dc, 0x06a10009),  # bgez $s5, 0x4efc60, the song count
+                       (0x4efc3c, 0x02802825, 0x8f92b800),  # lw $s2, tools_pdeq_directory's, in its delay slot
+                       (0x4efc40, 0x0320f809, 'ringnav_localclass'), (0x4efc44, 0x02202025, 0x3404f00b),
+                       (0x4efc48, 0x8fbc0010, 0x0813bef8), (0x4efc4c, 0x8f99b850, 0x8fbc0010),  # j 0x4efbe0, the exit
+                       (0x4efc50, 0x8f92b800, None), (0x4efc60, 0x8f99f37c, None), (0x4efc74, 0x8f99ac30, None)),
+        # build.py's M3U_IO: the parser ignores these calls' failures, and its loop's feof must stop on a read error.
+        'M3U_IO': ((0x5eda14, 0x0320f809, 'addon_m3u_close'), (0x5edb6c, 0x0320f809, 'addon_m3u_close'),
+                   (0x5edc80, 0x0320f809, 'addon_m3u_close'), (0x5edbc8, 0x0320f809, 'addon_m3u_open'),
+                   (0x5edab0, 0x0320f809, 'addon_m3u_convert'), (0x5edc20, 0x0320f809, 'addon_m3u_convert'),
+                   (0x5edc50, 0x0320f809, 'addon_m3u_seek'), (0x5edb58, 0x0320f809, 'addon_m3u_end'),
+                   (0x5eda10, 0x8f99f780, None), (0x5edb68, 0x8f99f780, None), (0x5edc7c, 0x8f99f780, None),
+                   (0x5edbb8, 0x8f99f2b8, None), (0x5edaac, 0x8f99f328, None), (0x5edc1c, 0x8f99f328, None),
+                   (0x5edc44, 0x8f99f18c, None), (0x5edb54, 0x8f99f984, None)),
         # saveExternM3uFile's (0x4ef584) snprintf(path, 0x100, "%s/%s.m3u", folder, the playlist's name), build.py's
         # M3U_NAME_CALL (2.1.1): the characters FAT refuses become _. Its lw $t9 snprintf is pinned.
         'M3U_NAME_CALL': ((0x4ef5f8, 0x0320f809, 'ringnav_m3u_name'), (0x4ef5f4, 0x8f99f64c, None)),
@@ -919,6 +941,8 @@ CALL_SITE_PURPOSES = {
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
     'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
     'SHUTDOWN_KEEP': "a saved Auto-shutdown time past V2.3's four stays",
+    'M3U_IMPORT': 'a playlist file is parsed before the playlist it replaces is deleted',
+    'M3U_IO': "a playlist file's read errors stop its import",
     'STOPPED_FAVOURITE': "a stopped player's heart still adds and removes",
     'LETTER_STRIP': "a drag on All Songs' letter strip lands on the letter touched",
     'PLAYLIST_ORDER': "a playlist's Time added is its stored order",
