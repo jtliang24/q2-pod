@@ -136,6 +136,85 @@ static const char *find(const char *key, const char *en) {
     return 0;
 }
 
+#if M1PLUS
+/* A pack written for the Q2 lacks some of V2.3's keys. Their texts: the pack's line for the same
+ * English under another key, then V2.3's own table for the language, read with the pack. */
+static struct {
+    lang_line_t *line; /* lg's, by their English */
+    char *raw;         /* V2.3's table: a u16 0, a u16 count, then offsets to each key and text */
+    unsigned size, n;
+} more;
+
+static int by_en_sort(const void *a, const void *b) {
+    const lang_line_t *x = a, *y = b;
+    int c = strcmp(x->en, y->en);
+    return c ? c : strcmp(x->key, y->key);
+}
+
+static void more_load(const char *code) {
+    static const char tables[][6] = { "de", "ge_DE", "es", "sp_ES", "fr", "fr_FR", "it", "it_IT",
+                                      "ja", "ja_JP", "ko", "ko_KR", "pl", "po_PL", "ru", "ru_RU",
+                                      "th", "th_TH", "uk", "uk_UK", "zh", "zh_CN" };
+    lang_line_t *line = calloc(lg.n, sizeof *line);
+    if (line) {
+        memcpy(line, lg.line, lg.n * sizeof *line);
+        qsort(line, lg.n, sizeof *line, by_en_sort);
+        more.line = line; /* sorted: a text can be asked for off the UI thread */
+    }
+    const char *table = 0;
+    for (unsigned i = 0; i < sizeof tables / sizeof *tables; i += 2)
+        if (!strncmp(code, tables[i], 2) && (!code[2] || code[2] == '_')) table = tables[i + 1];
+    if (!table) return;
+    if (!strcmp(code, "zh_HK") || !strcmp(code, "zh_TW")) table = "zh_HK";
+    char path[80];
+    tk_snprintf(path, sizeof path, PEQ_ROOT "/release/assets/default/raw/strings/%s.bin", table);
+    more.raw = read_all(path, LANG_BYTES, &more.size);
+    unsigned n = more.size >= 4 ? *(unsigned short *)(void *)(more.raw + 2) : 0;
+    more.n = 4 + 8 * n <= more.size ? n : 0;
+}
+
+/* The pack's line for en under any key (the first by name), or 0. */
+static const char *more_en(const char *en) {
+    unsigned lo = 0, hi = more.line ? lg.n : 0, end = hi;
+    while (lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        if (strcmp(more.line[mid].en, en) < 0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return *en && lo < end && !strcmp(more.line[lo].en, en) ? more.line[lo].text : 0;
+}
+
+/* The i-th string of V2.3's table, its keys and texts in turn; an offset past the file is "". */
+static const char *more_str(unsigned i) {
+    unsigned at = ((unsigned *)(void *)(more.raw + 4))[i];
+    return at < more.size ? more.raw + at : "";
+}
+
+/* V2.3's own text for key, whose English is en, or 0: none for a key whose English the build
+ * changed, or with other conversions. */
+static const char *more_own(const char *key, const char *en) {
+    static const char *const relabelled[] = STOCK_RELABELLED;
+    unsigned lo = 0, hi = more.n;
+    while (lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        int c = strcmp(more_str(2 * mid), key);
+        if (!c) {
+            const char *t = more_str(2 * mid + 1);
+            for (unsigned i = 0; i < sizeof relabelled / sizeof *relabelled; ++i)
+                if (!strcmp(relabelled[i], key)) return 0;
+            return *t && same_conversions(en, t) ? t : 0;
+        }
+        if (c < 0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return 0;
+}
+#endif
+
 /* The copy read once, on the first text asked for (the UI thread's, as stock builds Home). A line
  * without three fields, a key or a text, or with other conversions than its English, is skipped.
  * ponytail: the whole file stays in RAM, LANG_BYTES at most. */
@@ -174,6 +253,9 @@ static void lang_load(void) {
     lg.raw = raw, lg.line = line, lg.n = m;
     lg.zh = code[0] == 'z' && code[1] == 'h';
     lg.ja = code[0] == 'j' && code[1] == 'a';
+#if M1PLUS
+    more_load(code);
+#endif
 }
 
 /* Whether the language in use is Chinese, as lang_load last read it: a flag alone, safe off the UI
@@ -283,6 +365,9 @@ const char *keyboard_name(void) {
 const char *tr(const char *en) {
     if (!lg.loaded) lang_load();
     const char *t = en && lg.n ? find(en, en) : 0;
+#if M1PLUS
+    if (!t && en && lg.n) t = more_en(en);
+#endif
     return t ? t : en;
 }
 
@@ -293,6 +378,10 @@ const char *ringnav_locale_tr(void *info, const char *key) {
     const char *en = stock_locale_tr_trampoline(info, key);
     if (!lg.loaded) lang_load();
     const char *t = key && en && lg.n ? find(key, en) : 0;
+#if M1PLUS
+    if (!t && key && en && lg.n) t = more_en(en);
+    if (!t && key && en && en != key && lg.n) t = more_own(key, en);
+#endif
     return t ? t : en;
 }
 

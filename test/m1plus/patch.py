@@ -36,7 +36,7 @@ if is_m1plus and 'GAP_RUN' not in globals() and pathlib.Path(__file__).name == '
     import gaprun, patch_gaps
     gaprun.run(__file__, globals(), sys._getframe().f_lineno, patch_gaps.GAPS)
     sys.exit(0)
-from m1plus import call_sites, call_site_words, M1PLUS_FUNCTIONS
+from m1plus import call_sites, call_site_words, M1PLUS_FUNCTIONS, M1_LABELS
 SITES = call_sites(is_m1plus)  # this model's call-site patches (m1plus.py CALL_SITES); a missing one is NOT PORTED
 def site_patched(name):
     """Each of name's words in the built demo is its replacement (test/m1plus/build.py checks every site too)."""
@@ -8716,8 +8716,7 @@ def locale(m,table='en_US.bin'):
     """m with V2.3's locale in use, its table the build's: a tr_text key has its text from here (language.c tr_key)."""
     data=(B/table).read_bytes(); at=m.alloc(len(data)); m.u.mem_write(at,data)
     info,held=m.alloc(0x40),m.alloc(0x40); m.word(info+0xc,held); m.word(held+0x2c,at)  # as locale_info_tr reads them (0x65cfe0)
-    assert m.text(m.call(address=HOOKS['locale_info_tr'][0],args=(info,m.string('gain_low'),0,0),gap=0))=='Low'
-    return m
+    m.info=info; m.call(address=HOOKS['locale_info_tr'][0],args=(info,m.string('gain_low'),0,0),gap=0); return m
 def asset_tree(m,path):
     """A built UI asset as mock widgets, the window's parent the window manager, with what the payload
     reads: type, name, visible, enable, geometry and, for a scroll view, its content height and the
@@ -31080,7 +31079,7 @@ class LangMachine(BootMachine):
     def hook(self,u,address,size,unused):
         if address==syms['navigator_to_with_context'] and self.text(u.reg_read(REGS[0]))=='dialog/confirminfo_dialog':
             self.opened.append(('dialog/confirminfo_dialog',self.text(u.reg_read(REGS[1])+8))); self.returns(self.answer); return
-        if address==int(manifest['patch_symbols']['stock_locale_tr_trampoline'],16):
+        if self.stock is not None and address==int(manifest['patch_symbols']['stock_locale_tr_trampoline'],16):
             key=u.reg_read(REGS[1]); self.returns(self.string(self.stock[self.text(key)]) if self.text(key) in self.stock else key); return
         return super().hook(u,address,size,unused)
 def lang_machine(files=LANG_CARD,config={}):
@@ -31131,6 +31130,59 @@ assert m.text(m.call(address=payload_syms['tr'],args=(m.string('Restart to apply
 other=m.string('Cancel'); assert m.call(address=payload_syms['tr'],args=(other,0,0,0),gap=0)==other  # the same pointer
 m.stock={'msg_saved':'Saved!'}; assert stock_tr('msg_saved')=='Saved!'  # stock's English changed: its line no longer fits
 buttons,rows=lang_page(m); assert rows==[('unselect','English')],rows; passed()  # no card, no row to reach it by
+# A pack written for the Q2 lacks some of V2.3's keys (language.c more_en, more_own). Their text is the pack's line for the
+# same English under another key, then V2.3's own table for the language, unless the build changed that key's English.
+if is_m1plus:
+    STRINGS='/release/assets/default/raw/strings/'
+    def strings(name): return subprocess.check_output(['unsquashfs','-cat',str(B/'rootfs.squashfs'),STRINGS[1:]+name+'.bin'])
+    def table(*rows):
+        """rows, sorted (key, text) pairs, as a strings/*.bin."""
+        at=4+8*len(rows); offs=[]; text=b''
+        for s in sum(rows,()): offs.append(at+len(text)); text+=s.encode()+b'\0'
+        return struct.pack(f'<HH{len(offs)}I',0,len(rows),*offs)+text
+    def words(code,*rows,own=None,raw=None):
+        """A machine on V2.3's locale with code's pack in use, rows its lines (or raw its bytes), own V2.3's table by its name."""
+        pack=raw if raw is not None else ('# x\n'+''.join('\t'.join(r)+'\n' for r in rows)).encode()
+        m=LangMachine({f'/mnt/data/q2-lang-{code}.tsv':pack,**{STRINGS+n+'.bin':d for n,d in (own or {}).items()}}); m.stock=None; m.config['LANG']=code
+        locale(m); m.said=lambda key: m.text(m.call(address=HOOKS['locale_info_tr'][0],args=(m.info,m.string(key),0,0),gap=0))
+        m.tr=lambda en: m.text(m.call(address=payload_syms['tr'],args=(m.string(en),0,0,0),gap=0)); return m
+    GERMAN={'ge_DE':strings('ge_DE')}; german=dict(read_table(GERMAN['ge_DE'])); english=dict(read_table((B/'en_US.bin').read_bytes()))
+    PACK=[('system_about','About','\u00dcber'),('local_genre','Genres','Genres (de)'),('Power','Power','Energie'),('zz','About','zuletzt')]
+    m=words('de',*PACK); assert [m.said('sset_about'),m.said('sset_powermanager'),m.tr('Genres')]==['\u00dcber','Energie','Genres (de)']; passed()
+if is_m1plus:
+    m=words('de',*PACK,own=GERMAN)
+    for key in ('pset_gain','gain_high','usb_connect','msg_saved'):
+        if key in english: assert german[key]!=english[key] and m.said(key)==german[key],key
+    assert m.said('sset_about')=='\u00dcber'!=german['sset_about'] and m.tr('nothing says this')=='nothing says this'  # the pack's line first
+    # A key the build relabelled keeps its English: V2.3's word is for another one (Idle, a Chinese name)
+    for key in ('hifimusic','home_sony','sset_prove','pset_bootvol'): assert german[key] and m.said(key)==english[key],key
+    # Every V2.3 key: the pack's, V2.3's own or English, never another text
+    told={k:m.said(k) for k in english}; lines={en:t for _,en,t in PACK[::-1]}
+    assert all(told[k]==lines.get(v,v if k in {l[0].decode() for l in M1_LABELS} else german[k]) for k,v in english.items()),told
+    passed()
+if is_m1plus:
+    # Each pack's code and its V2.3 table; one V2.3 has no table for reads none
+    for code,name in (('es','sp_ES'),('fr','fr_FR'),('it','it_IT'),('ja','ja_JP'),('ko','ko_KR'),('pl','po_PL'),('ru','ru_RU'),('th','th_TH'),('uk','uk_UK'),
+                      ('zh_CN','zh_CN'),('zh_HK','zh_HK'),('zh_TW','zh_HK'),('de_AT','ge_DE')):
+        m=words(code,*PACK,own={name:strings(name)}); assert m.said('pset_gain')==dict(read_table(strings(name)))['pset_gain'],code
+    for code in ('nl','ca_valencia','den'):
+        m=words(code,*PACK,own=GERMAN); assert m.said('pset_gain')==english['pset_gain'] and m.said('sset_about')=='\u00dcber',code
+    passed()
+if is_m1plus:
+    # A line or a table whose conversions differ from the English, or a damaged table or pack, shows English: nothing read past it
+    key,en=next((k,v) for k,v in english.items() if '%d' in v and k not in {l[0].decode() for l in M1_LABELS})
+    for text in (en.replace('%d','%s'),en+' %n',en.replace('%d','')): assert words('de',('a','a','b'),own={'ge_DE':table((key,text))}).said(key)==en,text
+    assert words('de',('a','a','b'),own={'ge_DE':table((key,'%d x'))}).said(key)=='%d x' if en.count('%')==1 else True
+    assert words('de',('a','a','b'),('other',en,en.replace('%d','%s'))).said(key)==en
+    whole=GERMAN['ge_DE']; count=struct.unpack_from('<H',whole,2)[0]
+    for bad in (b'',whole[:3],whole[:4],whole[:4+8*count-1],b'\0\0\xff\xff'+whole[4:],b'\0\0\x01\0'+struct.pack('<2I',0xfffffff0,0x7fffffff)+b'pset_gain\0',
+                table(('pset_gain','x'))[:8]+b'\xff\xff\xff\x7f'+table(('pset_gain','x'))[12:]):
+        m=words('de',*PACK,own={'ge_DE':bad}); assert m.said('pset_gain')==english['pset_gain'] and m.said('sset_about')=='\u00dcber',bad[:16]
+    m=words('de',*PACK,own={'ge_DE':whole[:4+8*count+900]}); assert all(m.said(k) in (v,german[k],*(t for *_,t in PACK)) for k,v in list(english.items())[::9])  # cut in its texts
+    for bad in (b'',b'\0'*64,b'# x\n',b'About\tAbout',b'About\n\tAbout\tx\n\t\t\n',b'\xff\t\xff\t',b'a\tAbout\t'+b'x'*(1<<20)):  # nothing, no line, past 1 MB
+        m=words('de',raw=bad,own=GERMAN); assert m.said('sset_about')=='About' and m.tr('About')=='About',bad[:16]
+    m=words('de',raw=b'a\tAbout\tx\nb\tPlayback\tyy'); assert m.said('sset_about')=='x' and m.tr('Playback')=='yy'  # no last line end
+    passed()
 print('Languages: the row with a pack, the page, a pick, Cancel, the copy at the next start passed.')
 print('Boot settings: conditional row/order, restart, card removal and failed atomic writes passed.')
 

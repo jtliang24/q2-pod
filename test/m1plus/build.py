@@ -1002,13 +1002,16 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     raw_styles = 'release/assets/default/raw/styles/'
     # V2.3's pages in English (english_ui over M1_ENGLISH): every text and key name of every shipped page has no Chinese
     # left; a page with Chinese is its rewrite (or stock's) given in English, each English text with tr_text so a
-    # language pack reaches it, but the T9 keyboards, which are rebuilt (M1_T9, checked below): 36 pages change, among
+    # language pack reaches it, or a key with that text (M1_ENGLISH_KEYS), but the T9 keyboards, which are rebuilt (M1_T9, checked below): 36 pages change, among
     # them ones only V2.3 has.
     from build import CJK
-    from m1plus import M1_ENGLISH, M1_ENGLISH_IN, M1_PAGES, M1_T9, m1_english_ui
+    from langpack import read_table
+    from m1plus import M1_ENGLISH, M1_ENGLISH_IN, M1_ENGLISH_KEYS, M1_PAGES, M1_T9, m1_english_ui
     from ipod import decode, walk
     raw_ui = 'release/assets/default/raw/ui/'
     pages = re.findall(r'/raw/ui/(.+\.bin)$', run('unsquashfs', '-l', directory/'stock.squashfs'), re.M)  # added pages are checked below
+    english = dict(read_table(read('rootfs.squashfs', 'release/assets/default/raw/strings/en_US.bin')))
+    assert M1_ENGLISH_KEYS and all(english[key] == text for text, key in M1_ENGLISH_KEYS.items())
     chinese = set()
     for page in pages:
         old, new = read('stock.squashfs', raw_ui + page), read('rootfs.squashfs', raw_ui + page)
@@ -1023,7 +1026,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         edited = (m1plus_ipod.patch_asset(page, old) if page in m1plus_ipod.UI_ASSETS else
                   M1_PAGES[page](old) if page in M1_PAGES else old)
         assert new == m1_english_ui(page, edited, M1_ENGLISH, M1_ENGLISH_IN), page
-        assert all(t.get('tr_text') == t['text']
+        assert all(t.get('tr_text') == M1_ENGLISH_KEYS.get(t['text'], t['text'])
                    for e, t in zip(walk(decode(edited)), texts) if CJK.search(e[2].get('text', ''))), page
         if new != old:
             assert manifest['changed_assets'][raw_ui + page] == dict(original_sha256=sha(old), sha256=sha(new)), page

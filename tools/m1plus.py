@@ -2658,6 +2658,9 @@ M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page,  # V2.3 page
             'hifi/userlogin_page.bin': userlogin_page, **dict.fromkeys(M1_T9, t9_keyboard)}
 
 
+M1_ENGLISH_KEYS = {'Add To Favorites': 'batch_addfav'}  # its V2.3 key, of the same English
+
+
 def m1_english_ui(rel, data, english=M1_ENGLISH, english_in=M1_ENGLISH_IN):
     """build.py english_ui without the keyboards, which t9_keyboard rebuilds: rel's widgets' Chinese text in English."""
     from ipod import decode, encode, walk
@@ -2672,7 +2675,8 @@ def m1_english_ui(rel, data, english=M1_ENGLISH, english_in=M1_ENGLISH_IN):
             props['text'] = text.replace('，', ', ')
         else:
             props['text'] = english_in.get(rel, {}).get(text) or english[text]
-            props['tr_text'] = props['text']  # a language pack's line for it (language.c)
+            # a language pack's line for it, or V2.3's own word (language.c)
+            props['tr_text'] = M1_ENGLISH_KEYS.get(props['text'], props['text'])
     check(not any(CJK.search(n[2].get('text', '')) for n in walk(root)), f'Chinese left in {rel}')
     return encode(root)
 # V2.3's strings/en_US.bin relabelled as the Q2's is (build.py relabel): upstream's LABELS rows whose key and old value
@@ -2808,6 +2812,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     header.append(f'#define APP_UID {APP_UID}')  # card apps' uid (app_user.c), the card's at each mount (CARD_MOUNT_M1PLUS)
     # script.c's fallback ranges: the characters a language pack's font draws
     header.append(GLYPH_FALLBACK_MACRO)
+    # language.c: the keys whose English isn't V2.3's any more, so V2.3's other tables don't translate it
+    header.append('#define STOCK_RELABELLED {' + ','.join(f'"{key.decode()}"' for key, _, _ in M1_LABELS) + '}')
     # script.c's CJK cut (2.0.0's build.py cjk_fonts): the M1 keeps V2.3's whole default.ttf, so no character is dropped
     header += ['#define CJK_DROPPED {{0}}', '#define CJK_PAGES {0}']
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
