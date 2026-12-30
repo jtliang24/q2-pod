@@ -870,7 +870,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from build import (sha, run, fileoff, segments, symbols, BASE, SCRATCH, RTC_WRITE, RTC_READ, WIFI_LPS, TAG_C, ICONS, STOCK_EQ,
                        OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO,
                        Q2MOUNT, SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP)
-    from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
+    from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS, FONT_GLYPH_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc,
                         M1PLUS_UNPORTED_SOURCES, M1PLUS_NAV_STANDINS, m1_q2cgi, web_page,
                         CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, DMR, DLNA_COVER_DEMO, DLNA_COVER_DMR, dlna_cover_address, S12USBCHARGE, HIFI_ACCOUNT, TIDAL_HTTP_M1PLUS, M1PLUS_QUOTE_SIZES, M1PLUS_RECORD_SORTS)
@@ -1472,7 +1472,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     for name, words in PIXEL_LEAVES.items():
         address = M1PLUS_PRIVATE_FUNCTIONS[name]
         assert tuple(code[address + 4*i] for i in range(3)) == words, name
-    for name, address, replacement, words in (WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS):
+    for name, address, replacement, words in (WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS, FONT_GLYPH_LEAF_M1PLUS):
         assert stock_syms[name] == address and struct.unpack_from('<III', stock, fileoff(stock, address)) == words
         jumped(address, replacement)
     # The one version literal takes the 5-character tag; the byte past V2.3's NUL is padding.

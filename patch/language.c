@@ -243,7 +243,7 @@ int keyboard_available(int i) {
 }
 
 int keyboard_fonts(void *ctx, event_t *event) {
-    toast(!access(LANG_FONT, 0) && !access(LANG_CJK, 0)
+    toast(!access(LANG_FONT, 0) && (M1PLUS || !access(LANG_CJK, 0))
               ? tr("Language fonts installed")
               : tr("Install Languages from the App Store"));
     return 0;
@@ -546,6 +546,14 @@ static void refresh(lang_find_t *f, const char *dst, unsigned max) {
     free(card);
 }
 
+#if M1PLUS
+/* V2.3's default.ttf is whole, with every character of a pack's cjk.ttf: none is copied, and one an
+ * earlier build copied goes. */
+static void cjk_sync(void) {
+    unlink(LANG_CJK ".tmp");
+    unlink(LANG_CJK);
+}
+#else
 /* path's size, or -1 when it can't be read, and its sfnt header and table directory (12 bytes, then
  * 16 a table) into head, *n its length; a directory past 64 tables reads as -1. */
 static long cjk_head(const char *path, unsigned char *head, unsigned *n) {
@@ -601,6 +609,7 @@ static void cjk_sync(void) {
     }
     unlink(tmp);
 }
+#endif
 
 /* language_sync's and language_removed's: the logo thread's sync and the App Store worker's can
  * run at once, and they write and delete the same copies and .tmp. Never the UI thread's: a sync

@@ -30996,6 +30996,45 @@ if is_m1plus:
       m.call(address=payload_syms['saved_rgb'],args=(m.call(address=payload_syms['theme'],args=(0,0,0,0),gap=0),0,0,0),gap=0)
       reads|={(s,k) for path,s,k,_ in m.config_reads if path==M1_CONFIG}
     unread={(s,k) for s,k,_ in M1_KEYS if s in ('Q2POD','IPOD')}-reads; assert not unread,unread; passed()
+# Every glyph drawn or measured comes through the payload (FONT_GLYPH_LEAF_M1PLUS, script.c), V2.3's own font code behind it
+# (glyphs.py). Each character of the shipped font, 42,951, has the glyph its get_glyph gives, all V2.3's font_get_glyph
+# asked: the same box, advance and pixels. The combining marks alone move, over their letter (mark_place).
+from glyphs import Glyphs, pack_ttf
+if is_m1plus:
+    m=Glyphs(B); shipped=set(TTFont(B/'default.ttf',lazy=True).getBestCmap()); assert len(shipped)==42951
+    other=[hex(c) for c in sorted(shipped) if not 0x300<=c<=0x36f and m.glyph(chr(c),direct=True)!=m.glyph(chr(c))]; assert not other,other[:9]; passed()
+if is_m1plus:
+    # A letter's mark, as a Mac names a file: its ink centred over the letter's, and clear of a capital's top
+    m=Glyphs(B)
+    for letter in 'eE':
+        (_,base,_),(_,mark,_)=m.glyph(letter),m.glyph('\u0301')
+        (x,y,w,_,adv),(mx,my,mw,mh)=struct.unpack_from('<hhHHH',base),struct.unpack_from('<hhHH',mark)
+        assert abs(2*(adv+mx)+mw-2*x-w)<=1 and my+mh<=y,(letter,base,mark)
+    passed()
+if is_m1plus:
+    # A pack's font draws Arabic, Hebrew and the shaped Tamil and Devanagari; with none on the player they stay V2.3's
+    # blank. A zero-width control, FriBidi's lam-alef filler too, takes no room.
+    PACK_CHARS='\u0628\ufefb\u05d0\ue7ff\ue950\U000f0001'; PACK_TTF=pack_ttf(PACK_CHARS); m=Glyphs(B)
+    packed=Glyphs(B,files={'/mnt/data/q2-font.ttf':PACK_TTF}); own=Glyphs(B); own.font=own.stb(PACK_TTF,'own')
+    for c in PACK_CHARS:
+        r,g,ink=packed.glyph(c); assert r==0 and ink and (g[:12],ink)==(own.glyph(c,direct=True)[1][:12],own.glyph(c,direct=True)[2]),hex(ord(c))
+        assert m.glyph(c)[::2]==m.glyph(c,direct=True)[::2] and not m.glyph(c)[2],hex(ord(c))
+    for c in '\u200b\u200d\u200f\u2067\ufeff': assert packed.glyph(c)==m.glyph(c)==(0,bytes(16),b''),hex(ord(c))
+    assert packed.glyph('A')[1][:12]==m.glyph('A')[1][:12]; passed()
+if is_m1plus:
+    for bad in (b'',PACK_TTF[:200],PACK_TTF[:-300],b'OTTO'+PACK_TTF[4:]):  # no whole font: as with none
+        assert not Glyphs(B,files={'/mnt/data/q2-font.ttf':bad}).glyph('\u0628')[2],len(bad)
+    passed()
+if is_m1plus:
+    # A card mount copies a pack's font.ttf and never its cjk.ttf, every character of which V2.3's font has: a copy an
+    # earlier build made goes, and the App Store's Languages row then reads its fonts as there (keyboard_fonts).
+    CARD_PACK={'/mnt/mmc/.langs/q2app':b'name=Languages\nhidden=1\nlang=1\n','/mnt/mmc/.langs/lang/font.ttf':PACK_TTF,'/mnt/mmc/.langs/lang/cjk.ttf':PACK_TTF}
+    m=BootMachine({**CARD_PACK,'/mnt/data/q2-cjk.ttf':b'old','/mnt/data/q2-cjk.ttf.tmp':b'cut'}); m.scope_tree={'/mnt/mmc':[('.langs',4)]}
+    m.mock('fflush@GLIBC_2.0','fsync@GLIBC_2.0','fileno@GLIBC_2.0','unlink@GLIBC_2.0'); m.handlers[syms['memcmp@GLIBC_2.0']]='boot_memcmp'
+    m.call(address=payload_syms['language_sync'],args=(0,0,0,0),gap=0)
+    assert m.files=={**CARD_PACK,'/mnt/data/q2-font.ttf':PACK_TTF},sorted(m.files)
+    m.toasts=[]; m.call(address=payload_syms['keyboard_fonts'],args=(0,0,0,0),gap=0)
+    assert [m.text(c[2]+8) for c in m.calls if c[0]=='navigator_to_with_context']==['Language fonts installed'],m.calls; passed()
 if is_m1plus: not_ported('1.9.1 Languages: the Language row and page, a pack\'s texts (locale_info_tr, systemset_language_page_init)')
 # Q2 only: the wheel's centre press on Boot to.
 if not is_m1plus:

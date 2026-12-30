@@ -119,6 +119,8 @@ WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x67bd44, 'ringnav_wm_paint', (0
 # STYLE_COLOR_GRADIENT_RET (offsets.inc), which the payload's leaf tells apart.
 GRADIENT_LEAF_M1PLUS = ('style_get_gradient', 0x65e19c, 'ringnav_style_gradient', (0x10800009, 0, 0x8c820000))
 QUEUE_LEAF_M1PLUS = ('main_loop_queue_event', 0x65d118, 'ringnav_queue_event', (0x10800008, 0, 0x8c990018))
+# font_get_glyph is the Q2's leaf again (build.py FONT_GLYPH_LEAF), replaced whole: a language pack's font (script.c)
+FONT_GLYPH_LEAF_M1PLUS = ('font_get_glyph', 0x654ab0, 'ringnav_font_glyph', (0x10800008, 0, 0x8c990024))
 # Hooked bodies whose whole code is checked first: words and their SHA-256. lcd_mem_draw_glyph (raster.c) has no symbol in
 # V2.3; CALL_SITES' GLYPH_DRAW pins the store that puts it in the screen's lcd. The kana loop is V1.39's (build.py check_kana).
 BODIES_M1PLUS = {
@@ -1136,8 +1138,6 @@ M1PLUS_PORTS = {
 # without root, CARD_MOUNT_M1PLUS below, are ported; BT_SERVICE, BT_SINK_DEFAULT in patch_bluealsa and
 # BT_KEEPALIVE's BTRECEIVE test follow the Receive Audio row):
 #   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000 (V2.3 nothing past 0xa15738);
-#   FONT_GLYPH_LEAF: Languages' glyph fallback (script.c ringnav_font_glyph); V2.3's font_get_glyph (0x654ab0) is the
-#     same leaf, left unhooked with Languages;
 #   STOCK_BY_ADDRESS and the stock_call_ stubs (99d35f4f, cf1e0a9c): the M1's stock calls stay direct casts
 #     (compile_common), with about 158 KB of room under SCRATCH;
 #   zero_pdr on stock's other executables and libraries, bluealsa, bluetoothd and libtag_c (2eb4894b): the M1 zeroes
@@ -2492,7 +2492,7 @@ def compile_payload(out):  # pragma: no mutate block
     run('clang',*flags,'-c',out/'trampoline.S','-o',out/'trampoline.o')
     leaf_paint = WM_PAINT_LEAF_M1PLUS
     undefined = [f'--undefined={name}' for _, name, _ in active_hooks.values()]
-    undefined += [f'--undefined={leaf_paint[2]}', f'--undefined={GRADIENT_LEAF_M1PLUS[2]}', f'--undefined={QUEUE_LEAF_M1PLUS[2]}',
+    undefined += [f'--undefined={leaf_paint[2]}', f'--undefined={GRADIENT_LEAF_M1PLUS[2]}', f'--undefined={QUEUE_LEAF_M1PLUS[2]}', f'--undefined={FONT_GLYPH_LEAF_M1PLUS[2]}',
                   '--undefined=ringnav_audio_extension', '--undefined=ringnav_bootmode', '--undefined=playback_set',
                   '--undefined=ringnav_boot', '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy', '--undefined=ringnav_sort_file']
     # every call site's payload routine: a jal from stock code is no reference the linker sees
@@ -2809,7 +2809,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     header.append(f'#define SETTINGS_ICON_NAMES "{names}"')
     header.append(f'#define TAKEOVER_FLAG "{TAKEOVER_FLAG}"')  # a takeover app's id, for S90play
     header.append(f'#define APP_UID {APP_UID}')  # card apps' uid (app_user.c), the card's at each mount (CARD_MOUNT_M1PLUS)
-    # script.c's fallback ranges: ringnav_font_glyph is unhooked on the M1 (Languages, FONT_GLYPH_LEAF unported)
+    # script.c's fallback ranges: the characters a language pack's font draws
     header.append(GLYPH_FALLBACK_MACRO)
     # script.c's CJK cut (2.0.0's build.py cjk_fonts): the M1 keeps V2.3's whole default.ttf, so no character is dropped
     header += ['#define CJK_DROPPED {{0}}', '#define CJK_PAGES {0}']
@@ -2850,7 +2850,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         check(syms[name] == address, f'{name}: callback address mismatch')
         check(pic_gp(patched, address) == M1PLUS_GP, f'{name}: unexpected PIC prologue or GOT base')
         jump(fileoff(patched, address), replacement)
-    for name, address, replacement, words in [WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS]:
+    for name, address, replacement, words in [WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS, FONT_GLYPH_LEAF_M1PLUS]:
         off = fileoff(patched, address)
         check(syms[name] == address and struct.unpack_from('<III', patched, off) == words, f'{name}: unexpected code')
         jump(off, replacement)
