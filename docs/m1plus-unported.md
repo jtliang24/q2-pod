@@ -51,7 +51,6 @@ to its [progress](m1plus-progress.md) section.
 | [Books and Videos card apps](#books-and-videos) | 1.9.0 | App Store rows `535b6d10`, `db445835` (the firmware's `books.c` and video player are deleted) | Unplanned: blocked on the apps. The App Store lists them, but Books v2.1.6 and Videos v1.0.4's full-screen playback need the Q2's 320×375 framebuffer, where the M1's is 320×480 |
 | Languages: a language pack and the Language row | 1.9.1 | `locale_info_tr`, `systemset_language_page_init`, `FONT_GLYPH_LEAF`, `language.c` (`47ccae00`, `8ef06ea8`, `e0a1cd78`) | Planned. V2.3 has the routines: `locale_info_tr` (`0x65cfb4`), `systemset_language_page_init` (`0x4a8b10`) and `font_get_glyph` (`0x654ab0`). System settings hides Language since 1.8.4 |
 | Held Next and Previous seek with the screen off | 1.9.1 | `side_seek.c` (`6f440c5a`) | Ported; dark holds and presses passed, paused too ([progress](m1plus-progress.md#unported-queue-round-5-dec-28-29)). Device check pending turned 180 degrees and under each Buttons lock mode |
-| Now Playing's forced update on a title change | 1.9.1 | `65a74b38`, `0382e009` | Planned. Reproduce a stale title first, and close this if there is none: the M1's own Now Playing page writes its labels (`np_write`) |
 | A card theme's widget rules on Now Playing and the lock screen | 1.9.1, 2.0.9 | `card_theme.c`, `card_rules.c` (`e89cec82`), 2.0.9's `align`, `volume beside` and `volume font 0` (`725b5f14`, `37c634a8`) | Planned. With the Theme Store. A card theme's widget rules leave the M1's Now Playing and lock screen alone (`89057ed2`). Its accent, page colour, battery style and Home rows still apply |
 | Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork | 1.9.1 | `eaac85b0`, `fbebee75` | Ported; device check pending. Display's Cover Flow page has the three switches. Log Failed Artwork lists covers whose making was stopped, not ones refused for their size. To check, turn each by knob and touch, restart, and reopen Cover Flow with an album or a song held twice |
 | A key ending the dark idle | 1.9.1 | `DARK_IDLE_SLEEP_MS` 1000 (`e39f9287`) | Ported; device check pending. Check keys mid-track and stopped, and Double Tap Wake with its 250 ms cap |
@@ -80,7 +79,6 @@ to its [progress](m1plus-progress.md) section.
 | Crossfeed | 1.9.9 | `crossfeed.c`, `POD_CROSSFEED` (`e9e2cd40`) | Ported; one listener heard nothing wrong, [feedback welcome](#untested-on-a-device-feedback-welcome) from a trained ear: heard on the 3.5 mm and 4.4 mm jacks and on Bluetooth headphones, gone on the USB DAC and a phone playing to the M1 |
 | Wi-Fi names with escapes, and a rescan when turning Wi-Fi on joins nothing | 1.9.9 | `WIFI_NAME_CALLS`, `WIFI_RESCAN` (`e9e2cd40`) | Ported; [feedback welcome](#untested-on-a-device-feedback-welcome): a hotspot named with a quote and a backslash, its password holding a quote, lists, joins, rejoins after a power-off and forgets; with it the only saved network, turned on within 20 s of turning Wi-Fi on, it joins by itself |
 | TagLib ID3v2 frame parsing | 1.9.9 | `patch_id3_frames` (`2b3769c5`) | Ported; device check pending. Ported with the V2.3 rebase: V2.3's `libtag.so` is V1.39's, so the Q2's three words apply as they are |
-| Blank cover suppression after a local skip | 1.9.9 | `np_update_poll`, `NP_TICK` (`55058f95`) | Planned. Reproduce a blank cover on the M1 first, and close this if there is none. The Q2 arms the hold in its stock update wrapper; V2.3 follows its native refresh |
 | Third-party components rebuilt from current releases (OpenSSL, curl, zlib, SQLite, libpng, BusyBox, wpa_supplicant, FFmpeg) | 2.0.0 | `tools/thirdparty.py` (`f5bae722`), `test/thirdparty.py` | Ported; device check pending for AirPlay, lyrics and scrobbling, the rest passed ([progress](m1plus-progress.md#unported-queue-the-rebuilt-libraries-dec-23)). To check: each still connects and plays, shows or uploads |
 | The Theme Store and store themes: the App Store's Themes tab, a card theme by name in Theme, its colours, fonts, pictures and motion, the format line on Now Playing | 2.0.0, 2.1.3 | `theme_pick.c`, `theme_fonts.c`, `theme_pictures.c`, `theme_motion.c` (`c00412de`, `acd94121`, `70e73064`), `netupdate.c`'s themes fetch (`TH_ROW`), 2.1.3's themes with a light and a dark look in one download | Planned. With the looks, after the accent picker. The M1's Appearance lists Minimal and Modern (`THEME_ROWS` 2) and builds no picker rows for card themes |
 | USB Storage's export of the card's largest partition | 2.0.2 | `get_mountdev` (`ringnav_mountdev`, `system.c`) | Planned. V2.3's `get_mountdev` (`0x4d7cf0`) isn't hooked, so USB Storage gives the computer the card's first readable partition. On a card a Mac formatted with the GUID scheme, that is its small EFI one |
@@ -114,7 +112,6 @@ to its [progress](m1plus-progress.md) section.
 | Ask before a phone interrupts | 2.0.6 | `2c71ab69`, `BT_RECEIVE_OPEN` | Ported; device check pending. Refuse a phone during local playback and check the jacks after unplugging and reconnecting. Accept on a new link and check that the phone plays |
 | Save at the last battery warning | 2.0.6 | `053715e2`, `LOW_BATTERY` | Ported; device check pending. V2.3's call in `on_wm_idle_status` (`0x4cf1d8`) goes to `ringnav_low_battery`. To check, off the cable, run the battery down while a long track plays: one auto-shutdown message, power off, and after charging the queue and the track's place are back |
 | Paused seek target kept on the bar | 2.0.6 | `ddaea2ff` | Ported; device check pending. V2.3's Now Playing has no foreground handler, so the M1 binds its own, which also refreshes a Now Playing that a newer one covered. Check: pause, seek, open and close a dialog over Now Playing, and the bar stays on the target |
-| Search rows' labels detached | 2.0.6 | `ded0cd67` | Planned. Reproduce it on V2.3 first, and close this if it doesn't show: `widget_vtable_on_detach_parent` has no symbol there |
 | V1.39 sort speedups | 2.0.6, 2.0.7 | `SORT_DIGITS`, `CUE_SORT_PATHS`, `PINYIN_APPENDS` (`4207194f`, `3ee4aaf6`, `5a7ffe8b`, `122583bd`) | Ported; device check pending. To check: a folder of a few thousand numbered files lists in the same order as before, and Chinese folder names stay among A to Z by pinyin |
 | V1.39 file listing and queue path speedups | 2.0.6, 2.0.7 | `DIRECTORY_STRINGS`, `M3U_STRINGS`, `DIRECTORY_FREE`, `QUEUE_ROWS`' size load (`1697d301`, `1cb16e3e`, `52e69400`) | Unplanned: two or three small copies a file, where reading the folder and the tags takes the time. The sites sit beside the M1's own patches of the same functions |
 | Bluetooth Options page, with devices first | 2.0.7 | `2ce7afb6`, `btmenu_setting_row_build` | Ported; passed ([progress](m1plus-progress.md#unported-queue-round-5-dec-28-29)) but for Headset Button Test, which should name each button. Without its AirPods rows and Hide Track Info, which have their own lines here |
@@ -165,6 +162,14 @@ Internet Radio and the built-in games, which upstream removed; HiFi Music, which
 does itself: Date & Time's 24-Hour row, no AT command poll on a USB serial adapter, and no Tidal boot worker to park
 ([Tidal](#tidal)).
 
+Closed because V2.3 doesn't have the fault:
+- Now Playing's forced update on a title change (1.9.1, `65a74b38`, `0382e009`): V2.3 reads the new song's tags before it
+  sets the flag that redraws the page (`0x4ceb60`, `0x4cec04`), on the same thread.
+- Blank cover suppression after a local skip (1.9.9, `55058f95`): a skip keeps the old cover until the new one is ready
+  (`parsecover_finishflag`, read at `0x53c1d8`). A redraw forced in between shows the default cover until then.
+- Search rows' labels detached (2.0.6, `ded0cd67`): a scrolling label listens on its direct parent alone (`0x60d200`) and
+  leaves it as it is detached (`0x60d1b0`), so nothing of a rebuilt row stays on the list.
+
 Ported in the 1.8.9 round and passed on the device ([progress section 112](m1plus-progress.md#112-device-pass-v09dm-and-its-fixes-dec-2)):
 the extra time zones, SyncLink's keys past the Buttons lock, Play/Pause's hold at 700 ms, Simple EQ's Presets button, Enlarged
 art's reset default, `LOG_HOOK`'s 8 MB tmpfs, Folder's roots without OTG, the Wi-Fi transfer page, Set Time Manually with the knob,
@@ -210,7 +215,9 @@ album-worker cancellation and USB-storage shutdown covered in emulation, and the
 Found on the device, not fixed yet unless its entry says so:
 - **G2. Now Playing shows a refused track.** After the player refuses a file (the oversized copy in
   section 54), Now Playing's position and the album list's highlight move to it while the previous
-  track keeps playing. Cosmetic.
+  track keeps playing. Cosmetic, and it stays: V2.3's `start_playqueue` (`0x4e4c00`) moves the position before it starts
+  the player and ignores a refusal, and the code that refuses is shared with the Q2. That was read, not run on the Q2's
+  firmware. The message on the screen says why the file didn't play.
 - **G5. View Queue's playing row restarts the song.** Upstream's design, not a fault of the port: a tap on the playing
   row of Now Playing's queue ("List Play") starts an ordinary song again, as stock does. Only a song that holds a place
   (`resume_held`: a long or spoken one, not near an end) plays on, and Now Playing opens (`VIEW_QUEUE_RET`'s branch in

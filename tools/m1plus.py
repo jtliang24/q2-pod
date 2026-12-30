@@ -999,9 +999,9 @@ M1PLUS_PORTS = {
     'playing_page_resume_timer': ('ported', "V2.3's playing_page has no foreground handler: ringnav_playing binds its "
                                             'own (now_playing.c np_front_m1), which shows a paused seek\'s target again '
                                             '(2.0.6) and refreshes a page that another Now Playing covered'),
-    'widget_vtable_on_detach_parent': ('unported', "2.0.6: a Search row's scrolling labels off the list's focus "
-                                                   'handlers as it leaves; V2.3 has no such symbol, and whether it '
-                                                   'needs this is to be reproduced'),
+    'widget_vtable_on_detach_parent': ('native', "2.0.6: not needed. V2.3's scrolling labels listen on their direct parent "
+                                                 'alone (0x60d200) and leave it as they are detached (0x60d1b0), so '
+                                                 "nothing of a Search row's stays on the list"),
     'GENRE_ALBUMS': ('unported', "2.0.4: a genre's albums before its songs; V2.3's genre page navigation is not "
                                  'mapped'),
     'get_mountdev': ('unported', "2.0.2: USB Storage exports the card's largest partition (system.c "

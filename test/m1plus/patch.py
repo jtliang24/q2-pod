@@ -9131,7 +9131,29 @@ for n,gap in ((40,141),(16,100)):
     m.paint(w,gap=0); assert not m.letters and not m.timers; passed()
 # Search history rebuilds rows under a live scroll view. Run stock's attach, detach and emitter
 # code. A blur after the old label's memory is reused must reach only the surviving label.
-if is_m1plus: not_ported("2.0.6 a rebuilt search row's old label off its parent's emitter (widget_vtable_on_detach_parent unported)")
+if is_m1plus:
+    # V2.3's label listens on its direct parent alone (its attach, 0x60d200), and its detach (0x60d1b0) takes both handlers off,
+    # so nothing of a rebuilt row's label stays on the list for its next blur to call, nor on the row.
+    m=Machine(); m.mock('tk_calloc','tk_free',prefix='alloc:'); m.mock('widget_set_need_relayout_children')
+    for name in ('widget_is_instance_of','hscroll_label_cast','widget_off_by_tag','widget_off_by_func'): m.handlers.pop(syms[name],None)
+    old,live=m.node('hscroll_label'),m.node('hscroll_label')
+    row,other=m.node('list_item',children=[old]),m.node('list_item',children=[live])
+    view=m.node('scroll_view',children=[row,other])
+    for parent,child in ((view,row),(view,other),(row,old),(other,live)): m.word(child+O['W_PARENT'],parent)
+    VTABLE,ATTACH,DETACH=0x70,0x8c,0x90  # the widget's vtable, and its on_attach_parent and on_detach_parent
+    for w in (view,row,other,old,live): m.word(w+VTABLE,syms['g_'+m.nodes[w]['type']+'_vtable'])
+    label=syms['g_hscroll_label_vtable']; assert (m.get(label+ATTACH),m.get(label+DETACH))==(0x60d200,0x60d1b0)
+    for title,item in ((old,row),(live,other)): assert m.call(address=0x60d200,args=(title,item),gap=0)==0
+    def listeners(w):
+        em=m.get(w+O['W_EMITTER']); it=em and m.get(em); found=[]
+        while it: found.append((m.get(it),m.get(it+O['EMIT_TYPE']))); it=m.get(it+O['EMIT_NEXT'])
+        return sorted(found)
+    def focus_pair(w): return [(w,O['EVT_FOCUS']),(w,O['EVT_BLUR'])]
+    assert not listeners(view) and listeners(row)==focus_pair(old) and listeners(other)==focus_pair(live)
+    for parent,child in ((view,row),(row,old)):  # the row leaves the list first, its label still in it, as a rebuild takes them
+        assert m.call(address=syms['widget_remove_child_prepare'],args=(parent,child),gap=0)==0
+        m.nodes[parent]['children'].remove(child)
+    assert not listeners(view) and not listeners(row) and listeners(other)==focus_pair(live); passed()
 else:
     for patched in (False,True):
         m=Machine(patched); m.mock('tk_calloc','tk_free',prefix='alloc:')
@@ -33866,7 +33888,6 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
                "held back from the M1's Modern, m1plus.py m1_themes)")
     not_ported('1.8.9 Classic Modern (scenarios/classic_modern.py; on Classic\'s sets, unported)')
     not_ported("1.8.9 the flush's word-a-pixel turn (scenarios/rotate.py; rotate_bgra8888_image is q2only: V2.3 turns 0 or 180)")
-    not_ported("2.0.6 a search row's label detached from its old parent (scenarios/label_detach.py; widget_vtable_on_detach_parent unported)")
     not_ported("2.0.8 V1.39's CUE, suffix and queue row speed-ups (LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, QUEUE_ROWS): unplanned, for a few small copies a file")
     # The DLNA receiver's start (DLNA_START, m1plus_dlna.c): V2.3's own scheduler and service wrappers, stopping at
     # libdmr_notqplay.so, which is startRenderer and the stop flag at their places in it. The stop flag a dead receiver
