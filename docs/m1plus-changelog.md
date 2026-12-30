@@ -5,6 +5,16 @@ carries and an M1 revision, `<version>-m1.<n>`. `tools/release_m1.py` takes the 
 turns its text into the release notes, as `tools/release.py` does with [changelog.md](changelog.md).
 Upstream's changes are in that file.
 
+- **2.1.4-m1.1**:
+  - Q2 Pod 2.1.4 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.1.3 that run on the M1 Plus, and the M1 Plus's own fixes, are below; Q2 Pod's own changelog has the rest.
+  - Sound: **Smart Width** adapts to each recording's stereo separation, and **Stereo Width** keeps loud peaks in the centre.
+  - Sound: with **EQ** on, several bands that boost the same frequency no longer push loud peaks into distortion, and removing a band no longer clicks.
+  - Sound: **Crossfade** plays short songs in order and avoids sudden level changes with a boosted EQ. Changing **Mono Audio** during one also changes the end of the outgoing song.
+  - Bluetooth: a short song no longer replays a piece of an earlier one, and AAC headphones no longer take a long pause for lost audio.
+  - Library: **Scan music now** picks up a CUE sheet's track and disc numbers when only those change.
+  - Queue: if the card can't be read at startup, the saved queue and your favourites are kept.
+  - Ratings: a copy to the card that fails is tried again.
+  - Playlists: **Import Playlists** keeps a playlist when reading or converting its new file fails. The other files still import.
 - **2.1.3-m1.1**:
   - Q2 Pod 2.1.3 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.8 that run on the M1 Plus, and the M1 Plus's own fixes, are below; Q2 Pod's own changelog has the rest.
   - After updating, run **Scan music now** in **Update Local Music** once and let it finish. It reads every song again this first time.

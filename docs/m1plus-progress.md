@@ -9047,3 +9047,47 @@ Network update.
 (`0x516564`) renews the login (`userRefleshTokenThd`, `0x515b34`) only the first time Tidal's page opens after a start (`tidal_first_login`,
 `0x98129c`); later it only checks the old one (`userRefleshSessionThd`, `0x515668`), which fits a login that ran out. The last battery warning during
 a download and Export Log's voltage are left for round 6's device pass.
+
+## Upstream 2.1.4 sync
+
+Merged in `4f778973`, with upstream's side and the M1 lines kept as seams in `coverflow_home.c`, `mp3_gapless.c`, `peq.h`, `peq_player.c`,
+`settings.c`, `settings_backup.c`, `tools/build.py` and the suites `bluealsa`, `bt_resample` and `app_store`; `README.md` keeps the M1's.
+
+The follow-ups:
+
+- `d63ccf99`: upstream's fix to **Import Playlists**. V2.3's `importPlayList` (`0x4efa5c`) and `toolsParseM3u8Format` (`0x5ed884`) are V1.39's
+  word for word but for their calls and GOT offsets, so its fourteen patched words and eight parser calls go in at V2.3's addresses
+  (`M3U_IMPORT`, `M3U_IO`). Each file is read before the playlist it replaces is deleted.
+- `68f0cc76`: stand-ins for the DSE rooms' new calls, no **DSE** row in Playback, and the licence and the DSE notice in the image, as
+  `stereo.c` carries its terms. Two faults of the merge on the M1, found by the suites:
+  - **Dynamics** showed no value: upstream reads its words with `tr_key`, which has no text on the M1 while `locale_info_tr` isn't hooked.
+  - Import Settings set aside 118 KB for themes' blur records, which only the Q2 has.
+- `c90d6609`: the suites' cases for 2.1.4, with upstream's importer case run on V2.3's importer and parser.
+
+**Smart Width** is a switch now, as upstream's.
+
+Ruled out: `mp3_filter`'s new end-of-file branch (`peq_finish`) plays the DSE rooms' last sound and does nothing without one, so the M1 leaves it out,
+and with it the decoder status that `mp3_filter_entry` passes on the Q2. DSE's page, rooms and Spectral Contrast, and the themes' choices in
+Export Settings, are [unported](m1plus-unported.md).
+
+The M1 gets these with the shared code: the EQ, Crossfade and Mono Audio fixes, AAC packets numbered in order after a pause, CUE sheets' track and
+disc numbers picked up on a scan, the saved queue and favourites kept when the card can't be read, ratings copied again after a failure, a cover
+splash that follows a theme with a fixed background, and Split Home's title updated on a still screen.
+
+The dev shell's clang 21.1.8 never finishes `surround.c`, which only the Q2 builds: its SLP vectorizer doesn't end. `q2compare` ran with clang 23.1.3
+from the same pinned nixpkgs, for both trees. Porting DSE needs that clang for the M1 too, which rebuilds all its code.
+
+`38294c78` renames a loop variable in the CUE case that hid a helper from the album cases after it.
+
+**Gates:** V0QEm (`work/sync/2.1.4/update.bin`, sha256 `f6b73584…`) passes all of them; the Q2's `update.tar` is byte-identical to 2.1.4's
+(`2041d9c397ef`). Run side by side, `media` failed once, its Library Search picture taken before the page had opened; it passes alone. `patch` was run
+again whole after `38294c78`, on the same build. The payload is 1,133,228 B, 46,420 B under `SCRATCH`; the rootfs is 196,608 B over its reserve.
+
+To check on the device, with round 6's pass:
+
+1. Import Playlists with a playlist file that can't be read or is broken UTF-16: the playlist already there stays. A good one still imports.
+2. Playback's **Dynamics** shows its value, and Channels' **Smart Width** is a switch that works.
+3. EQ, Crossfade and Mono Audio while songs play, over the jack and over Bluetooth (AAC, with a pause).
+4. A CUE sheet's changed track number shows after a scan.
+5. Export Settings, then Import Settings.
+6. Split Home's title changes with the song on a still screen.

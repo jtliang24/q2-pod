@@ -1,4 +1,4 @@
 # The upstream Q2 Pod release (DiamondBond/q2-pod) this branch is level with: a tag or commit, then its
 # commit. The Q2's update.tar (Legacy and iPod up to 1.5.8) must stay byte-identical to its build (test/q2compare.py), and a
 # sync sets it to the tag it merged (docs/m1plus-sync.md).
-2.1.3 17c7890c9edb401a64534976bcc3274f86c17038
+2.1.4 bb6b06064ea001cb42f407ed6f9264abda452e88
