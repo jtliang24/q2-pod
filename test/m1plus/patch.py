@@ -13995,10 +13995,10 @@ if 'SCAN_REFRESH' in SITES:
     assert m.rows('filename')==["it's.flac",'One',"Two's",'z.mp3','new.mp3']; passed()
     assert m.update()==[] and not m.reads; passed()
     # A track number alone, a disc number alone and back to an unnumbered track.
-    for track,disc in ((3,0),(0,0),(0,2),(0,0)):
-        m.cues['/mnt/mmc/sub/image.flac'][0]=(0,10,'One',track,disc)
+    for no,disc in ((3,0),(0,0),(0,2),(0,0)):
+        m.cues['/mnt/mmc/sub/image.flac'][0]=(0,10,'One',no,disc)
         assert m.update()==['update'] and not m.reads
-        assert m.db.execute('select track,cd_num from songtable where id=2').fetchone()==(track,disc)
+        assert m.db.execute('select track,cd_num from songtable where id=2').fetchone()==(no,disc)
         assert m.update()==[] and not m.reads
     passed()
 if is_m1plus:
