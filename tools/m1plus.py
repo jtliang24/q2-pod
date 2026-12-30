@@ -426,6 +426,9 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'DLNA_START': ((0x508b5c, 0x8f99bd78, 0x1040ffc7), (0x508b60, 0x0411a28b, 0),
                        (0x508b64, 0x02002025, 'ringnav_dlna_start'), (0x508b68, 0x24020001, 0x02002025),
                        (0x508b48, 0x8f99ae90, None), (0x508b70, 0xae220000, None)),
+        # Its one stop of the receiver, for the DLNA switch off and a lost link alike (V1.39 has one for each): a lost
+        # link's goes to a worker (ringnav_dlna_stop). The lw $t9 dmrStopService before it is pinned.
+        'DLNA_STOP': ((0x508a70, 0x0411a2d4, 'ringnav_dlna_stop'), (0x508a6c, 0x8f99bd5c, None)),
         # View Queue's rows (0x47a7ac): their title's tk_snprintf "%s", ipod.json's stock_row_title_calls, its lw $t9
         # and the title's load pinned.
         'QUEUE_TITLE': ((0x47a960, 0x0320f809, 'stock_row_title'), (0x47a950, 0x8f99a860, None),
@@ -941,6 +944,7 @@ CALL_SITE_PURPOSES = {
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'M3U_NAME_CALL': "an exported playlist's file name is one FAT takes",
     'DLNA_START': 'the DLNA receiver starts with an address and no stale stop',
+    'DLNA_STOP': "a lost link's DLNA stop waits for the receiver on a worker",
     'QUEUE_TITLE': 'an untitled song in View Queue is named by its file',
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
@@ -991,9 +995,6 @@ def call_site_words(m1plus, ps):
 # docs/m1plus-ipod-ui.md item that ports it. A sync adds a row for each
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
-    'dmr_mainscheduling': ('unported', "2.0.8: the DLNA receiver's stop on a lost link, on a worker (netservice.c); V2.3 "
-                                       "has no such symbol, and its dmrStopService is at 0x4f15c4. The same commit's start "
-                                       'only with an address is ported (DLNA_START)'),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
     'playing_page_resume_timer': ('ported', "V2.3's playing_page has no foreground handler: ringnav_playing binds its "
                                             'own (now_playing.c np_front_m1), which shows a paused seek\'s target again '
@@ -1168,7 +1169,7 @@ M1PLUS_PORTS = {
 #   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): it patches bluetoothd, V2.3's
 #     the same file as V1.39's;
 #   rewrite_pseudo, pseudo_inodes and pdr_span: build.py's own repack of root.pseudo; m1plus.build has its own.
-# 2.0.8's (dmr_mainscheduling is unported above; CARD_UMOUNTS' second call is ported; link.ld's SCRATCH move to 0xc10000 follows, V2.3 mapping nothing past 0xa15738):
+# 2.0.8's (dmr_mainscheduling is dmr_serverstart; CARD_UMOUNTS' second call is ported; link.ld's SCRATCH move to 0xc10000 follows, V2.3 mapping nothing past 0xa15738):
 #   LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, IMAGE_SUFFIX and QUEUE_ROWS' push: V1.39's listing and queue speed-ups again,
 #     unplanned;
 #   DAC_HOOK and dac_no_boost (DAC Boost), KEYBOARDS (the extra layouts, Full Keyboard and Wheel Typing), assets/surround (Realistic Surround):
@@ -1586,6 +1587,9 @@ M1PLUS_HOOKS = {
     # (FWUPDATE_ONLINE), which ringnav_fwupdate takes off for Network Update's own (netupdate.c)
     'systemset_fwupdate_page_init': (0x4a7e70, 'ringnav_fwupdate', 'fwupdate'),
     'mclLoadPlayList': (0x5d4798, 'ringnav_load', 'load'),
+    # The DLNA receiver's scheduler, on the UI thread (on_wm_timer_networkstatus): V1.39's dmr_mainscheduling. With
+    # DLNA_STOP, a lost link's stop runs on a worker (netservice.c)
+    'dmr_serverstart': (0x508a24, 'ringnav_dmr_poll', 'dmr_poll'),
     'mclNextSong': (0x5d7e40, 'ringnav_next', 'next'),
     'mclPrevSong': (0x5d7d1c, 'ringnav_prev', 'prev'),
     'mclSetPlayMode': (0x5d5150, 'ringnav_mode', 'mode'),

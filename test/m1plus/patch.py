@@ -33868,7 +33868,6 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     not_ported("1.8.9 the flush's word-a-pixel turn (scenarios/rotate.py; rotate_bgra8888_image is q2only: V2.3 turns 0 or 180)")
     not_ported("2.0.6 a search row's label detached from its old parent (scenarios/label_detach.py; widget_vtable_on_detach_parent unported)")
     not_ported("2.0.8 V1.39's CUE, suffix and queue row speed-ups (LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, QUEUE_ROWS): unplanned, for a few small copies a file")
-    not_ported("2.0.8 DLNA's stop on a worker (dmr_mainscheduling unported)")
     # The DLNA receiver's start (DLNA_START, m1plus_dlna.c): V2.3's own scheduler and service wrappers, stopping at
     # libdmr_notqplay.so, which is startRenderer and the stop flag at their places in it. The stop flag a dead receiver
     # thread left is cleared before the next start, and a link without an address starts nothing.
@@ -33876,7 +33875,7 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     class Dlna(MsgMachine):
         def __init__(self,bound=True):
             super().__init__()
-            for n in ('dmrStartService','dmrStopService'): self.handlers.pop(syms[n],None)
+            for n in ('dmrStartService','dmrStopService','dlna_servicestop'): self.handlers.pop(syms[n],None)
             self.mock('startRenderer','stopRenderer','setDMRInfo','networkGetConnectStatus','networkGetIPAddr','dlnaRenderFetchMessage','mclGetDlnaStopFlag')
             for a in (RENDERER,STOP_FLAG): self.u.mem_map(a&~0xfff,0x1000)
             self.handlers[RENDERER]='startRenderer'
@@ -33893,11 +33892,38 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
         def poll(self,link):
             self.link=link; assert self.call(address=syms['dmr_serverstart'],gap=0)==0; return self.get(syms['dmr_serverflag'])
     m=Dlna(); assert m.poll(1)==1 and m.poll(1)==1 and m.starts==[('192.0.2.1',55588,0)]; passed()
-    m.byte(STOP_FLAG,1); assert m.poll(0)==0  # the lost link's stop, its thread ended already: the flag stays
+    m.byte(STOP_FLAG,1); assert m.poll(0)==0; m.counted()  # the lost link's stop, its thread ended already: the flag stays
     assert m.poll(1)==1 and m.starts[1:]==[('192.0.2.1',55588,0)]; passed()
     m=Dlna(); m.ip=b''; assert m.poll(1)==0 and not m.starts and m.poll(0)==0 and 'stopRenderer' not in [c[0] for c in m.calls]
     m.ip=b'192.0.2.2'; assert m.poll(1)==1 and m.starts==[('192.0.2.2',55588,0)]; passed()
     m=Dlna(bound=False); m.byte(STOP_FLAG,1); assert m.poll(1)==1 and m.starts==[('192.0.2.1',55588,1)]; passed()  # no library yet: nothing written
+    # A lost link's stop (DLNA_STOP, netservice.c): the scheduler, on the UI thread, clears its running flag and leaves the
+    # join, which can outlast the watchdog, to a worker. The network back before the join ends starts nothing; the first
+    # poll after it does.
+    stops=lambda m: [c[0] for c in m.calls].count('stopRenderer')
+    m=Dlna(); assert m.poll(1)==1
+    assert m.poll(0)==0 and not stops(m) and len(m.threads)==1
+    for link in (1,0,1): assert m.poll(link)==0 and not m.calls and len(m.starts)==1 and len(m.threads)==1
+    m.call(address=syms['dlna_servicestop'],gap=0); assert not stops(m)  # Standby doesn't stop it twice
+    m.counted(); assert stops(m)==1 and not m.threads
+    assert m.poll(1)==1 and len(m.starts)==2 and m.poll(1)==1 and len(m.starts)==2; passed()
+    # The DLNA switch turned off stops it in place, with the network up or gone, as V2.3 does.
+    for link in (1,0):
+        m=Dlna(); m.poll(1); m.byte(syms['dlnaflag'],0)
+        assert m.poll(link)==0 and stops(m)==1 and not m.threads
+        assert m.poll(link)==0 and not stops(m) and len(m.starts)==1  # once
+        m.byte(syms['dlnaflag'],1); assert m.poll(1)==1 and len(m.starts)==2
+    passed()
+    # No worker: the stop waits for the next poll, and nothing starts before it, the network back or not.
+    m=Dlna(); m.poll(1); m.thread_fails=True
+    assert m.poll(0)==0 and not stops(m) and not m.threads
+    assert m.poll(1)==0 and [c[0] for c in m.calls]==['pthread_create'] and len(m.starts)==1
+    m.thread_fails=False; m.thread_first=True  # the worker can end before pthread_create returns
+    assert m.poll(1)==0 and stops(m)==1 and m.poll(1)==1 and len(m.starts)==2; passed()
+    # Switched off during the join: no second stop, and no start.
+    m=Dlna(); m.poll(1); m.poll(0); m.byte(syms['dlnaflag'],0)
+    assert m.poll(1)==0 and not m.calls; m.counted(); assert stops(m)==1
+    assert m.poll(1)==0 and not m.calls and len(m.starts)==1; passed()
     not_ported("2.0.8 Keyboard's settings and layouts, Realistic Surround (2.1.4's DSE page, rooms and Spectral Contrast), DAC Boost, and Show Both Ends (their settings rows unported)")
 if is_m1plus:
     # V2.3's lock window (0x541120), and lock_titles over it. A paused song a restart brought back has had no tags read, as V2.3
