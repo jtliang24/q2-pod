@@ -550,6 +550,25 @@ def logo_check(s11logo=None):
         pick.write_bytes(b'q2theme 1\r\nboot dark\r\nend\r\n')
         config.write_text('[IPOD]\nTHEME_ID=night\nLIGHT=2\nLIGHTFROM=0\nLIGHTUNTIL=2359\n')
         assert at('1200') == str(dark)
+        # A standalone half can outlive its partner's move to a combined download.
+        pick.write_bytes(b'q2theme 1\r\npair day\r\ncolor bg #1C1c1E\r\nend\r\n')
+        assert at('1200') == str(dark)
+        config.write_text('[IPOD]\nTHEME_ID=night\nLIGHT=1\n')
+        assert at('1200') == str(dark)
+        pair = tmp/'q2pod-theme.pick.pair'
+        pair.write_text('q2theme 1\npair night\ncolor bg #fafafa\nend\n')
+        assert at('1200') == str(light)
+        pick.write_text('q2theme 1\nbundle night\ncolor bg #101010\nend\n')
+        pair.write_text('q2theme 1\nbundle night\ncolor bg #fafafa\nend\n')
+        assert at('1200') == str(light)
+        pair.unlink()
+        config.write_text('[IPOD]\nLIGHT=1\n')
+        assert at('1200') == str(light)  # a reset left a copy without a selected theme
+        config.write_text('[IPOD]\nTHEME_ID=day\nLIGHT=0\n')
+        pick.write_text('q2theme 1\ncolor bg #000000\ncolor bg #7d7d7d\ncolor bg #123\nend\n')
+        assert at('1200') == str(light)  # last well-formed background, exactly at the light threshold
+        pick.write_text('q2theme 1\ncolor bg #ffffff\nboot dark\nend\n')
+        assert at('1200') == str(dark)
         pick.unlink()
         assert shown(ipod='[IPOD]\nLIGHT=0\nBACKLIGHT=1\n') == str(dark)
         user.write_bytes(b'')
@@ -712,12 +731,13 @@ def shared_checks(directory, manifest, stock, demo, read):
     daemon = read('stock.squashfs', BLUETOOTHD)  # a connection the other side opens: 30 s to 1 s
     assert read('rootfs.squashfs', BLUETOOTHD) == bare(daemon.replace(*BT_GRACE), BLUETOOTHD) != bare(daemon, BLUETOOTHD)
     # bluealsa: the A2DP Sink default, DROP jumps, silence sites and one appended LOAD payload.
-    from build import BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, BT_SINK_DEFAULT, patch_bluealsa, segments
+    from build import BT_AAC_SEQUENCE, BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, BT_SINK_DEFAULT, patch_bluealsa, segments
     old, new = read('stock.squashfs', BLUEALSA), read('rootfs.squashfs', BLUEALSA)
     # PT_NOTE's header on: the payload's two LOADs, the headers between moved up one
     header = next(o for o, p in segments(old) if p[0] == 4)
     allowed = set(range(header, segments(old)[-1][0]+32))
-    for address, size in ((BT_DROP, 8), (BT_DROP_HANDLER, 8), (BT_SINK_DEFAULT[0], 4), *((a, 4) for a, *_ in BT_SILENCE_SITES)):
+    for address, size in ((BT_DROP, 8), (BT_DROP_HANDLER, 8), (BT_SINK_DEFAULT[0], 4), (BT_AAC_SEQUENCE[0], 4),
+                          *((a, 4) for a, *_ in BT_SILENCE_SITES)):
         off = fileoff(old, address)
         allowed.update(range(off, off+size))
     plain = bare(old, BLUEALSA)
@@ -2618,7 +2638,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     xx = 'release/assets/default/raw/images/xx/'
     added = {xx+n for n in ICONS} | {xx+f'local_{n}.png' for n in ('shuffle', 'scrobble', 'podcasts', 'audiobooks',
                                                                     'longsongs', 'era')} | {
-             xx+f'stream_{n}.png' for n in ('radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT, Q2MOUNT, S12USBCHARGE} | ({REMOTE} if manifest['dev'] else set())
+             xx+f'stream_{n}.png' for n in ('radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT, Q2MOUNT, S12USBCHARGE, 'etc/q2-pod-license.txt', 'etc/dse-notice.txt'} | ({REMOTE} if manifest['dev'] else set())
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
     added |= {xx+'navbar_search.png'}  # the Library's Search row (2.1.1)
     added |= {xx+'row_stream_config.png'}  # the Q2 Pod page's Streaming rows, at 40 px
@@ -2772,6 +2792,8 @@ def validate_assets(directory):
         assert read('rootfs.squashfs', rel) == zero_pdr(old, rel) != old, rel
     player = read('rootfs.squashfs', 'usr/bin/hciplayer')
     assert zero_pdr(player, 'hciplayer') == player
+    assert read('rootfs.squashfs', 'etc/q2-pod-license.txt') == (ROOT/'LICENSE').read_bytes()
+    assert read('rootfs.squashfs', 'etc/dse-notice.txt') == (ROOT/'assets/surround/dse-notice.txt').read_bytes()
     # Every stock UI asset with Chinese text is given in English (english_ui), the edited ones after their edit.
     from build import CJK, english_ui
     ui = 'release/assets/default/raw/ui/'

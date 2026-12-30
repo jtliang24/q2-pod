@@ -199,7 +199,7 @@ def off_mute(p):  # AirPlay's: demo holds the earphones' volume, then gives it b
     tap[:8] = struct.pack('<2I', 0x31544351, len(tap)); tap[144:148] = struct.pack('<i', -1)
     (p.e.tmp/'tmp_q2cast').write_bytes(tap)
     eq_on(p, (60, 6)); p.song('n2.flac'); p.run(0.7)
-    volume = p.e.r32(h.ps['cs.0']) + 144  # cs.t, which the compiler keeps apart
+    volume = p.e.r32(h.ps.get('cs') or h.ps['cs.0']) + 144  # cs.t, its first word, which the compiler may keep apart
     p.e.w32(volume, 40); p.run(0.8); p.e.w32(volume, 0xffffffff); p.run(2)
     assert bytes(4 * 22050) in everything(p), 'never muted'
 def off_dsd(p):
