@@ -19866,6 +19866,27 @@ def m1_home_modes():
         assert m.release()==0 and not m.dispatched(),mode
     assert decode((B/'ui/systemset/updatemusic_page.bin').read_bytes())[2]['name']=='updatemusic_page'
     passed()
+    # On Cover Flow it opens Display's Cover Flow page, on the Shortcut its picker (shortcut_pick.c), on the row and on
+    # the card; on Pinned App, which has no card, its own picker. Any other row's hold opens nothing.
+    want={'coverflow':2,'rockbox':6,'pinned':14}  # DISPLAY_COVERFLOW, DISPLAY_SHORTCUT, DISPLAY_PINNED (navigation.h)
+    for mode in (0,1,2):
+        rows=[r for r in HOME_ROWS if mode!=2 or r!='pinned']
+        for i,row in enumerate(rows):
+            if row=='localmusic': continue
+            m,view,w=home(mode,0,PINNED_APP='rockbox'); m.mock('widget_animator_start','widget_animator_pause')
+            if mode==2:
+                for _ in range(i): m.call(O['KEY_NEXT']); m.advance(1000)
+                assert m.get(w['slide_menu']+O['SLIDE_INDEX'])==i,(mode,row)
+            else:
+                m.paint(view)
+                for _ in range(i): m.call()
+                assert m.selected(view)==i,(mode,row)
+            opened=[]; m.u.hook_add(UC_HOOK_CODE,lambda *_: opened.append((ui_page(m.text(m.calls[-1][1])),m.get(payload_syms['display_sub']))),
+                                    begin=syms['navigator_to'],end=syms['navigator_to'])
+            m.press(100); m.hold()
+            assert opened==([('systemset/display_page',want[row])] if row in want else []),(mode,row,opened)
+            if row in want: assert m.release()==0 and not m.dispatched(),(mode,row)
+    passed()
     # The knob walk scrolls by whole rows (aesthetics item 5): no reading margin, so no strip of the row above shows
     # under the art; the top is a multiple of HOME_ROW but at the list's end (seven rows less the list's height), down
     # and back up, in Split and Full, Minimal and Classic. Full scrolls only in Minimal (HOME_TOP), by its 6 px end.

@@ -307,7 +307,7 @@ static int home_image(widget_t *row, const char *name) {
 
 /* Play/Pause held on the selected Home row or Carousel card. */
 int home_hold_row(widget_t *row) {
-    if (home_image(row, "img_cover_flow"))
+    if (home_image(row, M1PLUS ? "img_coverflow" : "img_cover_flow"))
         display_open((void *)DISPLAY_COVERFLOW, 0);
     else if (home_image(row, "img_rockbox"))
         display_open((void *)DISPLAY_SHORTCUT, 0);
