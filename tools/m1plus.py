@@ -426,6 +426,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'DLNA_START': ((0x508b5c, 0x8f99bd78, 0x1040ffc7), (0x508b60, 0x0411a28b, 0),
                        (0x508b64, 0x02002025, 'ringnav_dlna_start'), (0x508b68, 0x24020001, 0x02002025),
                        (0x508b48, 0x8f99ae90, None), (0x508b70, 0xae220000, None)),
+        # View Queue's rows (0x47a7ac): their title's tk_snprintf "%s", ipod.json's stock_row_title_calls, its lw $t9
+        # and the title's load pinned.
+        'QUEUE_TITLE': ((0x47a960, 0x0320f809, 'stock_row_title'), (0x47a950, 0x8f99a860, None),
+                        (0x47a958, 0x8e470010, None)),
         # V2.3's CUE parser has seven bal conversions plus a shared jalr for track titles.
         # The jalr can call toolsIconvConvert or toolsIconvConvertNew (UTF-8 <- GBK).
         'CUE_TEXT': ((0x5eafb8, 0x0411f140, 'ringnav_cue_text'),
@@ -937,6 +941,7 @@ CALL_SITE_PURPOSES = {
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'M3U_NAME_CALL': "an exported playlist's file name is one FAT takes",
     'DLNA_START': 'the DLNA receiver starts with an address and no stale stop',
+    'QUEUE_TITLE': 'an untitled song in View Queue is named by its file',
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
     'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
