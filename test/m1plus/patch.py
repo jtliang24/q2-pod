@@ -23083,7 +23083,7 @@ if 'usbmode_page_init' in HOOKS:
     expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
               b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying library '
               b'sections art window field more fieldtext places typing covers coverat options playernow urls now wake fav')
-    expected+=b' bt secrets wifiplay wifihold'
+    expected+=b' bt secrets wifiplay wifihold cjkcustom'
     if not is_m1plus:
         expected+=b' sort'
     assert set(caps.split())==set(expected.split()),caps
@@ -31029,6 +31029,16 @@ if is_m1plus:
 if is_m1plus:
     for bad in (b'',PACK_TTF[:200],PACK_TTF[:-300],b'OTTO'+PACK_TTF[4:]):  # no whole font: as with none
         assert not Glyphs(B,files={'/mnt/data/q2-font.ttf':bad}).glyph('\u0628')[2],len(bad)
+    passed()
+if is_m1plus:
+    # A card app's CJK font (cjkcustom): it draws the CJK characters V2.3's font lacks, U+9FA6 and U+20000 among them, and
+    # none the font has; a damaged file leaves V2.3's blank.
+    CJK_TTF=pack_ttf('\u9fa6\u3400\u4e2d\uac00\U00020000'); custom=Glyphs(B,files={'/mnt/data/q2-cjk-custom.ttf':CJK_TTF}); own=Glyphs(B); own.font=own.stb(CJK_TTF,'own')
+    m=Glyphs(B); lacks=[c for c in '\u9fa6\u3400\U00020000' if ord(c) not in shipped]; assert '\u9fa6' in lacks and '\U00020000' in lacks
+    for c in lacks:
+        g=custom.glyph(c); assert g[2] and (g[1][:12],g[2])==(own.glyph(c,direct=True)[1][:12],own.glyph(c,direct=True)[2]) and not m.glyph(c)[2],hex(ord(c))
+    for c in ('\u4e2d','\uac00','A'): assert custom.glyph(c)[2]==m.glyph(c)[2]!=b'' and custom.glyph(c)[1][:12]==m.glyph(c)[1][:12],c
+    for bad in (b'',CJK_TTF[:300]): assert not Glyphs(B,files={'/mnt/data/q2-cjk-custom.ttf':bad}).glyph('\u9fa6')[2],len(bad)
     passed()
 if is_m1plus:
     # A card mount copies a pack's font.ttf and never its cjk.ttf, every character of which V2.3's font has: a copy an

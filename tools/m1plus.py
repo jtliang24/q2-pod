@@ -11,7 +11,7 @@ from build import (BTCTL_SHA, ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECOR
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, patch_bt_receive, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, TAGLIB, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover, patch_id3_frames,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
-                   APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
+                   APP_UID, GLYPH_FALLBACK_MACRO, cjk_drop_bits, cjk_drop_macro, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
                    PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, WIFI_RESCAN, CJK, ENGLISH, ENGLISH_IN,
                    T9_H, T9_PAGES, T9_ROWS, LABELS, relabel, PIXEL_LEAVES, check_words, got, patch_pinyin, patch_sort_digits, CUE_SORT_PATHS, SORT_DIGITS, j, jal)
 
@@ -2814,8 +2814,12 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     header.append(GLYPH_FALLBACK_MACRO)
     # language.c: the keys whose English isn't V2.3's any more, so V2.3's other tables don't translate it
     header.append('#define STOCK_RELABELLED {' + ','.join(f'"{key.decode()}"' for key, _, _ in M1_LABELS) + '}')
-    # script.c's CJK cut (2.0.0's build.py cjk_fonts): the M1 keeps V2.3's whole default.ttf, so no character is dropped
-    header += ['#define CJK_DROPPED {{0}}', '#define CJK_PAGES {0}']
+    # script.c's cjk_dropped: V2.3's default.ttf is kept whole, so these are the CJK characters it never had, which a card
+    # app's font draws (cjkcustom)
+    from fontTools.ttLib import TTFont
+    cmap = TTFont(io.BytesIO(cat(FONT)), lazy=True).getBestCmap()
+    check(max(cmap) < 0x10000, "V2.3's default.ttf has a character above U+FFFF")  # cjk_dropped's range test
+    header.append(cjk_drop_macro(cjk_drop_bits(lambda c: c not in cmap)))
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
     release = m1_release[0] if m1_release else VERSION
     header += [f'#define STOCK_VERSION "{stock_version}"', f'#define Q2POD_VERSION "{release}{f" dev {dev_count}" if dev else ""}"',
