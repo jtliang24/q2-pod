@@ -71,6 +71,48 @@ def test_dev_build_counts_across_worktrees(tmp_path, monkeypatch):
     assert (tmp_path/'repo.git/build-number').read_text() == '3\n'
 
 
+@pytest.mark.parametrize('worktree', [True, False], ids=['worktree', 'archive'])
+def test_dev_build_holds_the_lock_from_first_read_through_last_replace(tmp_path, monkeypatch, worktree):
+    import fcntl
+    monkeypatch.setattr(build, 'ROOT', tmp_path)
+    lock = tmp_path/'.build-number.lock'
+    if worktree:
+        (tmp_path/'.git').write_text('gitdir: elsewhere\n')
+        (tmp_path/'repo.git').mkdir()
+        monkeypatch.setattr(build, 'run', lambda *_: 'repo.git\n')
+        lock = tmp_path/'repo.git/build-number.lock'
+
+    # Probe with a second open at each read and replacement, without depending on scheduling.
+    def under_lock(operation):
+        def checked(*args):
+            with lock.open('a') as other, pytest.raises(BlockingIOError):
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return operation(*args)
+        return checked
+    for name in ('read_text', 'replace'):
+        monkeypatch.setattr(pathlib.Path, name, under_lock(getattr(pathlib.Path, name)))
+    assert build.dev_build() == 1
+    with lock.open('a') as other:
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@pytest.mark.parametrize('failure', ['git', 'read'])
+def test_dev_build_never_resets_an_unreachable_shared_counter(tmp_path, monkeypatch, failure):
+    (tmp_path/'.git').mkdir()
+    shared = tmp_path/'.git/build-number'
+    shared.write_text('17\n')
+    monkeypatch.setattr(build, 'ROOT', tmp_path)
+    monkeypatch.setattr(build, 'run', refuse_git if failure == 'git' else lambda *_: '.git\n')
+    read = pathlib.Path.read_text
+    def unavailable(path):
+        if path == shared: raise PermissionError
+        return read(path)
+    monkeypatch.setattr(pathlib.Path, 'read_text', unavailable)
+    with pytest.raises(subprocess.CalledProcessError if failure == 'git' else PermissionError):
+        build.dev_build()
+    assert read(shared) == '17\n' and not (tmp_path/'.build-number').exists()
+
+
 def test_dev_build_after_an_empty_counter(tmp_path, monkeypatch):
     # A counter emptied by a power loss mid-write counts as 0, not a crash on int('').
     (tmp_path/'.build-number').write_text('')
@@ -159,7 +201,7 @@ def test_pseudo_files_keeps_bytes_separate_from_inode_edits():
     metadata, files = build.pseudo_files(image)
     assert metadata == header and set(files) == {'a', 'b'}
     assert image[files['a']] == b'a\0b' and image[files['b']] == b'XY'
-    stream = io.BytesIO(image)
+    stream = io.BytesIO(b'# comment\n \n' + image)
     assert build.pseudo_inodes(stream) == [line.split()[:6] for line in header.splitlines()[:4]]
     assert stream.read() == b'a\0bXY'
     with pytest.raises(ValueError, match='Missing'):
@@ -1436,7 +1478,7 @@ def test_jpeg_size_refuses(data, message):
 
 def test_source_sha256_hashes_every_input_by_path(tmp_path, monkeypatch):
     monkeypatch.setattr(build, 'ROOT', tmp_path)
-    files = ['assets/icons/a.png', 'assets/b.jpg', 'patch/c.c', 'tools/d.py', 'tools/g.S',
+    files = ['LICENSE', 'assets/icons/a.png', 'assets/b.jpg', 'patch/c.c', 'tools/d.py', 'tools/g.S',
              'docs/manual/build.py', 'docs/manual/guide.html']
     for name in files:
         (tmp_path/name).parent.mkdir(parents=True, exist_ok=True)
@@ -1554,6 +1596,7 @@ def bluealsa():
     for address, old, _, _ in build.BT_SILENCE_SITES:
         struct.pack_into('<I', raw, build.fileoff(raw, address), old)
     struct.pack_into('<I', raw, build.fileoff(raw, build.BT_SINK_DEFAULT[0]), build.BT_SINK_DEFAULT[1])
+    struct.pack_into('<I', raw, build.fileoff(raw, 0x4176ec), 0x02403825)  # AAC: move a3,s2
     return bytes(raw)
 
 
@@ -1587,6 +1630,7 @@ def test_patch_bluealsa_hooks(silence):
     assert struct.unpack_from('<2I', out, build.fileoff(raw, build.BT_DROP)) == (build.j(build.BT_DROP_PAYLOAD), 0)
     reset = build.BT_DROP_PAYLOAD + 21 * 4
     assert struct.unpack_from('<2I', out, build.fileoff(raw, build.BT_DROP_HANDLER)) == (build.j(reset), 0)
+    assert build.word(out, 0x4176ec) == 0x00003825  # move a3,zero
     expected = {0x41463c: build.j(silence['timeout']), 0x414664: build.j(silence['fill']), 0x414668: 0x00002825,
                 0x414734: build.jal(silence['read']), 0x42d07c: 0x00414780}
     for address, new in expected.items():
@@ -1601,6 +1645,13 @@ def test_patch_bluealsa_leaves_the_a2dp_sink_to_its_options(silence):
     struct.pack_into('<I', bad, build.fileoff(raw, address), old ^ 1)
     with pytest.raises(ValueError, match=r'^0x\w+: unexpected instruction \(Bluetooth profile default\)$'):
         build.patch_bluealsa(bytes(bad))
+
+
+def test_patch_bluealsa_refuses_a_changed_aac_sequence_argument(silence):
+    raw = bytearray(bluealsa())
+    struct.pack_into('<I', raw, build.fileoff(raw, 0x4176ec), 0)
+    with pytest.raises(ValueError, match=r'^0x4176ec: unexpected instruction \(Bluetooth AAC sequence\)$'):
+        build.patch_bluealsa(bytes(raw))
 
 
 def test_patch_bluealsa_refuses_a_moved_caller(silence):
@@ -1746,7 +1797,58 @@ def test_patch_m4b_cover_names_itself_in_a_mapping_error(monkeypatch):
         build.patch_m4b_cover(bytes(raw))
 
 
+def test_patch_id3_frames_changes_only_the_two_empty_frame_checks_and_the_pic_size(monkeypatch):
+    raw = program((1, 0x1000, 0x50000, 0x50000, 0x21000, 0x21000, 5, 0x1000), size=0x22000)
+    # The three instructions in the file, at a different offset from their loaded addresses.
+    words = [(0xe2a0, 0x0040b825, 0x24570001), (0x13d0c, 0x1040005c, 0), (0x215d4, 0x00402825, 0x2445fffc)]
+    expected = raw.copy()
+    for offset, old, new in words:
+        struct.pack_into('<I', raw, offset, old)
+        struct.pack_into('<I', expected, offset, new)
+    with pytest.raises(ValueError, match='^Unexpected TagLib library$'):
+        build.patch_id3_frames(bytes(raw))
+    monkeypatch.setattr(build, 'TAGLIB_SHA', build.sha(raw))
+    out = build.patch_id3_frames(bytes(raw))
+    assert isinstance(out, bytes) and out == expected
+
+
 RANGES = ['#define BOLD_RANGES {0x20,0x7e}', '#define CLASSIC_LIGHT_RANGES {0x20,0x7e,0x2013,0x2014}']
+
+
+def test_playlist_import_checks_the_parser_before_deleting_a_list():
+    data = image()
+    first, reload, result, parse, songs, advance = build.M3U_IMPORT
+    lw = {name: 0x8f990000 + i * 4 for i, name in enumerate(
+        ['deque_at', 'checkPlayListByName', 'load_localclass_list', 'toolsParseM3u8Format', 'deque_size',
+         *(n for n, *_ in build.M3U_IO)])}
+    ps = {name: 0xb10000 + i * 32 for i, name in enumerate(
+        ['addon_m3u_at', 'ringnav_localclass', *(e for _, e, *_ in build.M3U_IO)])}
+
+    def put(at, *words):
+        struct.pack_into(f'<{len(words)}I', data, build.fileoff(data, at), *words)
+
+    call, gp = 0x0320f809, 0x8fbc0010
+    put(first, lw['deque_at'], 0x02802825, call, 0x02202025, gp, lw['checkPlayListByName'])
+    put(reload, 0x0411eb5d)
+    put(result, 0x16a20017)
+    put(parse, lw['deque_at'], 0x02802825, call, 0x02202025, gp, lw['toolsParseM3u8Format'],
+        0x8f92a95c, call, 0x8c44000c, gp, lw['deque_size'])
+    put(advance, lw['load_localclass_list'], 0x3404f00b, 0x0411eb24, 0x26940001)
+    for name, _, *calls in build.M3U_IO:
+        for at in calls:
+            put(at - {0x5d9f70: 12, 0x5d9ee8: 16}.get(at, 4), lw[name])
+            put(at, call)
+    moved = data.copy()
+    struct.pack_into('<I', moved, build.fileoff(moved, 0x5d9e88), lw['feof'])
+    with pytest.raises(ValueError, match='expected fclose'):
+        build.patch_m3u_import(moved, lw, ps)
+    build.patch_m3u_import(data, lw, ps)
+    assert build.word(data, first + 4) == build.jal(ps['addon_m3u_at'])
+    assert build.word(data, first + 12) == ipod.branch(0x10400000, first + 12, advance)
+    assert build.word(data, reload) == 0
+    assert build.word(data, parse) == ipod.branch(0x06a10000, parse, songs)
+    for _, entry, *calls in build.M3U_IO:
+        assert all(build.word(data, at) == build.jal(ps[entry]) for at in calls)
 
 
 def stock_h(dev=0, repo=build.REPO):

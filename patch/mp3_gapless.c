@@ -315,7 +315,7 @@ void lavf_trim(void *d, void *sh, af_data *data);
 #endif
 #define SEEKED (*(volatile int *)SEEKED_ADDR) /* seek sets it (0x42b0a4), stock never reads it */
 int sought;
-af_data *mp3_filter(void *filters, af_data *data, void *sh) {
+af_data *mp3_filter(void *filters, af_data *data, void *sh, int status) {
     void *ds = AT(sh, 0, void *), *d = ds ? AT(ds, 0x58, void *) : 0;
     mp3_private *p = mp3_state(d);
     if (p && !p->checked) {
@@ -352,6 +352,17 @@ af_data *mp3_filter(void *filters, af_data *data, void *sh) {
     lavf_trim(d, sh, data);
     if (data->len > 0)
         sought = SEEKED, SEEKED = 0; /* trimmed to nothing: left for the next block */
+#if !M1PLUS /* Realistic Surround's rooms, unported, hold the only sound to finish */
+    else if (status == -1 && !data->len && !SEEKED) {
+        /* Stock comes back with no PCM left after writing the final short block.
+         * The decoder buffer is free, even when trim consumed its last bytes. */
+        if (!filters) return data;
+        int ready = __atomic_load_n((int *)0xb12228u, __ATOMIC_ACQUIRE) == 2;
+        const char *next = ready ? *(char *volatile *)0xafaffcu : 0;
+        data->audio = AT(sh, 0x68, void *);
+        return peq_finish(*(af_instance **)filters, data, AT(sh, 0x70, int), next);
+    }
+#endif
     return ((af_data * (*)(void *, af_data *)) STOCK_AF_PLAY_ADDR)(filters, data);
 }
 

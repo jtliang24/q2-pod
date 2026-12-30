@@ -86,15 +86,15 @@ typedef struct {
      * (rs_key, listen_key's, 0 none) and whether it is long, its last seconds, the seconds last
      * saved and how many polls they stood still; rs_pending is the place to restore once it plays,
      * rs_settle a track change one poll old. rs_file is its path's hash, rs_cue and rs_end its CUE
-     * start and end, rs_total its seconds; rs_go is the seconds into rs_go_key's chapter a Resume
-     * row asked for at rs_go_at. */
+     * start and end, rs_total its seconds. A Resume row at rs_go_at asked for rs_go seconds into
+     * the chapter identified by rs_go_key and rs_go_end. */
     struct {
         unsigned key;
         int sec;
     } spots[RESUME_SLOTS];
     unsigned spots_read, spots_fails, rs_at, rs_key, rs_file, rs_go_key, rs_go_at;
     int rs_long, rs_settle, rs_sec, rs_saved, rs_still, rs_pending, rs_cue, rs_end, rs_total, rs_go,
-        rs_stopped;
+        rs_go_end, rs_stopped;
     int rs_spoken; /* under Podcasts or Audiobooks: resumed at any length, never counted */
     /* Play counts by path hash (plays_read once loaded); the playing track's last second, the
      * seconds of it heard, whether this play has counted and been scrobbled, and .scrobble.ini's
@@ -386,8 +386,7 @@ extern const char *const font_faces[];
 #define WHEEL_MAX_STEP 8  /* one more per this much spin, up to this many */
 #define MARQUEE_MS 50
 #define MARQUEE_PX 2
-extern void coverflow_slant(widget_t *w, canvas_t *canvas, unsigned paper),
-    coverflow_slant_close(void);
+extern void coverflow_slant(widget_t *w, canvas_t *canvas, void *blur), coverflow_slant_close(void);
 extern void visualizer_paint(widget_t *w, canvas_t *canvas), visualizer_attach(widget_t *win);
 extern widget_t *theme_view;
 int geom_with(const theme_t *T, int setting, int v, int chosen);
@@ -619,6 +618,7 @@ const char *quick_wheel_toggle(widget_t *top);
 void glass_button(canvas_t *canvas, const rect_t *box, int radius, unsigned rgb, int state,
                   int pressure);
 void glass_tile(canvas_t *canvas, const rect_t *box, unsigned rgb, int state, int pressure);
+void glass_np_button(canvas_t *canvas, const rect_t *box, unsigned rgb, int state, int pressure);
 int glass_state(widget_t *w, int active); /* -1 disabled, 0 resting, 1 active */
 void glass_hit(widget_t *win, widget_t *hit);
 int glass_down(widget_t *w);
@@ -708,6 +708,7 @@ void bar_title(widget_t *bar, widget_t *top);
 int home_hold_row(widget_t *row);
 int home_menu(widget_t *top); /* Home's page in front (navigation.c) */
 int coverflow_home_main(void);
+void coverflow_home_art(widget_t *top);
 int coverflow_home_apps(int target);
 int coverflow_home_settings(widget_t *win);
 const char *coverflow_home_title(void); /* Home's title (coverflow_home.c) */
@@ -936,6 +937,7 @@ int card_rule_px(widget_t *w, int def);
 void card_rules_grow(widget_t *row, int add);
 int card_rules_art_hidden(void);
 int card_rules_bar_moved(void);
+int card_bar_limit(widget_t *w);
 int card_rules_vol(rect_t *bar, int dy);
 /* theme_fonts.c: a picked theme's regular.ttf and bold.ttf, and the face script.c's glyph hook
  * draws a character in; face_file: script.c */
@@ -1306,6 +1308,7 @@ char *scrobble_tag(char *o, char *end, const char *s);
 int spot_at(unsigned key);
 void resume_poll(void);
 void resume_checkpoint(void);
+void resume_when_playing(unsigned key, int end, int sec);
 
 /* row_layout.c */
 void row_meta(widget_t *w);
@@ -1348,6 +1351,8 @@ void svc_hidden(char *s);
 int stream_config(void *ctx, event_t *event);
 int pod_click(void *ctx, event_t *event);
 int channel_step(int i);
+int room_step(int include_direct);
+const char *room_name(void);
 void channel_shortcut(widget_t *top, int i);
 void pod_label(widget_t *label, int i);
 void pod_text(int i); /* a pod row's label written again, if it is still there */

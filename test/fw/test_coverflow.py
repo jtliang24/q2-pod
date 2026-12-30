@@ -52,7 +52,7 @@ class Home(C.Structure):
                 *((k, C.c_int) for k in 'kind songs albums services games free_tenths counted counting got_songs got_albums'.split()),
                 ('count_thread', C.c_ulong), *((k, C.c_uint) for k in 'asked pane_read count_timer pane_timer'.split()),
                 ('ring', (C.c_uint * HOME_PW) * 4), ('clip', C.c_int * 4), ('clipped', C.c_int), ('playing', C.c_int),
-                ('view', C.c_void_p), ('content', C.c_int), ('pin', C.c_int), ('caption_pos', C.c_uint)]
+                ('view', C.c_void_p), ('content', C.c_int), ('pin', C.c_int), ('caption_key', C.c_uint)]
 
 
 class Row(C.Structure):
@@ -4409,6 +4409,41 @@ def test_same_art_repaints_the_split_caption_without_another_decode(fw, mcl, wri
     assert s.paint() == [] and not s.home.pane_timer
 
 
+@pytest.mark.parametrize('late', [False, True])
+def test_a_still_split_updates_the_title_without_a_pause_or_another_decode(fw, mcl, late):
+    s = HomeSongs(fw, mcl, ALBUM, BLUR_1_=1)
+    title = C.addressof(fw.var('fw_ctx_g_play_id3_info', C.c_char * 2716)) + O['ID3_TITLE']
+    C.memmove(title, b'First\0', 6)
+    s.start(JPEG)
+    s.ui.fire(s.home.repaint)
+    s.ui.dirty.clear()
+    s.bitmaps.loads.clear()
+    image = s.home.blur
+    tick = fw.fn('ringnav_showface', C.c_int, C.c_void_p)
+    lit = fw.var('g_backlight_status', C.c_ubyte)
+    s.play(1)
+    s.write(JPEG)
+    if late:  # The queue and the cover move before the title arrives.
+        s.paint()
+        s.ui.fire(s.home.pane_timer)
+        s.ui.dirty.clear()
+    C.memmove(title, b'Second\0', 7)
+    lit.value = 0
+    tick(None)
+    assert not s.home.pane_timer
+    lit.value = 1
+    tick(None)
+    assert s.home.pane_timer
+    s.ui.fire(s.home.pane_timer)
+    assert s.ui.dirty == [pane_rect(fw, s.h)]
+    canvas = Canvas(fw)
+    fw.fn('coverflow_home__home_paint', None, C.c_void_p)(canvas.p)
+    assert canvas.texts[0][0] == 'Second'
+    tick(None)
+    assert not s.home.pane_timer and not s.home.repaint
+    assert s.home.blur == image and not s.bitmaps.loads
+
+
 def test_tracks_of_one_cue_file_change_the_caption_without_another_decode(fw, mcl):
     s = HomeSongs(fw, mcl, ALBUM, BLUR_1_=1)
     s.recs = [s.recs[0]] * len(ALBUM)  # one path for every track
@@ -4883,6 +4918,69 @@ def pixels_of(bitmaps, b):
     return [list((C.c_uint * (line // 4)).from_buffer(pixels, y * line)) for y in range(len(pixels) // line)]
 
 
+def test_player_art_copies_the_centred_cover_by_columns_and_keeps_it_after_a_track_change(fw):
+    ui = Ui(fw)
+    art = ui.make(ui.wm, 'image', w=209, h=209)
+    ui[art].image = 'cover'
+    pixels = rgba(209, 209, lambda x, y: (x, y, 9, 255))
+    b = Bitmaps(fw, {'cover': (209, 209, pixels)})
+    copy = fw.fn('cf_player_art', C.c_void_p, C.c_void_p, C.c_int, C.c_int)
+    tex = copy(art, 209, 1)
+    assert tex and b.loads == ['cover'] and not b.unloads
+    try:
+        C.memset(pixels, 0, len(pixels))
+        out = (C.c_uint * (209 * 209)).from_address(tex)
+        assert all(out[x * 209 + y] == 0xff000009 | x << 16 | y << 8 for x in range(209) for y in range(209))
+    finally:
+        libc.free(tex)
+
+
+def test_player_art_pads_a_wide_cover_before_slanting_and_reuses_the_frame(fw):
+    ui = Ui(fw)
+    art = ui.make(ui.wm, 'image', w=178, h=218)
+    ui[art].image = 'cover'
+    b = Bitmaps(fw, {'cover': (32, 16, rgba(32, 16, lambda x, y: (17, 34, 51, 255)))})
+    copy = fw.fn('cf_player_art', C.c_void_p, C.c_void_p, C.c_int, C.c_int)
+    for _ in range(2):
+        tex = copy(art, 178, 0)
+        assert tex
+        try:
+            column = (C.c_uint * 178).from_address(tex + 89 * 178 * 4)
+            assert column[89] == 0xff112233
+            assert column[25] == column[152] != column[89]
+        finally:
+            libc.free(tex)
+    assert len(b.made) == len(fw.calls('bitmap_lock_buffer_for_write')) == 1
+    fw.fn('coverflow_slant_close', None)()
+    assert len(fw.calls('bitmap_destroy')) == 1
+
+
+@pytest.mark.parametrize('flat', [0, 1])
+def test_player_art_skips_unsuitable_covers_and_recovers_after_a_failed_decode(fw, flat):
+    ui = Ui(fw)
+    art = ui.make(ui.wm, 'image', w=178, h=218)
+    b = Bitmaps(fw)
+    disk = Files(fw, {'/proc/meminfo': b'MemAvailable: 12000 kB\n'})
+    copy = fw.fn('cf_player_art', C.c_void_p, C.c_void_p, C.c_int, C.c_int)
+    ui[art].image = 'cover'
+    assert not copy(art, 178, flat) and not b.loads
+    disk.files['/proc/meminfo'] = b'MemAvailable: 64000 kB\n'
+    assert not copy(art, ART, flat) and not copy(art, 210, flat)
+    for name in ('', 'play_defaultcover'):
+        ui[art].image = name
+        assert not copy(art, 178, flat)
+    assert not b.loads
+    ui[art].image = 'cover'
+    assert not copy(art, 178, flat)  # file gone
+    pixels = rgba(8, 8, lambda x, y: (17, 34, 51, 255))
+    b.images['cover'] = (8, 8, pixels, 5)
+    assert not copy(art, 178, flat) and not b.reads
+    b.images['cover'] = (8, 8, pixels)
+    tex = copy(art, 178, flat)
+    assert tex and b.loads == ['cover'] * 3
+    libc.free(tex)
+
+
 def test_pane_scaled_keeps_a_flat_icon_flat_at_the_theme_s_size(fw):
     b = Bitmaps(fw)
     out, src = scaled(fw, b, 2, 2, lambda x, y: (200, 100, 50, 255), 7)
@@ -5175,6 +5273,40 @@ def test_a_card_app_s_pane_png_in_the_flat_look_is_the_ink_whole(fw, light, ink)
     paint()
     assert len(canvas.images) == 1 and canvas.images[0][0] == home.app
     assert {p for row in pixels_of(b, home.app) for p in row} == {0, 0xff000000 | ink}  # RGBA8888's bytes r, g, b, a
+
+
+@pytest.mark.parametrize('w, h, fmt', [(0, 6, 1), (10, 0, 1), (97, 6, 1), (10, 97, 1), (10, 6, 0), (10, 6, 5)])
+def test_pane_png_checks_the_decoded_bitmap_even_after_a_valid_header(fw, w, h, fmt):
+    _, home, b, _, paint = app_rig(fw)
+    b.images[PANE] = (w, h, b.images[PANE][2], fmt)
+    paint()
+    assert b.loads == [PANE, 'classic_light_icon_game'] and len(b.unloads) == 1
+    assert not home.app and not b.made and not b.reads
+
+
+def test_a_full_size_pane_png_keeps_an_outline_at_the_bitmap_edges(fw):
+    _, home, b, _, paint = app_rig(fw, w=96, h=96)
+    b.images[PANE] = (96, 96, rgba(96, 96, lambda x, y: (0, 0, 0, 255)))
+    paint()
+    rows = pixels_of(b, home.app)
+    assert rows[1][1] >> 24 > rows[48][48] >> 24 > rows[94][94] >> 24 > 0
+    for line in (rows[48], [row[48] for row in rows]):
+        assert line[0] >> 24 > line[1] >> 24 and line[-1] >> 24 > line[-2] >> 24
+
+
+@pytest.mark.parametrize('failure', ['create', 'read', 'write'])
+def test_pane_png_falls_back_and_releases_only_the_locks_it_got(fw, failure):
+    _, home, b, canvas, paint = app_rig(fw)
+    b.images['classic_light_icon_game'] = (96, 96, rgba(1, 1, lambda x, y: (0, 0, 0, 0)))
+    fail = {'create': 'bitmap_create_ex', 'read': 'bitmap_lock_buffer_for_read', 'write': 'bitmap_lock_buffer_for_write'}
+    fw.mock(fail[failure], lambda *_: 0)
+    paint()
+    assert b.loads == [PANE, 'classic_light_icon_game'] and home.app_look == -1
+    assert len(canvas.images) == len(b.unloads) == 1 and canvas.images[0][0] != home.app
+    unlocked = [args[0] for _, args in fw.calls('bitmap_unlock_buffer')]
+    assert unlocked == (b.unloads if failure == 'write' else [])
+    paint()
+    assert b.loads == [PANE, 'classic_light_icon_game', 'classic_light_icon_game']
 
 
 @pytest.mark.parametrize('w, h, files', ((97, 6, True), (10, 97, True), (10, 6, False)))

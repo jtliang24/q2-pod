@@ -1,8 +1,11 @@
-"""Restore another player's display settings without taking its wired or Bluetooth levels."""
+"""Restore another player's settings without taking its wired or Bluetooth levels."""
+import ctypes as C
 from configparser import ConfigParser
 
 import pytest
 
+from conftest import POD, pod_value
+from test_crossfeed import mix
 from test_e2e_system import now_playing, output
 from test_navigation import A_MAC, B_MAC, bt_device
 from test_setup import BACKUP, CONFIG, CONFIRM, PREFS, reset, saved  # noqa: F401 (fixtures)
@@ -18,6 +21,69 @@ def boot_imported(q):
     q.power_on()
     q.var('g_maxvolume').value = ini.getint('PLAYSET', 'MAXVOLUME')
     q.var('g_volume').value = ini.getint('PLAYSET', 'VOLUME')
+
+
+def test_imported_hidden_playback_and_cover_choices_take_effect_on_boot(saved):
+    q, said = saved
+    files = q.flash.files
+    choices = b'XFADESMOOTH=1\nDSEXROOM=0\nCFCARDS=0\nBLUR_1_=7\n'
+    files[CONFIG] = PREFS.replace(b'[IPOD]', choices + b'[IPOD]')
+    q.tap('Export Settings')
+    assert said[-1] == 'Settings saved to SD card'
+    local = b'XFADESMOOTH=0\nDSEXROOM=1\nCFCARDS=1\nBLUR_1_=0\n'
+    files[CONFIG] = PREFS.replace(b'[IPOD]', local + b'[IPOD]')
+    q.tap('Import Settings')
+    assert len(q.fw.calls('stock_reboot_trampoline')) == 1
+    try:
+        boot_imported(q)
+        now_playing(q)  # loads the restored theme
+        keys = ('POD_XFADE_SMOOTH', 'POD_ROOM', 'POD_CF_CARDS', 'POD_BLUR', 'POD_CF_BLUR', 'POD_POPUP_BLUR')
+        assert [pod_value(q.fw, key) for key in keys] == [1, 4, 0, 1, 1, 1]
+    finally:
+        q.close()
+
+
+@pytest.mark.parametrize('contrast', [b'', b'DSECONTRAST=0\n', b'DSECONTRAST=2\n'])
+def test_room_choices_follow_the_restored_player_through_all_rooms_and_off(saved, contrast):
+    q, said = saved
+    files = q.flash.files
+    choices = (b'SURROUND=1\nDSEXROOM=1\nSTEREOWIDTH=9\nWIDTHMODE=0\nDYNAMICS=1\n'
+               b'DSEXDSP=81\nDSE1DSP=0\nDSESPDSP=115\nDSEFDSP=8\nDSESTDSP=123\nBLUR_1_=7\nBLUR_4_slate=15\n') + contrast
+    files[CONFIG] = PREFS.replace(b'[IPOD]', choices + b'[IPOD]')
+    q.tap('Export Settings')
+    assert said[-1] == 'Settings saved to SD card'
+    files[CONFIG] = PREFS.replace(b'[IPOD]', b'DSEXDSP=0\nDSE1DSP=125\nBLUR_1_=0\n[IPOD]')
+    q.tap('Import Settings')
+    assert len(q.fw.calls('stock_reboot_trampoline')) == 1
+    assert set(choices.splitlines()) <= set(files[CONFIG].splitlines())
+    try:
+        boot_imported(q)
+        step = q.fw.fn('channel_step', C.c_int, C.c_int)
+        assert pod_value(q.fw, 'POD_ROOM') == 4 and mix(q.fw) == (9, 0, 2)
+        assert pod_value(q.fw, 'POD_CONTRAST') == (int(contrast.split(b'=')[1]) if contrast else 1)
+        for expected in (3, 5, 4):
+            assert step(POD['POD_ROOM']) and pod_value(q.fw, 'POD_ROOM') == expected
+            assert mix(q.fw) == (9, 0, 1)
+        assert step(POD['POD_SURROUND']) and mix(q.fw) == (9, 0, 1)
+    finally:
+        q.close()
+
+
+def test_room_off_and_spectral_contrast_survive_backup_without_reactivating_speakers(saved):
+    q, _ = saved
+    files = q.flash.files
+    settings = b'SURROUND=1\nDSEXROOM=7\nDSEDIRECT=93\nDSECONTRAST=2\nBLUR_4_slate=15\n'
+    files[CONFIG] = PREFS.replace(b'[IPOD]', settings + b'[IPOD]')
+    q.tap('Export Settings')
+    files[CONFIG] = PREFS
+    q.tap('Import Settings')
+    assert set(settings.splitlines()) <= set(files[CONFIG].splitlines())
+    try:
+        boot_imported(q)
+        assert pod_value(q.fw, 'POD_ROOM') == 5 and mix(q.fw) == (9, 0, 2)
+        assert pod_value(q.fw, 'POD_CONTRAST') == 2
+    finally:
+        q.close()
 
 
 def test_a_changed_motion_tag_keeps_the_old_backup_until_a_clean_export_and_import(saved):

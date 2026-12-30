@@ -276,10 +276,12 @@ for begin, at, then, want in ((0, 10, 5000, 5), (0, 24, 5000, 3), (0, 30, 5000, 
     else:
         w(flag, 0); af = track(44100); k, got = block(af, 1024, 0, 0.25, 44100); uninit(af)
         assert k == 1024 and got[5] == (5.0, 0.25), (begin, at, got[5])
-# A track shorter than its hold: half of it held, none of it lost.
-out, held = hold(48000, 3, 5000, 0)
-assert out + held >= 3 * 48000 and held > 48000
-mix(48000, held, out, seconds=3)
+# The last and first 1.5 s overlap on short songs. A position that keeps
+# advancing must never start a mix under the track itself.
+for seconds in (1, 2, 3):
+    out, held = hold(48000, seconds, 5000, 0, block_frames=480)
+    assert out == held == seconds * 24000
+    mix(48000, held, out, seconds=seconds)
 # The ring's cap: a 15 s fade at 192 kHz holds what fits, 3.75 s, and all of it mixes.
 out, held = hold(192000, 60, 15000, 45, block_frames=4096)
 assert held == (786432 - 65536), held
@@ -416,6 +418,25 @@ assert u.mem_read(setup, sizes[setup]) == before
 tid = 1
 assert call(r(af + 4), af, 0x10000100, DATA) == 1 and u.mem_read(setup, sizes[setup]) != before
 uninit(af)
+# Block 2's right channel is boosted above full scale and held. Bypass finishes in block 3,
+# before the hold emits the burst in blocks 4 and 5. The limiter must still see those peaks.
+w(flag, 1000), w(LENGTH, 10)
+af = track(48000)
+setup, boost = r(af + 16), alloc(992)
+u.mem_write(boost, struct.pack('<iid', 0, 0, 6.0))
+w(boost + 984, 2)  # picked preamp
+call(ps['peq_reset'], setup, 48000, 2, boost)
+for i in range(8):
+    if i == 3:
+        w(boost + 4, 1)
+        assert call(ps['peq_update'], setup, boost)
+    k, got = block(af, 1024, 7 * 48000 + i * 1024, .8 * SCALE if i == 2 else 0, 48000)
+    assert k == 512
+    if i in (4, 5):
+        assert all(.999 * SCALE < right <= SCALE for _, right in got), i
+    else:
+        assert all(right == 0 for _, right in got), i
+skipped(af)
 # The EQ: a 10-band PEQ's 1,024 stereo frames, its memory settled, go through in runs with both channels in step and
 # two bands a pass (patch/peq.c stereo) rather than a channel and a band at a time, or sample()'s tests at each.
 preset, eq = alloc(992), alloc(15720)  # a peq_preset, a peq_dsp

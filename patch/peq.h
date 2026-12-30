@@ -234,8 +234,9 @@ unsigned long long now_ms_on(int clock);
 #define MONO_FILE PEQ_ROOT "/tmp/q2mono"
 #define SWAP_FILE PEQ_ROOT "/tmp/q2swap"
 /* The headphone effect in bits 0..2, width ID plus one in 3..7 (zero at 100%),
- * Smart widening in bit 8, Dynamics in 9..10 and the listening room in bit 11
- * only while Surround is active. Zero leaves the chain idle. */
+ * Smart widening in bit 8 and Dynamics in 9..10. Only an active room sets
+ * the room ID in 11..13 and the Spectral Contrast range in 14..15. */
+enum { SPECTRAL_OFF, SPECTRAL_FULL, SPECTRAL_PRESENCE, SPECTRAL_MODES };
 enum {
     FEED_SURROUND = 4,
     WIDTH_SHIFT = 3,
@@ -244,10 +245,20 @@ enum {
     DYNAMICS_SHIFT = 9,
     DYNAMICS_LEVELS = 3,
     ROOM_SHIFT = 11,
-    ROOM_CLASSIC = 0,
-    ROOM_X,
-    ROOM_COUNT
+    ROOM_MASK = 7,
+    CONTRAST_SHIFT = 14,
+    /* Keep DSEXROOM, backup slots and the player word in step. IDs 0–2
+     * belong to retired rooms and must never be reused. */
+    ROOM_SPATIAL = 3,
+    ROOM_STUDIO,
+    ROOM_DIRECT,
+    ROOM_LIMIT
 };
+static inline unsigned room_id(unsigned word) {
+    unsigned id = (word >> ROOM_SHIFT) & ROOM_MASK, contrast = word >> CONTRAST_SHIFT;
+    if (contrast && (id < ROOM_SPATIAL || contrast >= SPECTRAL_MODES)) return ROOM_LIMIT;
+    return id;
+}
 #define CROSSFEED_FILE PEQ_ROOT "/tmp/q2crossfeed"
 /* Night Listening (night_listening.c, docs/internals.md#night-listening): demo writes an int, the
  * level (0 Off, 1 Low, 2 High); hciplayer's filter maps it read-only. */
@@ -334,6 +345,7 @@ typedef struct af_instance {
     struct af_instance *next, *prev;
     double delay, mul;
 } af_instance;
+af_data *peq_finish(af_instance *af, af_data *data, int capacity, const char *next);
 /* Linux o32 auxiliary vector, AT_HWCAP bit HWCAP_MIPS_MSA. Shared by Night Shift and
  * Realistic Surround. An older kernel or an unreadable auxv leaves SIMD off. */
 static inline int have_msa(void) {
@@ -348,11 +360,16 @@ static inline int have_msa(void) {
 }
 
 /* One gain for all channels. Catch a sample overload immediately and release
- * over 100 ms. Ease any remaining cut out by the last frame of a mix. A peak past
- * any sound is held as 1e6: one near a float's end would take 9 s to let go, and
- * an infinite one never would. */
+ * over 100 ms. Ease any remaining cut out by the last frame of a mix. A peak near
+ * a float's end would take 9 s to let go, and an infinite one never would. */
 static inline float peak_gain(float *held, float top, float release, unsigned left) {
-    if (!(top < 1e6f)) top = 1e6f;
+    if (!(top < 1e6f)) {
+        /* Bound the release history only. If the required gain itself
+         * would be subnormal, silence this frame to avoid a trap. */
+        *held = 1e6f - 1;
+        float target = 1.0f - 0x1p-23f;
+        return top <= target * 0x1p126f ? target / top : 0;
+    }
     float over = top > 1 ? top - 1 : 0;
     if (!over && !*held) return 1;
     float next = over >= *held ? over : over + (*held - over) * release;
@@ -385,7 +402,7 @@ typedef struct {
 } stereo_output;
 unsigned xfeed_run(xfeed_dsp *d, float *audio, unsigned frames, int want, stereo_output *out);
 static inline void stereo_limit(xfeed_dsp *d, stereo_output *out, float *a, float dry, float bypass,
-                                int left, float ceiling) {
+                                int left, float ceiling, float preview) {
     if (out->dry)
         dry = *out->dry++;
     else if (out->smart)
@@ -395,6 +412,7 @@ static inline void stereo_limit(xfeed_dsp *d, stereo_output *out, float *a, floa
         --out->left;
     }
     float x = __builtin_fabsf(a[0]), y = __builtin_fabsf(a[1]), top = x > y ? x : y;
+    if (preview > top) top = preview;
     if (top <= ceiling && !d->peak) return;
     float scale = (1 - out->cut) / ceiling; /* account for the volume after the filter */
     top *= scale, dry *= scale;
@@ -412,6 +430,11 @@ typedef struct {
 typedef struct {
     stereo_ramp smart, dynamics;
     float bass, band; /* Smart Width's shelf */
+    float ll, rr, lr; /* running stereo power outside the rooms */
+    float spread, want_spread;
+    /* 5 ms each, at most 1920 frames at 384 kHz. */
+    unsigned short measured, silent;
+    float reserve;    /* peak protection for added width */
     float peak, body; /* Dynamics' linked envelopes */
     float hit, wide;  /* highest peaks of this attack before and after Smart Width */
     int wait;         /* frames left before their fast release */
@@ -420,9 +443,10 @@ typedef struct {
     xfeed_dsp feed;
     struct surround *room;
     struct surround *incoming;
-    int selection, request, through_dry;
-    unsigned timed;
-    long long cost;
+    int selection, request;
+    unsigned contrast;
+    int hold, dip;           /* room change: frames to release, depth in frames */
+    unsigned pending_frames; /* settle the current room before switching again */
     int started, unavailable;
     stereo_ramp width, cross; /* cut from this channel and signed mix from the other */
     stereo_history history;
@@ -433,10 +457,14 @@ static inline int room_rate(int rate) {
     return rate == 44100 || rate == 48000 ? rate : 0;
 }
 /* A positive request identifies both the native PCM rate and the room. */
-static inline int room_key(int rate, int id) { return rate * ROOM_COUNT + id; }
+static inline int room_key(int rate, int id) {
+    return rate * ROOM_LIMIT + (id < ROOM_SPATIAL ? ROOM_STUDIO : id);
+}
 void room_setup(stereo_dsp *d, int continuing);
 struct surround *room_request(int key, int wait);
 struct surround *room_prepare(int key);
+int room_controls(stereo_dsp *d, int on, float width, float dynamics);
+unsigned room_delay(const stereo_dsp *d);
 void room_retire(struct surround *s);
 void room_cancel(stereo_dsp *d);
 static inline void stereo_discard(stereo_dsp *d) {
@@ -465,6 +493,7 @@ typedef struct {
     peq_preset preset;
     stereo_dsp stereo;
     int id, fresh, ending;
+    float *drain; /* end-of-track output when the decoder buffer is too small */
 } player_state;
 /* mp3_filter: the block going through the filters is the first since a seek, by stock's own mark.
  * No position test: WMA and old APE files move the position over half a second at a time. */
@@ -725,6 +754,7 @@ enum {
     POD_FULL_COVER,
     POD_XFADE_SMOOTH,
     POD_ROOM,
+    POD_CONTRAST,
 #if M1PLUS /* last, so the Q2's rows keep their numbers in the suites, which read this enum without the #if */
     POD_KNOB,     /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
     POD_KNOB_DIR, /* Navigation's volume-up turn: 0 up the list, 1 down */
@@ -734,6 +764,8 @@ enum {
 /* The original ten-percent choices keep their IDs in settings, backups and presets.
  * IDs 11..20 fill the gaps. Only the slider and the picker use consecutive 5% steps. */
 enum { WIDTH_NORMAL = 5, WIDTH_STEPS = 21, SURROUND_ON = 1, SURROUND_PAUSED = 2 };
+enum { ROOM_MIX_COUNT = WIDTH_STEPS * 2 * DYNAMICS_LEVELS };
+extern const char *const room_mix_keys[ROOM_LIMIT];
 static inline int width_step(int id) { return id < 11 ? 2 * id : 2 * (id - 11) + 1; }
 static inline int width_id(int step) { return step / 2 + (step % 2 ? 11 : 0); }
 static inline int width_percent(int id) { return 50 + 5 * width_step(id); }
@@ -742,6 +774,7 @@ static inline int surround_active(int level, int mode) {
     return mode == SURROUND_ON || (mode == SURROUND_PAUSED && !level);
 }
 void width_preview(int step);
+int width_save(void);
 int width_editing(void); /* crossfade.c: the slider owns the width until it closes */
 void show_smooth_crossfade(int on);
 
@@ -1203,7 +1236,7 @@ int stream_ipod(widget_t *art, widget_t *const text[4], widget_t *elapsed, widge
                 widget_t *bar, widget_t *heart);
 /* np_bar.c: Classic's times and bar fitted to a track sec long. Not in a paint. */
 void ipod_times(widget_t *elapsed, widget_t *remain, widget_t *bar, int sec);
-int ipod_bar(canvas_t *canvas, int x, int y, int bw, int on, int mark);
+int ipod_bar(canvas_t *canvas, int x, int y, int bw, int on, int mark, int blur);
 /* navigation.c's and clock.c's painters for Classic's info screen (lockscreen.c); colours are
  * final. */
 typedef struct {
@@ -1454,6 +1487,7 @@ void shelf_settle(void);
 void netupdate_card_away(void); /* USB storage pauses the download and keeps the part */
 
 int lib_db_open(void **db, const char *pragmas); /* playlists.c: open the library database */
+int ringnav_m3u_parse(const char *path); /* playlists.c: stock's parser with a bounded path */
 /* mp3_gapless.c: MPEG tables and a Layer III frame's bytes, shared with peq_player.c's frame checks
  */
 extern const unsigned short mp3_rates[3], mp3_kbps[2][15];
