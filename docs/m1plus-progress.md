@@ -9028,3 +9028,17 @@ picture at each song. Songs kept before this build have no cover until they are 
 
 Not run: Clear All Downloads, over 50 favourite tracks, the last battery warning during a download, Export Log's voltage (the battery stayed full),
 and Tidal left alone for a day.
+
+## 2.1.3-m1.1 (Dec 29)
+
+The upstream 2.0.9 to 2.1.3 syncs, unported rounds 4 and 5 and their device-pass fixes, on stock V2.3. It ends the Tidal crash that 2.0.0-m1.1,
+2.0.5-m1.1 and 2.0.8-m1.1 have.
+
+**Package** (`tools/release_m1.py package`, from `ba916758`, stock V2.3's ZIP): `V2131`, built twice with a byte-identical `update.bin`
+(sha256 `f3d5b93a…`, 60,569,600 bytes). The release gates and `test/release_m1.py` passed.
+
+**Released:** published as a pre-release on Dec 29, then promoted to the latest release by the user. The asset's size and GitHub's digest match the
+package. `main`, the tag and the release commit are `ba916758`.
+
+**Flash:** only docs differ from V0Q7m, which passed its device check the same day. V0Q7m takes pre-releases, so the M1 gets this one through
+Network update.
