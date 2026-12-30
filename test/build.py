@@ -439,6 +439,25 @@ def logo_check():
         pick.write_bytes(b'q2theme 1\r\nboot dark\r\nend\r\n')
         config.write_text('[IPOD]\nTHEME_ID=night\nLIGHT=2\nLIGHTFROM=0\nLIGHTUNTIL=2359\n')
         assert at('1200') == str(dark)
+        # A standalone half can outlive its partner's move to a combined download.
+        pick.write_bytes(b'q2theme 1\r\npair day\r\ncolor bg #1C1c1E\r\nend\r\n')
+        assert at('1200') == str(dark)
+        config.write_text('[IPOD]\nTHEME_ID=night\nLIGHT=1\n')
+        assert shown() == str(dark)
+        pair = tmp/'q2pod-theme.pick.pair'
+        pair.write_text('q2theme 1\npair night\ncolor bg #fafafa\nend\n')
+        assert shown() == str(light)
+        pick.write_text('q2theme 1\nbundle night\ncolor bg #101010\nend\n')
+        pair.write_text('q2theme 1\nbundle night\ncolor bg #fafafa\nend\n')
+        assert shown() == str(light)
+        pair.unlink()
+        config.write_text('[IPOD]\nLIGHT=1\n')
+        assert shown() == str(light)  # a reset left a copy without a selected theme
+        config.write_text('[IPOD]\nTHEME_ID=day\nLIGHT=0\n')
+        pick.write_text('q2theme 1\ncolor bg #000000\ncolor bg #7d7d7d\ncolor bg #123\nend\n')
+        assert shown() == str(light)  # last well-formed background, exactly at the light threshold
+        pick.write_text('q2theme 1\ncolor bg #ffffff\nboot dark\nend\n')
+        assert shown() == str(dark)
         pick.unlink()
         config.write_text('[IPOD]\nLIGHT=0\nBACKLIGHT=1\n')
         assert shown() == str(dark)
@@ -1109,6 +1128,9 @@ def validate_assets(directory):
         assert hashlib.sha256(read('stock.squashfs', rel)).hexdigest() == record['original_sha256'], rel
     player = read('rootfs.squashfs', 'usr/bin/hciplayer')
     assert zero_pdr(player, 'hciplayer') == player
+    assert read('rootfs.squashfs', 'etc/q2-pod-license.txt') == (ROOT/'LICENSE').read_bytes()
+    for name in ('dse-notice.txt', 'studio-notice.txt', 'spatial-notice.txt'):
+        assert read('rootfs.squashfs', 'etc/' + name) == (ROOT/'assets/surround'/name).read_bytes(), name
     # Every stock UI asset with Chinese text is given in English (english_ui), the edited ones after their edit.
     ui = 'release/assets/default/raw/ui/'
     stock_listing = run('unsquashfs', '-l', directory/'stock.squashfs').splitlines()
@@ -1310,13 +1332,14 @@ def validate_assets(directory):
     assert changed[BLUEALSA_APLAY] == dict(original_sha256=sha(old), sha256=sha(new))
     for card, address in ((0, 0x7879f0), (1, 0x7879cc)):  # bt_usb_output(0) for the jacks, (1) for USB
         assert demo.startswith(f'bluealsa-aplay -D plug:hw:{card} %s &\0'.encode(), fileoff(demo, address))
-    # bluealsa: the A2DP Sink default, the two DROP jumps, the silence sites, and one appended LOAD payload.
-    from build import BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, BT_SINK_DEFAULT, patch_bluealsa
+    # bluealsa: the A2DP Sink default, AAC packet numbering, the two DROP jumps, the silence sites and payload.
+    from build import BT_AAC_SEQUENCE, BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, BT_SINK_DEFAULT, patch_bluealsa
     old, new = read('stock.squashfs', BLUEALSA), read('rootfs.squashfs', BLUEALSA)
     # PT_NOTE's header on: the payload's two LOADs, the headers between moved up one
     header = next(o for o, p in segments(old) if p[0] == 4)
     allowed = set(range(header, segments(old)[-1][0]+32))
-    for address, size in ((BT_DROP, 8), (BT_DROP_HANDLER, 8), (BT_SINK_DEFAULT[0], 4), *((a, 4) for a, *_ in BT_SILENCE_SITES)):
+    for address, size in ((BT_DROP, 8), (BT_DROP_HANDLER, 8), (BT_SINK_DEFAULT[0], 4), (BT_AAC_SEQUENCE[0], 4),
+                          *((a, 4) for a, *_ in BT_SILENCE_SITES)):
         off = fileoff(old, address)
         allowed.update(range(off, off+size))
     bare = zero_pdr(old, BLUEALSA)

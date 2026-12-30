@@ -161,6 +161,13 @@ def test_a_song_with_no_cover_has_the_note_over_the_whole_pane(fw, card, mcl, fu
     s.paint()
     assert s.home.pane and not s.home.blur and not s.home.tw
     assert cover.rect(s.h.art) == cover.pane_rect(fw, s.h)[1]
+    canvas = Canvas(fw)
+    fw.fn('home_pane_paint', None, C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_int)(canvas.p, 5, 3, cover.HOME_PW, 290)
+    (name, box), = canvas.arts
+    assert name == 'flat_pane_note'
+    paper = rgba(0x090b10)
+    assert canvas.fills == [(5, 3, cover.HOME_PW, 290, paper), (*box, 0x60000000 | (paper & 0xffffff))]
+    assert canvas.fill == 0xff123456
 
 
 @pytest.mark.parametrize('blur', [b'blur off', b'blur on'])
@@ -330,6 +337,28 @@ def bounds(canvas):
     return tuple(f(col) for f, col in zip((min, min, max, max), zip(*rects)))
 
 
+@pytest.mark.parametrize('glass', [False, True])
+@pytest.mark.parametrize('light', [0, 1])
+@pytest.mark.parametrize('marks, pad, origins', [(0, 13, []), (1, 40, [(16, 26), (277, 23)]),
+                                                (2, 40, [(22, 31), (276, 31)])])
+def test_slider_thumb_reaches_both_ends_while_the_marks_stay_put(fw, card, glass, light, marks, pad, origins):
+    lines = GLASS if glass else (b'controls raised',)
+    if light:
+        lines += (b'color bg #f2f4fa', b'color text #12151c')
+    picked(fw, card, {}, lines=lines, LIGHT=light)
+    bar = fw.fn('flat_bar_on', None, C.c_void_p, C.c_void_p, C.c_void_p, C.c_int, C.c_uint, C.c_int, C.c_uint, C.c_int)
+    box = (C.c_int * 4)(10, 20, 300, 36)
+    for part, centre in [(0, 10 + pad), (36, 10 + pad), (168, 160), (300, 310 - pad)]:
+        canvas = Canvas(fw)
+        bar(None, canvas.p, box, part, 0x333333, marks, 0x0053bc, 0)
+        face = 0xf5f9ff if glass else 0xf4f5f7
+        spans = [(x, x + w) for x, y, w, h, c in canvas.fills if y <= 38 < y + h and rgb_of(c) == face]
+        assert spans and min(x for x, _ in spans) + max(end for _, end in spans) == 2 * centre
+        assert any(c == rgba(0x0053bc) for *_, c in canvas.fills) == (part > 36)
+        assert [r[:2] for _, r in canvas.arts] == origins
+        assert all(name.endswith('_l') == bool(light) for name, _ in canvas.arts)
+
+
 @pytest.mark.parametrize('light', [0, 1])
 @pytest.mark.parametrize('reduced', [0, 1])
 @pytest.mark.parametrize('w, h, radius', [(62, 56, 13), (54, 54, 27)])
@@ -397,7 +426,34 @@ def test_quick_tiles_keep_their_bounds_and_use_the_selected_ink_only_while_on(fw
 
 
 def cell_ink(canvas, x, y):
-    return next(c for l, t, w, h, c in reversed(canvas.fills) if l <= x < l + w and t <= y < t + h)
+    return next(c for l, t, w, h, c in reversed(canvas.fills) if c >> 24 and l <= x < l + w and t <= y < t + h)
+
+
+@pytest.mark.parametrize('light', [0, 1])
+@pytest.mark.parametrize('name, image, height', [
+    ('img_more', '', 26), ('img_playmode', 'play_cycle', 42), ('img_fav', 'play_fav', 42)])
+def test_now_playing_buttons_have_an_even_edge_and_keep_their_fill(fw, card, st, world, light, name, image, height):
+    lines = GLASS + ((b'color bg #f2f4fa', b'color text #12151c') if light else ())
+    np = Np(fw, card, st, world, lines, files={}, first=False, LIGHT=light)
+    view = world.add(np.win, 'view_album')
+    mark = world.add(view, name, 'image', (0, 0, 50, 50), image=image)
+    fw.fn('np_marks_page', None, C.c_void_p)(np.win)
+    faces = []
+    for pressed in (0, 1):
+        world[mark].props['state_for_style'] = 'pressed' if pressed else 'normal'
+        canvas = Canvas(fw)
+        paint_bg(fw, view, canvas)
+        dx = 4 + pressed * (2 if height == 26 else 1)
+        dy = (50 - height) // 2 + pressed
+        assert bounds(canvas) == (dx, dy, 50 - dx, 50 - dy)
+        assert canvas.arts[0][1] == (15, 20, 20, 10)
+        edge = cell_ink(canvas, 25, dy)
+        assert edge == cell_ink(canvas, 25, 49 - dy) and 0 < edge >> 24 < 128
+        face = cell_ink(canvas, 25, 25)
+        assert cell_ink(canvas, 25, dy + 1) == face == cell_ink(canvas, 25, 48 - dy)
+        assert any(0 < c >> 24 < edge >> 24 for _, y, w, _, c in canvas.fills if y == dy and w == 1)
+        faces.append(face)
+    assert rgb_of(faces[0]) != rgb_of(faces[1])
 
 
 def test_slider_hint_and_balance_marks_follow_the_live_muted_colour(fw, card, st):
@@ -729,6 +785,19 @@ def test_track_and_glow_stay_in_the_seek_box_at_both_ends(fw, card, st, world, s
         assert np.canvas.fills and not np.timers()
         assert all(0 <= x < x + w <= width and 0 <= y < y + h <= height
                    for x, y, w, h, _ in np.canvas.fills)
+
+
+@pytest.mark.parametrize('scrubbing', [0, 1])
+def test_a_thin_glass_track_does_not_grow_into_its_touch_area(fw, card, st, world, scrubbing):
+    lines = GLASS + (b'page playing_page', b'move slider_play 33 252', b'size slider_play 309 4')
+    np = Np(fw, card, st, world, lines, files={}, first=False)
+    slider = world.add(np.win, 'slider_play', 'slider', box=(21, 233, 333, 44), value=50, max=100)
+    st('np_slider', C.c_void_p).value = slider
+    st('scrub').value = scrubbing
+    fw.fn('card_rules_apply', None, C.c_void_p, C.c_int)(np.win, 0)
+    assert world.at(slider) == (33, 232, 309, 44)
+    fw.fn('paint_scrubber', None, C.c_void_p, C.c_void_p)(slider, np.canvas.p)
+    assert bounds(np.canvas) == (0, 20, 309, 24) and not np.timers()
 
 
 @pytest.mark.parametrize('centred', [0, 1])

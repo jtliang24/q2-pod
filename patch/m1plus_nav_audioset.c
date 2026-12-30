@@ -58,9 +58,10 @@ static void audioset_rows(void *win, int sub) {
         xfade_row(list_row_into(view, ICON_GAPLESS, xfade_open, (void *)0)); /* crossfade.c */
         xfade_gapless_row(view); /* crossfade.c: Gapless stays on while Crossfade is (1.8.9) */
         for (int i = PLAY_RESUME; i <= PLAY_LIBRARY; ++i)
-            widget_set_text_utf8(
-                list_row_into(view, playset_groups[i].icon, playset_open, (void *)(long)i),
-                tr(playset_groups[i].title));
+            if (i != PLAY_DSE) /* unported; Channels has Smart Width and Dynamics */
+                widget_set_text_utf8(
+                    list_row_into(view, playset_groups[i].icon, playset_open, (void *)(long)i),
+                    tr(playset_groups[i].title));
     } else if (sub == PLAY_RESUME) {
         resume_row(list_row_into(view, ICON_MEMPLAY, xfade_open, (void *)2)); /* crossfade.c */
         if (n) widget_restack(widget_get_child(view, n), 1); /* after Memory Playback */

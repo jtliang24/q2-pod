@@ -8,6 +8,7 @@ import struct
 
 import pytest
 
+import faults
 import host
 from conftest import O, dir_readdir, fnv1a, in_fork
 from test_e2e_system import EVT_CLICK, KEY_RETURN, Flash, Q2, appearance, boot, controls, dark, lit
@@ -1083,6 +1084,30 @@ def saved(reset):
     return q, said
 
 
+class TestBackupNoRoom(faults.NoRoom):
+    @pytest.mark.parametrize('action, after_prompt', [('Export', False), ('Import', False), ('Import', True)])
+    def test_a_failed_allocation_keeps_both_files_and_releases_the_backup(self, saved, monkeypatch, action, after_prompt):
+        q, said = saved
+        files = q.flash.files
+        files[CONFIG] = PREFS.replace(b'[IPOD]', b'BLUR_4_slate=15\n[IPOD]')
+        before, held, failed = files.copy(), faults.held(q.fw), faults.failed(q.fw)
+        if after_prompt:
+            dialog = q.dialog
+
+            def confirm(name):
+                if name == CONFIRM:
+                    faults.arm(q.fw, calloc_from=32768)  # the merged config
+                return dialog(name)
+
+            monkeypatch.setattr(q, 'dialog', confirm)
+        else:
+            faults.arm(q.fw, calloc_from=32768)  # the backup itself
+        q.tap(action + ' Settings')
+        assert faults.failed(q.fw) == failed + 1 and faults.held(q.fw) == held
+        assert said[-1] == f'Could not {action.lower()} settings' and files == before
+        assert (CONFIRM in q.dialogs) == after_prompt and not q.fw.calls('stock_reboot_trampoline')
+
+
 @pytest.mark.parametrize('interruption', ['unmount', 'usb'])
 def test_a_card_lost_during_export_confirmation_keeps_the_old_backup_until_retry(saved, monkeypatch, interruption):
     q, said = saved
@@ -1166,8 +1191,8 @@ def test_local_preferences_and_accounts_do_not_change_the_backup(saved):
     files = q.flash.files
     original = files[BACKUP]
     files[CONFIG] = (PREFS.replace(b'VOLUME=35', b'VOLUME=12').replace(b'GAIN=1', b'GAIN=0')
-                     .replace(b'[Q2POD]\n', b'[Q2POD]\nDACBOOST=0\nBLUR_0_=1\nBLUR_4_slate=7\n')
-                     .replace(b'STANDBYMODE=1', b'STANDBYMODE=0') + b'SHORTCUT=2\nPINNED_APP=alpha\n')
+                     .replace(b'[Q2POD]\n', b'[Q2POD]\nDACBOOST=0\n')
+                     .replace(b'STANDBYMODE=1', b'STANDBYMODE=0') + b'SHORTCUT=2\nPINNED_APP=alpha\nSHOWEQ=0\nTHEME_ID=slate\n')
     q.tap('Export Settings')
     assert CONFIRM in q.dialogs and said == ['Settings saved to SD card'] * 2
     assert files[BACKUP] == original
@@ -1249,14 +1274,20 @@ class Option(C.Structure):  # settings_backup.c's: a key, its section and how ma
     _fields_ = [('key', C.c_char_p), ('section', C.c_int), ('count', C.c_int)]
 
 
-def altered(q, key, value):
-    """The backup on the card with key's value changed and its checksum made right again, as a sound file has it."""
+def backup_options(q):
     layouts = q.fw.var('settings_backup__layouts', C.c_ubyte * q.fw.sizes['settings_backup__layouts'])
     keys, sums = (Option * max(layouts))(), (C.c_uint * len(layouts))()
     q.fw.fn('settings_backup__options', None, C.c_void_p, C.c_void_p)(keys, sums)
+    return layouts, keys, sums
+
+
+def altered(q, key, value):
+    """The backup on the card with key's value changed and its checksum made right again, as a sound file has it."""
+    layouts, keys, sums = backup_options(q)
     data = bytearray(q.flash.files[BACKUP])
     kept = int.from_bytes(data[4:8], 'little')
-    end, start = next((8 + 2 * n, s) for n, s in zip(layouts, sums) if fnv1a(data[8:8 + 2 * n], s) == kept)
+    ends = [len(data) if n >= 113 else 8 + 2 * n for n in layouts]
+    end, start = next((end, s) for end, s in zip(ends, sums) if fnv1a(data[8:end], s) == kept)
     at = 8 + 2 * [k.key for k in keys].index(key)
     data[at:at + 2] = (value + 1).to_bytes(2, 'little')
     data[4:8] = fnv1a(data[8:end], start).to_bytes(4, 'little')
@@ -1280,7 +1311,10 @@ def test_a_sound_backup_with_a_value_no_row_offers_is_refused_whole(saved, key, 
     assert b'%s=%d\n' % (key, good) in files[CONFIG] and len(q.fw.calls('stock_reboot_trampoline')) == 1
 
 
-@pytest.mark.parametrize('line', [b'MONO=4', b'MONO=3\nMONO=3', b'MONO=', b'MONO=3x', b'MONO=-1', b'MONO=3 3', b'MONO=99999999993'])
+@pytest.mark.parametrize('line', [b'MONO=4', b'MONO=3\nMONO=3', b'MONO=', b'MONO=3x', b'MONO=-1', b'MONO=3 3', b'MONO=99999999993',
+                                  b'BLUR_0_=16', b'BLUR_4_slate=-1', b'BLUR_4_slate=3\nblur_4_SLATE = 0',
+                                  b'XFADESMOOTH=2', b'DSEXROOM=8', b'DSEDIRECT=126', b'DSECONTRAST=3',
+                                  b'CFCARDS=2', b'DSE1DSP=126', b'DSEXDSP=126', b'DSESPDSP=126', b'DSEFDSP=126', b'DSESTDSP=126'])
 def test_a_setting_repeated_or_out_of_range_exports_nothing(saved, line):
     q, said = saved
     files = q.flash.files
@@ -1326,6 +1360,115 @@ def test_an_export_the_card_takes_all_but_the_last_step_of_isn_t_called_saved(sa
     q.fw.mock('fw_rename', q.disk.rename)
     q.tap('Export Settings')
     assert said[-1] == 'Settings saved to SD card' and files[BACKUP] != before[BACKUP]
+
+
+def test_default_playback_and_action_cover_choices_keep_the_previous_backup_format(saved):
+    q, said = saved
+    files = q.flash.files
+    previous = files[BACKUP]
+    files[CONFIG] = PREFS.replace(b'[IPOD]', b'XFADESMOOTH=0\nDSEXROOM=1\nCFCARDS=1\n[IPOD]')
+    q.tap('Export Settings')
+    assert said[-1] == 'Settings saved to SD card' and files[BACKUP] == previous
+    files[CONFIG] = PREFS.replace(b'[IPOD]', b'XFADESMOOTH=1\nDSEXROOM=0\nCFCARDS=0\nBLUR_0_=6\n[IPOD]')
+    q.tap('Import Settings')
+    assert len(q.fw.calls('stock_reboot_trampoline')) == 1
+    assert all(key not in files[CONFIG] for key in (b'XFADESMOOTH', b'DSEXROOM', b'CFCARDS'))
+    assert b'BLUR_0_=6\n' in files[CONFIG]
+
+
+def test_settings_move_each_themes_switches_including_all_off_and_keep_unrelated_themes(saved):
+    q, said = saved
+    files = q.flash.files
+    choices = b'BLUR_0_=1\nBLUR_1_=0\nblur_4_Slate \t= 15 \r\nBLUR_2_slate=4\nBLUR_3_abcde-123456789=8\n'
+    files[CONFIG] = PREFS.replace(b'[IPOD]', choices + b'[IPOD]') + b'BLUR_1_=3\nTHEME_ID=slate\n'
+    q.tap('Export Settings')
+    assert said[-1] == 'Settings saved to SD card'
+    files[CONFIG] = PREFS.replace(b'[IPOD]', b'BLUR_1_=7\nBLUR_4_SLATE=2\nBLUR_4_local=5\n[IPOD]') + b'BLUR_1_=9\n'
+    q.tap('Import Settings')
+    assert len(q.fw.calls('stock_reboot_trampoline')) == 1
+    assert [line for line in files[CONFIG].splitlines() if line.upper().startswith(b'BLUR_')] == [
+        b'BLUR_0_=1', b'BLUR_1_=0', b'BLUR_4_slate=15', b'BLUR_2_slate=4', b'BLUR_3_abcde-123456789=8',
+        b'BLUR_4_local=5', b'BLUR_1_=9']
+    assert b'THEME_ID' not in files[CONFIG]
+
+
+def test_many_inactive_theme_choices_are_verified_to_the_last_byte_before_replacement(saved):
+    q, said = saved
+    files = q.flash.files
+    old = files[BACKUP]
+    choices = b''.join(b'BLUR_4_theme-%d=%d\n' % (n, n % 16) for n in range(40))
+    files[CONFIG] = PREFS.replace(b'[IPOD]', choices + b'[IPOD]')
+    staged = []
+
+    def close(f, *_):
+        path, _, written = q.disk.open[f]
+        result = q.disk.fclose(f)
+        if path == BACKUP + '.tmp' and written is not None and not staged:
+            staged.append(written)
+            files[path] = written[:-1] + b'!'
+        return result
+
+    q.fw.mock('fw_fclose', close)
+    q.tap('Export Settings')
+    assert len(staged[0]) > 512 and said[-1] == 'Could not export settings'
+    assert BACKUP + '.tmp' not in files and files[BACKUP] == old
+    q.tap('Export Settings')
+    assert files[BACKUP] == staged[0]
+    files[CONFIG] = b'[PLAYSET]\n[SYSSET]\n'
+    q.tap('Import Settings')
+    assert choices in files[CONFIG] and len(q.fw.calls('stock_reboot_trampoline')) == 1
+
+
+@pytest.mark.parametrize('key', [b'XFADESMOOTH', b'DSEXROOM', b'CFCARDS'])
+def test_an_invalid_new_choice_with_a_correct_checksum_never_prompts(saved, key):
+    q, said = saved
+    files = q.flash.files
+    files[CONFIG] = PREFS.replace(b'[IPOD]', b'XFADESMOOTH=1\n[IPOD]')
+    q.tap('Export Settings')
+    files[BACKUP] = altered(q, key, 2)
+    before, prompts = files.copy(), q.dialogs.count(CONFIRM)
+    q.tap('Import Settings')
+    assert said[-1] == 'No valid settings backup' and files == before
+    assert q.dialogs.count(CONFIRM) == prompts and not q.fw.calls('stock_reboot_trampoline')
+
+
+@pytest.mark.parametrize('slots, rooms', [(113, b''), (115, b'DSE1DSP=0\nDSEXDSP=80\n'),
+                                          (116, b'DSESPDSP=5\n'), (116, b'DSEXROOM=2\n'),
+                                          (117, b'DSEFDSP=5\n'), (117, b'DSEXROOM=3\n'),
+                                          (118, b'DSESTDSP=5\n'), (118, b'DSEXROOM=4\n')])
+def test_damaged_or_invalid_theme_choices_never_prompt_or_change_settings(saved, slots, rooms):
+    q, said = saved
+    files = q.flash.files
+    files[CONFIG] = PREFS.replace(b'[IPOD]', rooms + b'BLUR_0_=0\nBLUR_4_slate=15\n[IPOD]')
+    q.tap('Export Settings')
+    data = files[BACKUP]
+    count_at = 8 + slots * 2
+    assert len(data) == count_at + 2 + 2 * 18
+    layouts, _, sums = backup_options(q)
+    seed = sums[list(layouts).index(slots)]
+    assert fnv1a(data[8:], seed) == int.from_bytes(data[4:8], 'little')
+    before, prompts = files[CONFIG], q.dialogs.count(CONFIRM)
+    damaged = [data[:-1], data + b'!', data[:-18] + bytes(18)]
+    if rooms:
+        damaged.extend(altered(q, key, 126) for key in (b'DSE1DSP', b'DSEXDSP'))
+    if slots >= 116:
+        damaged.extend([altered(q, b'DSESPDSP', 126), altered(q, b'DSEXROOM', slots - 113)])
+    if slots >= 117:
+        damaged.append(altered(q, b'DSEFDSP', 126))
+    if slots == 118:
+        damaged.append(altered(q, b'DSESTDSP', 126))
+    for count in (0, 1, 3, 65535):
+        body = data[8:count_at] + struct.pack('<H', count) + data[count_at + 2:]
+        damaged.append(data[:4] + struct.pack('<I', fnv1a(body, seed)) + body)
+    for base, mask, name in [(5, 0, b''), (0, 16, b''), (0, 0, b''), (4, 1, b'bad\nMONO=3'),
+                             (4, 1, b'a' * 16), (4, 1, b'x\0junk'), (4, 1, b'UPPER')]:
+        body = data[8:-18] + struct.pack('<BB16s', base, mask, name)
+        damaged.append(data[:4] + struct.pack('<I', fnv1a(body, seed)) + body)
+    for bad in damaged:
+        files[BACKUP] = bad
+        q.tap('Import Settings')
+        assert said[-1] == 'No valid settings backup' and files[CONFIG] == before
+        assert q.dialogs.count(CONFIRM) == prompts and not q.fw.calls('stock_reboot_trampoline')
 
 
 def test_settings_move_all_three_custom_swatches_including_inactive_ones(saved):
@@ -1376,7 +1519,7 @@ def test_show_both_ends_round_trips_and_older_backups_restore_the_default(saved,
 
 
 @pytest.mark.parametrize('key', [b'KBRUSSIAN', b'KBFULL', b'KBWHEEL', b'KBLAYOUT', b'STEREOWIDTH', b'SURROUND',
-                                 b'WIDTHMODE', b'DYNAMICS'])
+                                 b'WIDTHMODE', b'DYNAMICS', b'DSE1DSP', b'DSEXDSP', b'DSESPDSP', b'DSEFDSP', b'DSESTDSP'])
 def test_keyboard_and_channel_settings_are_portable_and_older_backups_clear_them(saved, key):
     q, _ = saved
     files = q.flash.files
@@ -1396,7 +1539,9 @@ def test_keyboard_and_channel_settings_are_portable_and_older_backups_clear_them
 
 @pytest.mark.parametrize('key, plain, new', [(b'WIDTHMODE', b'0', b'1'), (b'DYNAMICS', b'0', b'1'), (b'STEREOWIDTH', b'5', b'16'),
                                              (b'SURROUND', b'0', b'1'), (b'KBFULL', b'0', b'1'), (b'KBWHEEL', b'0', b'1'),
-                                             (b'TITLEENDS', b'0', b'1'), (b'KBLAYOUT', None, b'0')])
+                                             (b'TITLEENDS', b'0', b'1'), (b'KBLAYOUT', None, b'0'),
+                                             (b'XFADESMOOTH', b'0', b'1'), (b'DSEXROOM', b'1', b'0'),
+                                             (b'CFCARDS', b'1', b'0'), (b'BLUR_4_slate', None, b'0')])
 def test_replacing_a_backup_warns_only_when_a_new_effect_needs_newer_firmware(saved, key, plain, new):
     q, _ = saved
     files = q.flash.files

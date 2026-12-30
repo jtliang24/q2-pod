@@ -1082,6 +1082,82 @@ def test_show_sample_rate_follows_a_new_rate_at_the_bars_next_tick(fw, st, ui):
     assert tick()
 
 
+def test_sample_rate_moves_around_the_clock_and_clears_when_neither_side_fits(fw, st, ui):
+    from test_bar_rate import Pcm
+    theme(fw, st, SAMPLERATE=1, TIMETITLE=1)
+    bar, pcm = Bar(fw, ui), Pcm(fw)
+    st.bar_slot = bar.slot
+    st.bar_state = ui.widget(bar.bar, 'play', 0, 0, 32, 30)
+    room = fw.fn('bar_rate_room', None, C.c_int)
+    paint = fw.fn('bar_rate_paint', None, C.c_void_p, C.c_void_p)
+    stale = fw.fn('bar_rate_stale', C.c_int)
+    assert stale()
+    pcm.rate = 96000  # paints keep the last tick's reading
+
+    def frame():
+        canvas = Canvas(fw)
+        paint(bar.bar, canvas.p)
+        return [(text, rect) for text, rect, *_ in canvas.texts]
+
+    room(20)  # the slot ends at 340, so the icons start at 320
+    assert frame() == [('44.1k', (32 + STATUS_GAP, 0, 47, 30))]
+    ui.run_all('bar_repaint')
+    assert frame() == [('44.1k', (32 + STATUS_GAP, 0, 47, 30))] and not ui.due('bar_repaint')
+    ui.resize(st.bar_state, 140, 30)
+    assert frame() == [('44.1k', (320 - STATUS_GAP - 47, 0, 47, 30))]
+    assert len(ui.due('bar_repaint')) == 1
+    ui.run_all('bar_repaint')
+    room(100)
+    assert not frame() and len(ui.due('bar_repaint')) == 1
+    ui.run_all('bar_repaint')
+    assert not frame() and not ui.due('bar_repaint')
+    room(20)
+    assert stale() and frame() == [('96k', (320 - STATUS_GAP - 28, 0, 28, 30))]
+    pcm.rate = 0  # no open PCM with a rate
+    assert stale() and not frame()
+
+
+def test_home_sample_rate_switches_sides_with_the_split_clock(fw, st, ui):
+    from test_bar_rate import Pcm
+    theme(fw, st, SAMPLERATE=1)
+    bar, pcm = Bar(fw, ui), Pcm(fw, 176400, b'DSD_U16_LE')
+    st.bar_slot = bar.slot
+    fw.fn('bar_rate_room', None, C.c_int)(20)
+    clock_end = fw.fn('bar_clock_end', C.c_int, C.c_int)
+    paint = fw.fn('bar_rate_paint', None, C.c_void_p, C.c_void_p)
+    stale = fw.fn('bar_rate_stale', C.c_int)
+    canvas = Canvas(fw)
+    assert stale()
+    paint(bar.bar, canvas.p)
+    assert clock_end(1) == 320 - STATUS_GAP
+    paint(bar.bar, canvas.p)
+    pcm.fmt = b'FLOAT_LE'  # same rate, no longer native DSD
+    assert stale() and clock_end(0) == 0
+    paint(bar.bar, canvas.p)
+    assert [(text, rect) for text, rect, *_ in canvas.texts] == [
+        ('DSD64', (320 - STATUS_GAP - 47, 0, 47, 30)), ('DSD64', (STATUS_GAP, 0, 47, 30)),
+        ('176.4k', (320 - STATUS_GAP - 56, 0, 56, 30))]
+
+
+@pytest.mark.parametrize('title, end', [('Mix', 20 + 2 + 28), ('A very long title', 111), ('سلام', 111)])
+def test_classics_sample_rate_leaves_the_title_its_ink_or_its_whole_box(fw, st, ui, title, end):
+    from test_bar_rate import Pcm
+    theme(fw, st, CLASSIC, SAMPLERATE=1, TIMETITLE=1)
+    bar, canvas = Bar(fw, ui, title=True), Canvas(fw)
+    st.bar_slot, st.bar_title = bar.slot, bar.title
+    ui.set_text(bar.title, title)
+    Pcm(fw, 96000)
+    assert fw.fn('bar_rate_stale', C.c_int)()
+    room = fw.fn('bar_rate_room', None, C.c_int)
+    paint = fw.fn('bar_rate_paint', None, C.c_void_p, C.c_void_p)
+    room(20)
+    paint(bar.bar, canvas.p)
+    room(100)  # too little space between the clock and the icons
+    paint(bar.bar, canvas.p)
+    assert [(text, rect) for text, rect, *_ in canvas.texts] == [
+        ('96k', (320 - STATUS_GAP - 28, 0, 28, 30)), ('96k', (end + STATUS_GAP, 0, 28, 30))]
+
+
 def test_home_s_app_rows_are_looked_for_each_second_not_at_each_paint(fw, st, ui):
     """The look reads the card: the bar paints with every frame of a moving screen."""
     theme(fw, st, PINNED_APP='foo')
@@ -2406,6 +2482,63 @@ def test_the_reflection_fades_from_its_row_to_the_paper(fw, ui, now, st):
     assert fades == sorted(fades, reverse=True) and fades[0] < dist(band[bar - 1][4])
 
 
+@pytest.fixture(params=[0, 1], ids=['dark', 'light'])
+def blurred_classic(fw, ui, mcl, st, request):
+    from test_coverflow import Bitmaps, rgba
+    theme(fw, st, CLASSIC, light=request.param, BLUR_1_=1)
+    page = Now(fw, ui, mcl, st)
+    ui.resize(page.cover, 178, 218)
+    ui.set_str(page.cover, b'image', b'cover')
+    images = Bitmaps(fw, {'cover': (16, 16, rgba(16, 16, lambda x, y: (255, 255, 255, 255)))})
+    fw.fn('np_centred_cover', None)()
+    blur = fw.fn('playing_blur', C.c_void_p)()
+    assert blur
+    return page, images, blur
+
+
+@pytest.mark.parametrize('value', [0, 50, 200])
+def test_classic_s_bar_reflects_over_the_blur(fw, ui, blurred_classic, value):
+    now, _, _ = blurred_classic
+    canvas = Canvas(fw)
+    ui.ints[now.slider, b'value'] = value
+    scrubber(fw, now.slider, canvas)
+    bar, rows, width = CLASSIC['np_bar'], O['SCRUB_REFLECT_ROWS'], ui.box(now.slider)[2]
+    for k in range(rows):
+        strip = [(x, w, c >> 24) for x, y, w, h, c in canvas.rects if y == bar + k and w]
+        assert {a for _, _, a in strip} == {O['SCRUB_REFLECT_A'] * (rows - k) // rows}
+        assert sorted(i for x, w, _ in strip for i in range(x, x + w)) == list(range(width))
+        if value == 50:
+            assert width // 4 in {x for x, _, _ in strip}
+
+
+def test_classic_s_slanted_cover_and_reflection_leave_the_blur_visible(fw, blurred_classic, st):
+    from test_coverflow import Canvas, pixels_of
+    now, images, blur = blurred_classic
+    canvas = Canvas(fw)
+    struct.pack_into('<ii', canvas.raw, 0, 16, 48)
+    clip = (C.c_int * 4)(0, 0, 375, 320)
+    fw.mock('canvas_get_clip_rect', lambda c, out, *_: C.memmove(out, clip, 16) and 0)
+    paint = fw.fn('navigation__paint_cover', None, C.c_void_p, C.c_void_p)
+    paint(now.cover, canvas.p)
+    frame = canvas.images[-1][0]
+    flags = C.c_ushort.from_address(frame + 0xc)
+    assert flags.value & (O['BITMAP_PREMULTI'] | 1) == O['BITMAP_PREMULTI']
+    pixels = pixels_of(images, frame)
+    assert all(p == (p >> 24) * 0x01010101 for row in pixels for p in row)  # premultiplied white
+    assert pixels[0][-1] == pixels[-1][-1] == 0
+    assert pixels[89][89] == 0xffffffff
+    assert 0 < pixels[200][0] >> 24 < pixels[179][0] >> 24 < 255
+    assert canvas.images[0] == (blur, (16, 48, 178, 218), (0, 0, 178, 218))
+    struct.pack_into('<ii', canvas.raw, 0, -20, 48)  # midway through a swipe
+    paint(now.cover, canvas.p)
+    assert canvas.images[-2] == (blur, (0, 48, 158, 218), (20, 0, 158, 218))
+    assert len(fw.calls('bitmap_lock_buffer_for_write')) == 2  # the background and one frame
+    fw.fn('np_blur_clear', None)()
+    paint(now.cover, canvas.p)
+    assert flags.value & (O['BITMAP_PREMULTI'] | 1) == 1
+    assert pixels_of(images, canvas.images[-1][0])[0][-1] == (0xffffffff if st.light else 0xff000000)
+
+
 @pytest.mark.parametrize('value', [0, 100, 200])
 def test_a_scrubs_cue_is_a_diamond_at_the_fills_end_kept_in_the_bar(fw, ui, now, st, value):
     st.scrub = 1
@@ -2425,7 +2558,7 @@ def test_a_theme_without_classics_track_paints_no_bar(fw, ui, mcl, st):
     now = Now(fw, ui, mcl, st)
     canvas = Canvas(fw)
     scrubber(fw, now.slider, canvas)
-    assert fw.fn('ipod_bar', C.c_int, C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int)(canvas.p, 0, 0, 100, 50, 0) == 0
+    assert fw.fn('ipod_bar', C.c_int, C.c_void_p, *[C.c_int] * 6)(canvas.p, 0, 0, 100, 50, 0, 0) == 0
     assert canvas.rects == []
 
 

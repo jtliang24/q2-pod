@@ -11,4 +11,6 @@ static double decoded(void) {
 #define LENGTH (*(volatile int *)LENGTH_ADDR)
 #define NEXT_FLAG (*(volatile int *)NEXT_FLAG_ADDR)
 #define STOP_FLAG (*(volatile int *)STOP_FLAG_ADDR)
+#define KEEP_GAPLESS (*(volatile int *)KEEP_GAPLESS_ADDR)
+#define SEEK_PENDING (*(volatile int *)SEEK_PENDING_ADDR)
 #endif

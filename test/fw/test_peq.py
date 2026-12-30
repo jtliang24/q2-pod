@@ -616,12 +616,18 @@ SPECIAL = (math.nan, math.inf, -math.inf, -0.0, 1e-45, -1e-40, 1.2e-38, 3.4e38)
 
 
 def by_sample(g, e, samples, channels):
-    """The block through sample() a sample at a time, on engine e, as peq_process's loop runs it: float bits."""
+    """Run sample() in double and apply the frame's common gain before conversion to float."""
     out = (C.c_int * BANDS)()
     n = g.live(r(e), out)
     xs = (C.c_float * len(samples))(*samples)
-    return b''.join(bytes(C.c_float(g.sample(r(e), out, n, x if math.isfinite(x) else 0.0, k % channels)))
-                    for k, x in enumerate(xs))
+    for at in range(0, len(xs), channels):
+        frame = [g.sample(r(e), out, n, x if math.isfinite(x) else 0.0, ch)
+                 for ch, x in enumerate(xs[at:at + channels])]
+        frame = [x if math.isfinite(x) else 0.0 for x in frame]
+        peak = max(map(abs, frame))
+        gain = 999999 / peak if peak > 999999 else 1
+        xs[at:at + channels] = [0.0 if gain < 1 and abs(x * gain) < 1e-20 else x * gain for x in frame]
+    return bytes(xs)
 
 
 def test_a_steady_block_is_sample_s_bits(fw):
@@ -788,7 +794,7 @@ def test_from_bypass_the_new_filter_starts_with_no_memory(fw):
     assert d.ramp == d.ramp_length - 1 and d.next.z[0][0][0] == 0
 
 
-def test_a_band_dropped_from_the_end_drains_instead_of_clicking(fw):
+def test_a_dropped_band_fades_only_on_the_old_path(fw):
     g = api(fw)
     d = dsp(g, preset(g, (PK, 1000, 6, 1), (PK, 3000, 6, 1)), channels=1)
     play(g, d, [.5] * 100)
@@ -796,8 +802,23 @@ def test_a_band_dropped_from_the_end_drains_instead_of_clicking(fw):
     g.peq_update(r(d), r(preset(g, (PK, 1000, 6, 1))))
     assert d.pending.used == 1
     play(g, d, [.5])
-    assert d.next.used == 2  # kept till its memory is gone
-    assert d.next.c[1].b0 == 1 and (d.next.z[0][1][0] or d.next.z[0][1][1])
+    assert d.current.used == 2 and d.current.z[0][1][0]
+    assert d.next.used == 1 and list(d.next.z[0][1]) == [0, 0]
+
+
+@pytest.mark.parametrize('after', [(), ((LS, 200, 0, .707),), ((LS, 200, 12, .707, 0),)],
+                         ids=['removed', 'flat', 'disabled'])
+def test_a_removed_band_fades_to_the_unfiltered_signal(fw, after):
+    g = api(fw)
+    d = dsp(g, preset(g, (LS, 200, 12, .707), automatic=1), channels=1)
+    n = d.ramp_length
+    tone = [.8 * math.cos(math.tau * 40 * i / 48000) for i in range(-4800, n)]
+    play(g, d, tone[:-n])
+    old = play(g, Dsp.from_buffer_copy(d), tone[-n:])
+    assert g.peq_update(r(d), r(preset(g, *after, automatic=1)))
+    out = play(g, d, tone[-n:])
+    want = [y + (x - y) * (i + 1) / n for i, (x, y) in enumerate(zip(tone[-n:], old))]
+    assert out == pytest.approx(want, abs=1e-6)
 
 
 def test_a_band_with_no_memory_past_the_new_end_is_dropped(fw):

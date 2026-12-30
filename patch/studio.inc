@@ -1,0 +1,186 @@
+/* Diamond Sound Engine™ (DSE). Copyright (c) 2026 Diamond Bond
+ * SPDX-License-Identifier: GPL-3.0-only
+ *
+ * Additional terms under GPLv3 section 7(b) and 7(c): preserve this notice
+ * and the line below in this material and in the Appropriate Legal Notices
+ * displayed by works containing it. Mark changed versions as changed, and
+ * do not misrepresent their origin.
+ *
+ * "Contains the Diamond Sound Engine (DSE) by Diamond Bond,
+ * https://github.com/DiamondBond/q2-pod" */
+
+/* Modified for DSE Studio and Spatial with shared Smart Width analysis. */
+
+/* The bass drum needn't make the voice louder to count as an attack.
+ * A decaying peak rejects repeated cycles. A note sliding between bands
+ * carries some of its old threshold with it. Mean amplitude squared over
+ * mean power approaches one for sustained sounds. Ask for a larger rise
+ * there unless the broad bands also agree on an attack. */
+static float studio_attack(spatial_bin *b, float power, float total, int bass, float impact,
+                           float adjacent) {
+    float peak = b->detail;
+    float guard = adjacent * .39f;
+    if (guard > peak) peak = guard;
+    float ref = b->energy > peak ? b->energy : peak;
+    float stability = unit(b->side * b->side / (b->mid + 1e-15f));
+    b->side = track_power(b->side, __builtin_sqrtf(power), .045f);
+    b->mid = track_power(b->mid, power, .045f);
+    float threshold = 1.43f + 2.25f * smooth_level((stability - .70f) / .15f);
+    float floor = .0014f * total + 1e-12f;
+    float rise = unit((power - threshold * ref) / (.82f * power + floor));
+    float together = impact * unit((power - 1.34f * peak) / (.85f * power + floor));
+    if (together > rise) rise = together;
+    b->energy = track_power(b->energy, power, .24f);
+    b->detail = (power > b->detail ? power : b->detail) * (bass ? .80f : .76f);
+    if (b->detail < 1e-18f) b->detail = 0;
+    b->rise = track_power(b->rise, rise, rise > b->rise ? 1 : .33f);
+    return b->rise;
+}
+
+/* Stereo detail can enter under a steady centre without a rise in level.
+ * Measure L-R power above the kick band and up to the end of the width
+ * taper. A panned bass hit must not mask the next entrance. */
+static float studio_side_rise(spatial *x) {
+    const double *a = x->power[x->bass + 1], *z = x->power[x->width_end];
+    double total = (z[0] - a[0]) + (z[1] - a[1]);
+    double difference = total - 2 * (z[2] - a[2]);
+    float side = difference > 1e-18 ? (float)difference : 0;
+    float extra = side - 1.8f * x->stream.side_body;
+    float scale = .65f * side + .01f * (float)total + 1e-12f;
+    x->stream.side_body = track_power(x->stream.side_body, side, .10f);
+    /* The band envelope squares this result again. Drop tiny residuals
+     * before either square can underflow on the player. */
+    return extra > 1e-8f * scale ? smooth_level(extra / scale) : 0;
+}
+
+static void studio_split(spatial *x, pair *front, pair *room, const float *in, int id) {
+    /* About two auditory bands per interval. The first four FFT lines
+     * share a detector. Interpolate between centres before synthesis. */
+    static const unsigned short edges[] = {
+        0,  4,  6,  8,   11,  14,  18,  23,  29,  36,  44,  54,
+        65, 78, 93, 111, 133, 159, 190, 227, 271, 324, 388, FREQ
+    };
+    enum { COUNT = sizeof edges / sizeof *edges - 1 };
+    _Static_assert((int)COUNT <= ROOM_BANDS, "Studio band state");
+    spatial_stream *v = &x->stream;
+    scene_state *s = &v->scene;
+    if (x->width && !(s->tick++ % 4)) s->lag = delayed_copy(x, in);
+    if (!s->frames) s->room = 1;
+    float total = x->power[FREQ][0] + x->power[FREQ][1];
+    float new_side = studio_side_rise(x);
+    float sum = 0, roots = 0, diffuse = 0, attacks = 0;
+    four last = { 0 }, prior = { 0 };
+    unsigned at = 0;
+    float left = 0;
+    for (unsigned j = 0; j < COUNT; ++j) {
+        unsigned lo = edges[j], hi = edges[j + 1];
+        const double *a = x->power[lo], *z = x->power[hi];
+        covariance band = { z[0] - a[0], z[1] - a[1], z[2] - a[2], z[3] - a[3] };
+        spatial_bin *b = v->bin + j;
+        follow_power(&b->band, band);
+        float power = band.l + band.r;
+        /* DC has no negative-frequency partner. */
+        float p = j ? power : power - .5f * (x->dc.l + x->dc.r);
+        float right = j + 1 < COUNT ? b[1].energy : 0;
+        float adjacent = left > right ? left : right;
+        left = b->energy;
+        float rise = studio_attack(b, p, total, !j, v->impact, j > 1 ? adjacent : 0);
+        width_image image = width_analyse(b->band.l, b->band.r, b->band.re, b->band.im);
+        float common = image.common, rank = image.rank;
+        four source = { image.mid, image.side, image.pan, image.phase };
+        if (j && j + 2 < COUNT) {
+            float level = b->band.l + b->band.r;
+            sum += level;
+            roots += __builtin_sqrtf(level);
+            diffuse += level * (1 - rank);
+            attacks += power * rise;
+        }
+        /* Only widen the residual. Leave space for the lead where the
+         * two speakers overlap most, and back off on attacks and delays. */
+        /* Most protection from about 1 to 4.5 kHz at either base rate. */
+        float guard = smooth_level((lo + hi) / 28.f - .6f) * smooth_level(3.05f - (lo + hi) / 99.f);
+        /* Spatial uses less contrast between the vocal range and the sides. */
+        float amount = id == ROOM_SPATIAL ? .68f - .05f * guard : 1 - .78f * guard;
+        float width = x->width * image.detail * (1 - s->lag) * (1 - rise) * amount;
+        /* Follow new sounds promptly, then let small changes settle.
+         * Keep the fast retreat for a coherent source or a delayed copy. */
+        float onset = smooth_level(3 * rise + new_side);
+        float follow = width > b->width ? .11f + .25f * onset
+                                        : (!width || s->lag ? .52f : .39f) + .20f * onset;
+        b->width = track_power(b->width, width, follow);
+        float lift = 1 + x->dynamics * rise * (j < 4 ? 1.09f : j < 13 ? .94f : .66f);
+        /* Restore bass lost to crossfeed. For a pan, compensate both
+         * components equally. A wide backing under a centred source
+         * needs the correction on the difference component alone. */
+        static const float bass[] = { .19f, .16f, .139f, .115f, .086f, .042f, .007f };
+        float mid = lift, side = lift;
+        if (id != ROOM_DIRECT && j < sizeof bass / sizeof *bass) {
+            float pan = unit(rank - __builtin_fabsf(common)) * rank;
+            mid *= 1 + bass[j] * pan;
+            side *= 1 + bass[j] * (1.4f - .4f * pan);
+        }
+        /* A single pan keeps its balance. Let the previous hop's room
+         * estimate attenuate the send where the field is diffuse. */
+        float send = (1 - .50f * unit(-common)) * (rank + (1 - rank) * s->room);
+        four next = { send, mid, b->width, side };
+        if (!j) last = next, prior = source;
+        unsigned end = j + 1 < COUNT ? (lo + hi) / 2 : FREQ;
+        float scale = 1.f / (end - at);
+        four step = (next - last) * scale, change = (source - prior) * scale;
+        for (unsigned k = at; k < end; ++k) {
+            x->gain[k] = last + step * (float)(k - at);
+            x->angle[k] = prior + change * (float)(k - at);
+            x->gain[k][2] *= x->taper[k];
+        }
+        at = end;
+        prior = source;
+        last = next;
+    }
+    /* Repeated diffuse decays suggest the recording already has a room.
+     * Keep the two ears linked and allow the last reflection to die away. */
+    if (sum > 1e-12f && total > 1e-12f) {
+        float busy = smooth_level((roots * roots / ((COUNT - 3) * sum) - .45f) / .39f);
+        float space = smooth_level((diffuse / sum - .17f) / .54f);
+        float decay = space * smooth_level((.72f - sum / (s->baseline + 1e-12f)) / .55f);
+        s->baseline = track_power(s->baseline, sum, s->frames ? .035f : 1);
+        s->hold = track_power(s->hold, decay, decay > s->hold ? .08f : .004f);
+        float hit = unit(attacks / sum);
+        float target = (1 - .145f * busy) * (1 - .31f * space) * (1 - .34f * s->hold) - .09f * hit * busy;
+        s->room = track_power(s->room, target, target < s->room ? .22f : .04f);
+    }
+    s->frames = 1;
+
+    for (unsigned k = 0; k < SHORT_BINS; ++k) {
+        four m = x->angle[k], d = x->angle[HOP + k], re = x->angle[2 * HOP - k],
+             im = x->angle[HOP - k];
+        transpose(&m, &d, &re, &im);
+        /* The last two lanes represent negative frequencies. */
+        im *= (four){ k ? 1.f : 0, 1, k ? -1.f : 0, -1 };
+        four send = x->gain[k], body = x->gain[HOP + k], width = x->gain[2 * HOP - k],
+             edge = x->gain[HOP - k];
+        transpose(&send, &body, &width, &edge);
+        vector l = unpack(&front[k].l), r = unpack(&front[k].r);
+        if (x->response) {
+            l = spatial_scale(l, x->response[k]);
+            r = spatial_scale(r, x->response[k]);
+        }
+        vector mid = spatial_scale(add(l, r), (four){ .5f, .5f, .5f, .5f });
+        vector side = spatial_scale(sub(l, r), (four){ .5f, .5f, .5f, .5f });
+        vector ps = add(spatial_scale(side, d), product(mid, (vector){ re, im }));
+        /* Keep the common reflection path fixed. A change in the backing
+         * must not change the response to a held centre. Only the side
+         * send uses the estimate, before widening or transient lift. */
+        vector ambient = sub(side, ps);
+        if (id != ROOM_DIRECT) {
+            four residual = { .38f, .38f, .38f, .38f };
+            vector ws = spatial_scale(add(ps, spatial_scale(ambient, residual)), send);
+            pack(&room[k].l, add(mid, ws));
+            pack(&room[k].r, sub(mid, ws));
+        }
+        side = add(side, spatial_scale(ambient, width));
+        mid = spatial_scale(mid, body);
+        side = spatial_scale(side, edge);
+        pack(&front[k].l, add(mid, side));
+        pack(&front[k].r, sub(mid, side));
+    }
+}
