@@ -407,6 +407,23 @@ static void t9_strip(widget_t *kb, widget_t *panel) {
  * last used; before any, stock answers the key itself. */
 const char *tr_key(const char *key) { return ringnav_locale_tr(lg.locale, key); }
 
+#if M1PLUS
+/* The enter keys' OK in a pack's word, at 24 px for V2.3's 28: "Aceptar" and "D'acord" are wider
+ * than the 77 px key at that. */
+static void ok_fit(widget_t *kb) {
+    widget_t *panel = tk_strcmp(tr("OK"), "OK") ? widget_lookup(kb, "panel", 1) : (void *)0;
+    char style[STYLE_KEY];
+    for (unsigned p = 0; panel && p < widget_count_children(panel); ++p) {
+        widget_t *page = widget_get_child(panel, p);
+        for (unsigned r = 0; r < widget_count_children(page); ++r) {
+            widget_t *key = widget_lookup(widget_get_child(page, r), "action", 0);
+            for (unsigned i = 0; key && i < INK_BUTTON; ++i)
+                widget_set_prop_int(key, style_key(style, ink_state[i], "font_size"), 24);
+        }
+    }
+}
+#endif
+
 /* Stock's T9 keyboard as it loads (ringnav_ui_load), built afresh at each open. With a Chinese
  * pack it starts on stock's pinyin page, by the two calls stock's own key to it makes (0x5f49e8,
  * 0x5f4a78: the page, then its lang), and the capitals' case key leads there, so one key takes
@@ -427,6 +444,9 @@ const char *tr_key(const char *key) { return ringnav_locale_tr(lg.locale, key); 
  * no password field, so a card app's field rows all keep the letters, a Chinese user name too. */
 void language_keyboard(widget_t *kb) {
     if (tk_strcmp(widget_get_prop_str(kb, "name", ""), "kb_default_t9")) return;
+#if M1PLUS
+    ok_fit(kb);
+#endif
     /* The explicit layout always starts with English, including card app fields.
      * The user can open pinyin with ZH. The candidate strip is separate from the keys. */
     int layout = keyboard_layout();

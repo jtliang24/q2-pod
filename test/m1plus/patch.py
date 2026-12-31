@@ -33022,6 +33022,21 @@ if is_m1plus:
     assert turned==[(('page:lower','abc'),('page:chinese','中'))],turned  # the capitals' case key, alone
     passed()
 
+# A pack's OK goes on the enter keys (V2.3 sets it there), 77 px wide: "Aceptar" and "D'acord" are wider at V2.3's 28 px, so
+# with a pack that has its own word every page's enter key is at 24. No other key's size changes, nor any without a pack.
+if is_m1plus:
+    def sizes(pack):
+        m=LangKeyboard({'/mnt/data/q2-lang-es.tsv':pack}); m.config['LANG']='es' if pack else ''; m.im=0; m.mock('input_method')
+        root=asset_tree(m,'kb_default_t9.bin'); ui_loaded(m,'kb_default_t9',root); panel=named(m,root,'panel')
+        keys=[m.nodes[k] for p in m.nodes[panel]['children'] for r in m.nodes[p]['children'] for k in m.nodes[r]['children']]
+        return [k['name'] for k in keys if any('font_size' in str(x) for x in k)],{v for k in keys for x,v in k.items() if 'font_size' in str(x)}
+    assert sizes(b'')==sizes(b'# x\nPower\tPower\tEnergia\n')==sizes(b'# x\nOK\tOK\tOK\n')==([],set())
+    assert sizes(b'# x\nOK\tOK\tAceptar\n')==(['action']*5,{24}),sizes(b'# x\nOK\tOK\tAceptar\n')
+    face=TTFont(B/'default.ttf',lazy=True); cmap=face.getBestCmap(); line=face['hhea'].ascent-face['hhea'].descent
+    def ok_width(text,px): return sum(int(face['hmtx'][cmap[ord(c)]][0]*px/line+.5) for c in text)
+    assert ok_width('Aceptar',28)>77-2>=ok_width('Aceptar',24)
+    passed()
+
 # The built keyboard's space, held 400 ms and slid, moves the text's cursor and types nothing (kb_cursor.c); a short press
 # is V2.3's own space. The key has no repeat, or V2.3's button would click at 300 ms, before the hold is one.
 if is_m1plus:
