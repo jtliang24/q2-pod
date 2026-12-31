@@ -19439,6 +19439,11 @@ def m1_entry_pages():
     assert 'Library (de)' in titles and 'Streaming' in stream_titles and labels[:4]==['Search','Shuffle','Artists','Albums'],labels
     assert labels[-4:]==['Komponisten','Upload Scrobbles','CD','Eigene'] and streams==['Tidal','Tidal Downloads','AirPlay','Configuration'],(labels,streams); passed()
     titles,labels,*_=worded('Library'); assert labels[-1]=='Update Local Music' and 'Library (de)' in titles,labels; passed()
+    # The scan dialog that row opens has the row's name in the bar (status_bar.c bar_title_of)
+    for lines,title in (('Update Library\tUpdate Library\tAktualisieren\n','Aktualisieren'),('Library\tLibrary\tMediathek\n','Update Local Music')):
+        m=library(); pack_in(m,lines); w=m.node('dialog',SCAN_WINDOW)
+        assert (got:=m.text(m.call(address=payload_syms['bar_title_of'],args=(w,m.alloc(4),0,0),gap=0)))==title,(title,got)
+    passed()
 if is_m1plus: m1_entry_pages()
 def m1_hires():
     # M1 Plus: the Library's Hi-Res row opens the view saved as HIRESVIEW, Artists at first, with its filter up from the

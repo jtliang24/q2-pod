@@ -111,6 +111,14 @@ int streaming_open(void *ctx, event_t *event) {
     return 0;
 }
 
+/* The update row's name, and its scan dialog's title (status_bar.c bar_title_of): a pack's line
+ * for this name, else for stock's Update Library, which upstream's row is. */
+const char *m1_update_name(void) {
+    const char *update = tr("Update Local Music"), *library = tr("Update Library");
+    return strcmp(update, "Update Local Music") || !strcmp(library, "Update Library") ? update
+                                                                                      : library;
+}
+
 int library_page_open(void *ctx, event_t *event) {
     (void)ctx;
     (void)event;
@@ -190,11 +198,7 @@ int library_page_open(void *ctx, event_t *event) {
     /* Maintenance last, as upstream's Update Local Music: V2.3's CD ripper card (the USB host for
      * the drive) first. */
     m1_native_row(view, "cdripper", "15", tr("CD Ripper"));
-    /* a pack's line for this name, else for stock's Update Library, which upstream's row is */
-    const char *update = tr("Update Local Music"), *library = tr("Update Library");
-    if (!strcmp(update, "Update Local Music") && strcmp(library, "Update Library"))
-        update = library;
-    m1_native_row(view, "sset_updatemusic", "2", update);
+    m1_native_row(view, "sset_updatemusic", "2", m1_update_name());
     return 0;
 }
 /* No trailing dots on a playlist row (navigation.c more_image, the Q2's qm_hold, 1.3.8): they open
