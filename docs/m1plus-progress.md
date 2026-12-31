@@ -9091,3 +9091,17 @@ To check on the device, with round 6's pass:
 4. A CUE sheet's changed track number shows after a scan.
 5. Export Settings, then Import Settings.
 6. Split Home's title changes with the song on a still screen.
+
+## The dev shell on LLVM 23 (Dec 30)
+
+- `ca2c8642`: `flake.nix` names `llvmPackages_23` for clang, lld and the LLVM tools, since clang 21 never finishes upstream's `surround.c`.
+  An update of `flake.lock` no longer changes the compiler's major version.
+- `a8fbe292`: nixpkgs from 2026-10-14 to 2026-12-29: LLVM 23.1.7, Python 3.14.11, fontTools 4.66.0, ImageMagick 7.1.2-38, FFmpeg 9.1.
+- FFmpeg 9.1 writes an M4A's last frame whole beside an edit list, where 9.0 wrote it short. Four `seam` cases break the edit list and take the end
+  from that short frame, so `test/m1plus/seam.py` puts it back. An ordinary M4A from 9.1 plays gapless as it is.
+
+**What it changes in the image:** the same source gives a payload of 1,134,100 B, from clang 21's 1,134,900 B. Between the two nixpkgs, with clang 23
+on both, only the build's number and five icons' PNG encoding differ, their pixels the same.
+
+**Gates:** V0QXm (`work/sync/r6-clang23/update.bin`, sha256 `e5df38d3…`), round 6 up to Languages, passes all of them, `seam` after its fix, and the Q2's
+`update.tar` is byte-identical to 2.1.4's. `q2compare` needs no other clang now. The third-party sources and the Python and CI pins are upstream's and stay as it has them.
