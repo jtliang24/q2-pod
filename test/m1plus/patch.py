@@ -19399,7 +19399,7 @@ def m1_entry_pages():
     m.page=stream; stream_rows=m.nodes[m.find('scroll_view')]['children']
     assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in stream_rows]==['Tidal','Tidal Downloads','AirPlay','Configuration']
     assert m.handler(stream_rows[0],O['EVT_CLICK'])==(payload_syms['m1_tidal_row'],stream_rows[0]) and m.nodes[stream_rows[0]]['name']=='1'
-    assert m.text(m.get(0x980fd0+4))=='tidal'
+    assert m.text(m.get(0x980fd0+4))=='tidal' and 'Streaming' in m.texts()
     assert m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0)==0 and m.top==stream
     m=library(TOKEN='tok',**shown); m.card=[('Audiobooks',4),('Books',4)]  # Books is no media row (1.9.0)
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
@@ -19416,6 +19416,29 @@ def m1_entry_pages():
     m=library(TOKEN='tok',**{k:'1' for k in LIBRARY_HIDES}); m.card=[('Podcasts',4),('Audiobooks',4)]
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
     assert library_view(m)[2]==['Search','Shuffle','Artists','Albums','All Songs','Playlists','Composers','CD Ripper','Update Local Music']; passed()
+    # A language pack's words (language.c tr) on both pages' titles and rows, as upstream's by their English, the Update
+    # row's by stock's Update Library, which upstream's is. A word the pack has no line for stays English: V2.3's own
+    # Composers and CD Ripper in the real pack. Tidal and AirPlay are names, and stay whatever the pack says.
+    def worded(*words,own=()):
+        m=library(TOKEN='tok',**shown); m.card=[('Podcasts',4),('Audiobooks',4)]
+        pack_in(m,''.join(f'{w}\t{w}\t{w} (de)\n' for w in words)+''.join(f'{w}\t{w}\t{t}\n' for w,t in own))
+        m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0); view,rows,labels=library_view(m)
+        titles=m.texts(); m.top=m.node('window','home_page'); m.stack=[m.top]
+        m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0); m.page=m.top
+        streams=[m.nodes[m.nodes[r]['children'][1]]['text'] for r in m.nodes[m.find('scroll_view')]['children']]
+        return titles,labels,m.texts(),streams
+    THEIRS=['Library','Search','Shuffle','Artists','Albums','All Songs','Genres','Era','Playlists','Favourites','Ratings','Recently Added',
+            'Recently Played','Most Played','Hi-Res','Long Songs','Podcasts','Audiobooks','Apps','Games','App Store','Upload Scrobbles',
+            'Streaming','Tidal Downloads','Configuration']
+    titles,labels,stream_titles,streams=worded(*THEIRS,'Update Library','Tidal','AirPlay')
+    assert 'Library (de)' in titles and 'Streaming (de)' in stream_titles,(titles,stream_titles)
+    assert labels==[w+' (de)' for w in base[:]+['Podcasts','Audiobooks','Apps','Games','App Store']]+[
+        'Composers','Upload Scrobbles (de)','CD Ripper','Update Library (de)'],labels
+    assert streams==['Tidal','Tidal Downloads (de)','AirPlay','Configuration (de)'],streams; passed()
+    titles,labels,stream_titles,streams=worded('Library','Update Library',own=[('Update Local Music','Eigene'),('Composers','Komponisten'),('CD Ripper','CD')])
+    assert 'Library (de)' in titles and 'Streaming' in stream_titles and labels[:4]==['Search','Shuffle','Artists','Albums'],labels
+    assert labels[-4:]==['Komponisten','Upload Scrobbles','CD','Eigene'] and streams==['Tidal','Tidal Downloads','AirPlay','Configuration'],(labels,streams); passed()
+    titles,labels,*_=worded('Library'); assert labels[-1]=='Update Local Music' and 'Library (de)' in titles,labels; passed()
 if is_m1plus: m1_entry_pages()
 def m1_hires():
     # M1 Plus: the Library's Hi-Res row opens the view saved as HIRESVIEW, Artists at first, with its filter up from the

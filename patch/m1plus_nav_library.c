@@ -87,7 +87,7 @@ int streaming_open(void *ctx, event_t *event) {
     int apps = st.svc_n = addon_scan();
     char hide[SVC_HIDE];
     svc_hidden(hide);
-    void *view = page_list(st.stream_page, st.stream_page, 0, "Streaming", 4 + apps, LIB_PITCH);
+    void *view = page_list(st.stream_page, st.stream_page, 0, tr("Streaming"), 4 + apps, LIB_PITCH);
     widget_set_name(view, "scroll_view_streamsset");
     /* Native Tidal had no visibility switch; retain that behavior and all existing service ids. */
     m1_native_row(view, "tidal", "1", "Tidal");
@@ -101,13 +101,13 @@ int streaming_open(void *ctx, event_t *event) {
         image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
         m1_svc_row(row, k + 1, hide);
     }
-    void *kept = library_row(view, "tidal", tidal_downloads, 0, "Tidal Downloads", 1);
+    void *kept = library_row(view, "tidal", tidal_downloads, 0, tr("Tidal Downloads"), 1);
     image_set_draw_type(widget_get_child(kept, 0), IMAGE_DRAW_SCALE_DOWN);
     m1_svc_row(kept, st.svc_n + 1, hide);
     m1_svc_row(library_row(view, "stream_airplay", to_page, (void *)"systemset/netservice_page",
                            "AirPlay", 1),
                st.svc_n + SVC_FIXED - 1, hide);
-    library_row(view, "row_stream_config", stream_config, 0, "Configuration", 1);
+    library_row(view, "row_stream_config", stream_config, 0, tr("Configuration"), 1);
     return 0;
 }
 
@@ -131,62 +131,70 @@ int library_page_open(void *ctx, event_t *event) {
          !pod_value(POD_HIDE_PLAYED) + !pod_value(POD_HIDE_HIRES) + !pod_value(POD_HIDE_LONG);
     for (int k = 0; k < AUDIOBOOKS; k++)
         n += media[k] = !pod_value(POD_HIDE_PODCASTS + k) && media_find(k + 1, path);
-    void *view = page_list(st.lib_page, st.lib_page, 0, "Library", n, LIB_PITCH);
+    void *view = page_list(st.lib_page, st.lib_page, 0, tr("Library"), n, LIB_PITCH);
     /* what pulling the list down opens, for the knob (home.c ringnav_localmusic) */
-    library_row(view, "navbar_search", stock_search, 0, "Search", 1);
-    library_row(view, "local_shuffle", shuffle_menu, 0, "Shuffle", 1);
-    m1_native_row(view, "songer", "6", "Artists");
-    m1_native_row(view, "album", "5", "Albums");
-    m1_native_row(view, "songsort", "3", "All Songs");
-    if (!pod_value(POD_HIDE_GENRES)) m1_native_row(view, "genre", "7", "Genres");
-    if (!pod_value(POD_HIDE_ERA)) library_row(view, "local_era", era_menu, 0, "Era", 1);
-    m1_native_row(view, "playlist", "14", "Playlists");
+    library_row(view, "navbar_search", stock_search, 0, tr("Search"), 1);
+    library_row(view, "local_shuffle", shuffle_menu, 0, tr("Shuffle"), 1);
+    m1_native_row(view, "songer", "6", tr("Artists"));
+    m1_native_row(view, "album", "5", tr("Albums"));
+    m1_native_row(view, "songsort", "3", tr("All Songs"));
+    if (!pod_value(POD_HIDE_GENRES)) m1_native_row(view, "genre", "7", tr("Genres"));
+    if (!pod_value(POD_HIDE_ERA)) library_row(view, "local_era", era_menu, 0, tr("Era"), 1);
+    m1_native_row(view, "playlist", "14", tr("Playlists"));
     /* V2.3's My Fav list, as Home's Shortcut opens it */
-    if (!pod_value(POD_HIDE_FAV)) m1_native_row(view, "local_fav", "10", "Favourites");
-    if (!pod_value(POD_HIDE_RATINGS)) library_row(view, "local_fav", ratings_menu, 0, "Ratings", 1);
+    if (!pod_value(POD_HIDE_FAV)) m1_native_row(view, "local_fav", "10", tr("Favourites"));
+    if (!pod_value(POD_HIDE_RATINGS))
+        library_row(view, "local_fav", ratings_menu, 0, tr("Ratings"), 1);
     if (!pod_value(POD_HIDE_ADDED)) {
         if (pod_value(POD_ADDED_ALBUMS)) {
-            void *row = library_row(view, "recentadd", added_albums_open, 0, "Recently Added", 1);
+            void *row =
+                library_row(view, "recentadd", added_albums_open, 0, tr("Recently Added"), 1);
             image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
         } else
-            m1_native_row(view, "recentadd", "13", "Recently Added");
+            m1_native_row(view, "recentadd", "13", tr("Recently Added"));
     }
-    if (!pod_value(POD_HIDE_RECENT)) m1_native_row(view, "recent", "12", "Recently Played");
+    if (!pod_value(POD_HIDE_RECENT)) m1_native_row(view, "recent", "12", tr("Recently Played"));
     if (!pod_value(POD_HIDE_PLAYED))
-        library_row(view, "local_frequentplay", most_played, 0, "Most Played", 1);
+        library_row(view, "local_frequentplay", most_played, 0, tr("Most Played"), 1);
     /* no Frequent (V2.3's "many", 11): Most Played is its list, from every listen (upstream 1.7.3,
      * home.c) */
     if (!pod_value(POD_HIDE_HIRES)) { /* hires.c, in place of V2.3's list of songs (9) */
-        void *row = library_row(view, "hr", hires_open, 0, "Hi-Res", 1);
+        void *row = library_row(view, "hr", hires_open, 0, tr("Hi-Res"), 1);
         image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
     }
     if (!pod_value(POD_HIDE_LONG))
-        library_row(view, "local_longsongs", long_songs, 0, "Long Songs", 1);
+        library_row(view, "local_longsongs", long_songs, 0, tr("Long Songs"), 1);
     for (int k = 0; k < AUDIOBOOKS; k++)
-        if (media[k]) library_row(view, icons[k], media_click, (void *)(long)(k + 1), MEDIA[k], 1);
+        if (media[k])
+            library_row(view, icons[k], media_click, (void *)(long)(k + 1), tr(MEDIA[k]), 1);
     /* after the card's other media, as upstream's Library has them (1.8.9, home.c
      * ringnav_localmusic): Apps, the card apps whose q2app says row=library on a page of their own
      * (addon.c addon_apps), in local_apps (the card app's disc, at 40 px); Games opens the
      * card-game chooser. App Store, from System settings, uses local_store (V2.3's Update icon, as
      * it had there). Each unless Appearance hides it. */
     if (apps) {
-        void *row = library_row(view, "local_apps", addon_apps, 0, "Apps", 1);
+        void *row = library_row(view, "local_apps", addon_apps, 0, tr("Apps"), 1);
         widget_set_name(row, "library_apps");
         widget_set_visible(row, libs > 0, 0);
     }
     if (games) {
-        void *row = library_row(view, "local_games", games_open, 0, "Games", 1);
+        void *row = library_row(view, "local_games", games_open, 0, tr("Games"), 1);
         widget_set_name(row, "library_games");
         widget_set_visible(row, addon_games_last() > 0, 0);
     }
     if (apps || games) widget_on(st.lib_page, EVT_WINDOW_FOREGROUND, addon_apps_sync, st.lib_page);
-    if (store) library_row(view, "local_store", shelf_open, 0, "App Store", 1);
-    m1_native_row(view, "composer", "8", "Composers");
-    if (scrobbles) library_row(view, "local_scrobble", upload_scrobbles, 0, "Upload Scrobbles", 0);
+    if (store) library_row(view, "local_store", shelf_open, 0, tr("App Store"), 1);
+    m1_native_row(view, "composer", "8", tr("Composers"));
+    if (scrobbles)
+        library_row(view, "local_scrobble", upload_scrobbles, 0, tr("Upload Scrobbles"), 0);
     /* Maintenance last, as upstream's Update Local Music: V2.3's CD ripper card (the USB host for
      * the drive) first. */
-    m1_native_row(view, "cdripper", "15", "CD Ripper");
-    m1_native_row(view, "sset_updatemusic", "2", "Update Local Music");
+    m1_native_row(view, "cdripper", "15", tr("CD Ripper"));
+    /* a pack's line for this name, else for stock's Update Library, which upstream's row is */
+    const char *update = tr("Update Local Music"), *library = tr("Update Library");
+    if (!strcmp(update, "Update Local Music") && strcmp(library, "Update Library"))
+        update = library;
+    m1_native_row(view, "sset_updatemusic", "2", update);
     return 0;
 }
 /* No trailing dots on a playlist row (navigation.c more_image, the Q2's qm_hold, 1.3.8): they open
