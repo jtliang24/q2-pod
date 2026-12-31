@@ -11931,6 +11931,20 @@ if is_m1plus:
     assert m.nodes[m.slider]['value']==105 and m.nodes[m.elapsed]['text']=='01:45' and m.timers and not m.starts
     assert not did(m,'show_player_face') and not did(m,'playing_timer_start')
     step(m,O['SCRUB_MS']+5000,wait=True); assert not m.starts; passed()
+def pack_in(m,lines):
+    """m with a German language pack in use, its lines lines (language.c): read_all's stdio on the copy; no other file opens."""
+    path='/mnt/data/q2-lang-de.tsv'; data=('# x\n'+lines).encode(); at=[0]; FILE=0x2000f00
+    m.config['LANG']='de'; m.present.add(path)
+    def stdio(u,address,size,name):
+        a,b,c,d=[u.reg_read(r) for r in REGS]
+        if name=='fopen': at[0]=0; ret=FILE if m.text(a)==path else 0
+        elif name=='fseek': assert a==FILE; at[0]=b+(len(data) if c==2 else 0); ret=0
+        elif name=='ftell': assert a==FILE; ret=at[0]
+        elif name=='fread': assert d==FILE; part=data[at[0]:at[0]+b*c]; u.mem_write(a,part); at[0]+=len(part); ret=len(part)//b
+        else: ret=0
+        m.returns(ret)
+    for n in ('fopen@GLIBC_2.2','fseek@GLIBC_2.0','ftell@GLIBC_2.0','fread@GLIBC_2.0','fclose@GLIBC_2.2'):
+        m.handlers.pop(syms[n],None); m.u.hook_add(UC_HOOK_CODE,stdio,n.split('@')[0],begin=syms[n],end=syms[n])
 # M1: a second Now Playing (Go to Artist, a song) closes over the first, which V2.3's own show_player_face, run for real
 # here, refreshes and the payload binds again: title, artist, album, "n of m", heart, time left and cover are the playing
 # song's, in either order of the closed page's EVT_DESTROY and the foreground (V2.3 frees it on an idle without a close
@@ -11955,7 +11969,7 @@ if is_m1plus:
     def np_shows(m,w):
         return [m.nodes[w[n]].get(k) for n,k in (('scrlabel_title','text'),('scrlabel_artist','text'),('label_ipod_album','text'),
                 ('label_ipod_pos','text'),('btn_fav','style'),('label_ipod_remain','text'),('img_playcover','image'))]
-    for destroy_first in (None,False,True):
+    def np_machine():
         m=QueueMachine(queue=3,pos=1); m.handlers[playing+12]='stock_playing'
         m.handlers.pop(syms['show_player_face'],None); m.mock('playing_timer_start'); m.playtime=100
         m.mock('widget_use_style','hscroll_label_stop','hscroll_label_start','hscroll_label_set_speed','widget_load_image',
@@ -11968,6 +11982,9 @@ if is_m1plus:
             m.u.mem_write(syms['g_lastcover_url'],f'/p/{title}\0'.encode())
             for n,v in (('song_name',title),('song_artist',artist)): m.u.mem_write(syms[n],v.encode()+b'\0')
         m.present|={'/tmp/coverpic.jpg','/tmp/externpic.jpg'}
+        return m,bar,playing_song
+    for destroy_first in (None,False,True):
+        m,bar,playing_song=np_machine()
         playing_song(1,'B','Artist B',2); first,w=np_open(m)
         assert not did(m,'show_player_face') and not [c for c in m.calls if c[0]=='hscroll_label_stop']  # open refreshes once
         if destroy_first is None:
@@ -12036,6 +12053,11 @@ if is_m1plus:
         # a dialog closing over it
         m.calls.clear(); foreground(m,first)
         assert not [c for c in m.calls if c[0] in ('hscroll_label_stop','playing_timer_start','widget_set_text_utf8')]; passed()
+    # "n of m" in a language pack's words (language.c tr), whole in a long one; a line whose conversions differ is dropped
+    for line,shows in ((None,'2 of 3'),('%d von %d','2 von 3'),('%d จาก ทั้งหมด %d','2 จาก ทั้งหมด 3'),('%s von %d','2 of 3'),('%d von','2 of 3')):
+        m,bar,playing_song=np_machine()
+        if line: pack_in(m,f'%d of %d\t%d of %d\t{line}\n')
+        playing_song(1,'B','Artist B',2); _,w=np_open(m); assert np_shows(m,w)[3]==shows,(line,np_shows(m,w)); passed()
 # A page under another window is left alone
 if is_m1plus:
     m=QueueMachine(queue=3,pos=1); m.handlers[playing+12]='stock_playing'
