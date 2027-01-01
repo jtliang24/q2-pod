@@ -409,7 +409,7 @@ const char *tr_key(const char *key) { return ringnav_locale_tr(lg.locale, key); 
 
 #if M1PLUS
 /* The enter keys' OK in a pack's word, at 24 px for V2.3's 28: "Aceptar" and "D'acord" are wider
- * than the 77 px key at that. */
+ * than the 77 px key at that. Symbols has only 61 px, enough at 20. */
 static void ok_fit(widget_t *kb) {
     widget_t *panel = tk_strcmp(tr("OK"), "OK") ? widget_lookup(kb, "panel", 1) : (void *)0;
     char style[STYLE_KEY];
@@ -418,7 +418,8 @@ static void ok_fit(widget_t *kb) {
         for (unsigned r = 0; r < widget_count_children(page); ++r) {
             widget_t *key = widget_lookup(widget_get_child(page, r), "action", 0);
             for (unsigned i = 0; key && i < INK_BUTTON; ++i)
-                widget_set_prop_int(key, style_key(style, ink_state[i], "font_size"), 24);
+                widget_set_prop_int(key, style_key(style, ink_state[i], "font_size"),
+                                    I(key, W_W) < 77 ? 20 : 24);
         }
     }
 }
