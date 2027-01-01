@@ -9144,7 +9144,11 @@ receiver listened again after. Mono Audio switched six times over a crossfade wi
 | C | "Aceptar" runs over its key on the keyboard's symbols page, whose OK key is narrower than the other pages' |
 | D | In Search, typing leaves the right end of a history row's highlight behind |
 | E | The scan ring's "Library Updated" stays English under a pack |
+| F | During DLNA playback, losing Wi-Fi brings up a persistent "File Not Found" popup that makes navigation difficult |
 
 2.1.4's CUE change shows nothing on the M1: V2.3's `tools_parse_cue_file`, V1.39's twin, stores no track or disc number. An edited title is picked up.
-The pack's font has no Hebrew. Left by hand: EQ, Crossfade and Mono Audio by ear and over Bluetooth, DLNA from a phone, the last battery warning during
-a Tidal download, and Export Log's voltage.
+The pack's font has no Hebrew. By hand, EQ, Crossfade and Mono Audio passed on headphones and over Bluetooth. A phone found the player and played
+to it again after Wi-Fi returned. The last battery warning during a Tidal download and Export Log's voltage wait for a suitable battery level.
+
+On the Q2, stock V1.39's `on_wm_timer_networkstatus` calls `player_stop` at `0x4f5a04` when the link is down and a stream of type 2, 3, 0xf1 or 0xf2
+is still playing or paused. V2.3's timer at `0x4d009c` lacks that playback check. The worker in `netservice.c` stops the DLNA receiver on both players.
