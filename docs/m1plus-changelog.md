@@ -7,6 +7,11 @@ Upstream's changes are in that file.
 
 - **2.1.4-m1.1**:
   - Q2 Pod 2.1.4 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.1.3 that run on the M1 Plus, and the M1 Plus's own fixes, are below; Q2 Pod's own changelog has the rest.
+  - Languages: install **Languages** from the **App Store**, then pick yours in **System settings → Language**. The player restarts in it. Words the language pack lacks use the M1 Plus's own translation, or stay in English. Titles in Arabic, Hebrew, Tamil and Hindi are drawn with the pack's font.
+  - Keyboard: every text box has one keyboard, with bigger keys. Hold and slide the space bar to move the cursor.
+  - Home: holding **Play/Pause** on **Library** opens **Update Local Music**, and on **Cover Flow** its settings.
+  - Queue: a song added from **Folders** shows its file name in **View Queue**, not "(null)".
+  - DLNA: the screen no longer freezes when Wi-Fi drops while DLNA is on.
   - Sound: **Smart Width** adapts to each recording's stereo separation, and **Stereo Width** keeps loud peaks in the centre.
   - Sound: with **EQ** on, several bands that boost the same frequency no longer push loud peaks into distortion, and removing a band no longer clicks.
   - Sound: **Crossfade** plays short songs in order and avoids sudden level changes with a boosted EQ. Changing **Mono Audio** during one also changes the end of the outgoing song.

@@ -9105,3 +9105,26 @@ on both, only the build's number and five icons' PNG encoding differ, their pixe
 
 **Gates:** V0QXm (`work/sync/r6-clang23/update.bin`, sha256 `e5df38d3…`), round 6 up to Languages, passes all of them, `seam` after its fix, and the Q2's
 `update.tar` is byte-identical to 2.1.4's. `q2compare` needs no other clang now. The third-party sources and the Python and CI pins are upstream's and stay as it has them.
+
+## Unported queue round 6: languages and the keyboard (Dec 30-31)
+
+| Item | Commits | What |
+|---|---|---|
+| Home's holds | `84d22efe9`, `7ecb1d10f` | Play/Pause held on Library opens Update Local Music, whose page V2.3 names `systemset/updatemusic_page`; on Cover Flow, whose row is `img_coverflow` on the M1, its settings |
+| View Queue | `85d66db18` | A song without a title shows its file's name (`QUEUE_TITLE`) |
+| DLNA | `c69d17b0e` | A lost network stops the receiver on a worker, not on the UI thread (`dmr_serverstart`, `DLNA_STOP`) |
+| Keyboard | `25df230e0` | One T9 keyboard for every text box, upstream's pages and rows at 320 px in V2.3's look (`t9_keyboard`) |
+| Languages | `061b358fb`, `21f4dee92`, `8b9287fdc`, `1349e5fa3` | A pack's font and words, the Language row and page, V2.3's own words where the pack has none, and a card app's font for missing CJK characters |
+| Left in English by a pack | `6a67b0978`, `7eb089cf2`, `81e4b9a7a` | The player's "n of m", the Library and Streaming pages, and the scan dialog's title |
+| A pack's OK | `e321f2110` | Drawn at 24 px on the enter key: "Aceptar" and "D'acord" are wider than its 77 px at V2.3's 28 |
+
+Three faults looked at with these are closed. A stale title after a skip: V2.3 reads the tags (`0x4ceb60`) before it sets the redraw flag (`0x4cec04`),
+on one thread. A blank cover after a skip: the old cover stays until the parser sets `parsecover_finishflag`. Search rows' labels: V2.3's listen on
+their direct parent alone and leave it as they are detached (`d219cc88a` pins it).
+
+**Gates:** V0R2m (`work/sync/r6/update.bin`, sha256 `a2acee45…`) passes all of them, and the Q2's `update.tar` is byte-identical to 2.1.4's. Run side by
+side, `media` failed on its Library Search picture, as for 2.1.4; it passes alone. The payload is 1,134,756 B, 44,892 B under `SCRATCH`.
+
+Still English under a pack: "Formatting Card", which V2.3 translates only into Chinese and the pack lacks, Composers, and the M1's own texts.
+The rest of the round (Full Keyboard and the extra layouts, Setup, Split Artists and Genres, Disc Headings, kept Search results and Tidal's login
+renewal) comes after the sync to 2.1.6.
