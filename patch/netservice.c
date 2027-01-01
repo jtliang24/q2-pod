@@ -24,7 +24,17 @@ static void *dlna_stop(void *unused) {
  * after the join may start another. A failed thread start leaves the stop pending. */
 int ringnav_dmr_poll(void) {
     if (__atomic_load_n(&dlna.busy, __ATOMIC_ACQUIRE)) return 0;
-    int action = dlna.pending ? 0 : stock_dmr_poll_trampoline();
+    int action = 0;
+    if (!dlna.pending) {
+        action = stock_dmr_poll_trampoline();
+#if M1PLUS
+        /* V2.3's network timer lacks V1.39's playback stop. Once stock has cleared
+         * dmr_serverflag on link loss, stop the DLNA stream on the UI thread, before
+         * the join. A retry of the join alone must leave a new queue alone. */
+        if (dlna.pending && (unsigned)mclGetPlayType() - 2 < 2 && mclGetPlayStatus() != 1)
+            player_stop();
+#endif
+    }
     if (dlna.pending) {
         unsigned long tid;
         __atomic_store_n(&dlna.busy, 1, __ATOMIC_RELAXED);

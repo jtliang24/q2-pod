@@ -34221,6 +34221,16 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     m=Dlna(); m.poll(1); m.poll(0); m.byte(syms['dlnaflag'],0)
     assert m.poll(1)==0 and not m.calls; m.counted(); assert stops(m)==1
     assert m.poll(1)==0 and not m.calls and len(m.starts)==1; passed()
+    # Only a lost link during DLNA playback stops the player, once, even if the receiver's join needs a retry.
+    for kind,status,enabled,expected in ((2,2,1,1),(3,3,1,1),(2,1,1,0),(1,2,1,0),(0xf1,2,1,0),(2,2,0,0)):
+        m=Dlna(); m.poll(1); m.mock('player_stop')
+        for name in ('mclGetPlayType','mclGetPlayStatus'): m.handlers.pop(syms[name],None)
+        m.word(O['MCL_TYPE'],kind); m.word(PLAY_STATUS,status)
+        m.byte(syms['dlnaflag'],enabled); m.thread_fails=True
+        assert m.poll(0)==0
+        assert [c[0] for c in m.calls].count('player_stop')==expected,(kind,status,enabled,m.calls)
+        m.thread_fails=False; assert m.poll(0)==0 and 'player_stop' not in [c[0] for c in m.calls]
+    passed()
     not_ported("2.0.8 Keyboard's settings and layouts, Realistic Surround (2.1.4's DSE page, rooms and Spectral Contrast), DAC Boost, and Show Both Ends (their settings rows unported)")
 if is_m1plus:
     # V2.3's lock window (0x541120), and lock_titles over it. A paused song a restart brought back has had no tags read, as V2.3
