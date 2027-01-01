@@ -230,6 +230,25 @@ def test_a_carousels_tick_lands_at_once(fw, ui, code, lands):
     assert not home.started and not home.blocks and home.menu.int(O['SLIDE_OFFSET']) == 0
 
 
+@pytest.mark.parametrize('reduced', [0, 1])
+def test_a_swipe_commits_the_stock_animators_target_only_with_motion_off(fw, ui, reduced):
+    theme(fw, 1, REDUCEMOTION=reduced)
+    home = Carousel(fw, ui, index=4)
+    home.live(-30)
+    animator = home.create()
+    home.menu.ptr(O['SLIDE_ANIMATOR'], animator)
+    C.c_void_p.from_address(animator + O['ANIM_WIDGET']).value = home.menu.at
+    C.c_int.from_address(animator + O['ANIM_X_TO']).value = -home.stride
+    assert fw.fn('ringnav_slide_start', C.c_int, C.c_void_p)(animator) == 0
+    if reduced:
+        assert home.destroyed == [animator] and not home.started
+        assert home.menu.int(O['SLIDE_OFFSET']) == 0 and not home.menu.ptr(O['SLIDE_ANIMATOR'])
+        assert fw.calls('slide_menu_set_value')[-1][1][:2] == (home.menu.at, 0)
+    else:
+        assert home.started == [(-home.stride, 0)] and not home.destroyed
+        assert home.menu.int(O['SLIDE_OFFSET']) == -30 and not fw.calls('slide_menu_set_value')
+
+
 def test_a_finger_let_go_short_of_the_next_card_puts_this_one_back_and_repaints(fw, ui):
     """The index stays, so stock's setter repaints nothing."""
     theme(fw, 1, REDUCEMOTION=1)
@@ -384,19 +403,20 @@ def test_a_blink_on_its_other_half_as_it_turns_on_goes_steady(fw, card, st):
 
 
 # At a Glance's lock screen
-def test_the_classic_sliders_shine_never_starts(fw, mcl, now):
+@pytest.mark.parametrize('style', ['1', '3'])
+def test_the_shine_never_starts(fw, mcl, now, style):
     def look(glance):
         lcd = Lcd(fw)
         lcd.paint(fw, glance['slider'])
         return lcd.boxes, lcd.texts
-    still = Glance(fw, mcl, queue=1, LOCKSLIDER='1', REDUCEMOTION='1')
+    still = Glance(fw, mcl, queue=1, LOCKSLIDER=style, REDUCEMOTION='1')
     for lit in (0, 1):  # the screen dark, then lit again
         fw.var('g_backlight_status', C.c_ubyte).value = lit
         lock_poll(fw)
     assert not still.timers.of(fw, 'shine')
-    grey = look(still)
+    resting = look(still)
     switch(fw, 0)
-    assert look(Glance(fw, mcl, queue=1, LOCKSLIDER='1')) == grey  # Classic's slider as ever, no band on its words
+    assert look(Glance(fw, mcl, queue=1, LOCKSLIDER=style)) == resting
 
 
 def test_the_clock_held_turns_the_view_at_once(fw, mcl, now):

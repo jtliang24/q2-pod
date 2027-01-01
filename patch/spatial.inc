@@ -7,11 +7,19 @@
  * do not misrepresent their origin.
  *
  * "Contains the Diamond Sound Engine (DSE) by Diamond Bond,
- * https://github.com/DiamondBond/q2-pod" */
+ * https://github.com/DiamondBond/libdse" */
 
-/* Modified for DSE Spatial and Studio. Included by surround.c for its packed stereo FFT.
+/* Modified for Spatial, Studio, adaptive Dynamics, quiet gaps, stereo placement,
+ * long decay detection, the grouped delay search, smoother synthesis and
+ * a wider 44.1 kHz passband. Includes Spatial depth, gap and chord beat history
+ * and treble protection for the shared attack detector. Band edges and
+ * detector time constants follow the room rate. Track separated stereo
+ * notes across analysis bands for the reflected difference and short decay check.
+ * Keep spectral flux and attack history for sustained chords and
+ * track stereo motion before and after power normalisation.
+ * Included by surround.c for its packed stereo FFT.
  * Separate the front and surrounding speakers before either room response.
- * Four overlapping sine windows have unit summed square. One pair of hops
+ * Four overlapping window products sum to unity. One pair of hops
  * fills an early partition, giving a fixed delay even on single-frame reads. */
 #include "width.h"
 
@@ -21,7 +29,8 @@ enum {
     FREQ = WINDOW / 2 + 1,
     PRE = WINDOW - HOP,
     SPATIAL_DELAY = PRE + EARLY,
-    DIRECT = 20
+    DIRECT = 20,
+    UP = 147, DOWN = 160, LOBE = 48 * DOWN
 };
 
 typedef struct {
@@ -29,45 +38,92 @@ typedef struct {
 } covariance;
 typedef struct {
     covariance band;
-    float energy, mid, side, width, rise, detail;
+    float energy, mid, side, width, width_power, rise, detail;
+    float side_send, motion, last_phase, turning;
+    float phase, turn, focus, rebound, falls, onset;
 } spatial_bin;
-enum { ROOM_BANDS = 23 };
 typedef struct {
-    float baseline, room, hold, lag;
-    unsigned frames, tick;
+    float power, phase, cross, phase_turn, cross_turn, held;
+} pair_meter;
+/* Boundaries between FFT lines at 48 kHz. The copy detector covers
+ * whole bands at both rates. Size its history for the finer grid. */
+enum { COPY_FIRST = 11, COPY_END = 190, COPY_LIMIT = (COPY_END * DOWN + UP - 1) / UP };
+static const unsigned short edges48[] = {
+    0,  4,  6,  8,   COPY_FIRST, 14, 18, 23, 29, 36, 44, 54,
+    65, 78, 93, 111, 133, 159, COPY_END, 227, 271, 324, 388, FREQ
+};
+enum { ROOM_BANDS = sizeof edges48 / sizeof *edges48 - 1, HOP_STEPS = 128 };
+typedef struct {
+    unsigned tick;
+    int delay;
+    float match, lag[ROOM_BANDS], delayed[ROOM_BANDS], pan[ROOM_BANDS];
+    float cross[COPY_LIMIT - COPY_FIRST][2];
+} copy_meter;
+typedef struct {
+    float low, high, fall;
+} decay_sample;
+typedef struct {
+    float baseline, room, hold, articulation, ambience, depth;
+    unsigned frames, gap;
+    float centre[WINDOW / HOP], average, decay, trim;
+    unsigned next;
+    decay_sample recent, history[8];
+    unsigned oldest;
 } scene_state;
 
 typedef struct {
     scene_state scene;
-    unsigned skip;
+    unsigned skip, quiet;
     float signal[2 * (DIRECT + PRE + EARLY)];
     float overlap[2][2 * PRE], side[2 * BLOCK], ready[2 * EARLY];
     spatial_bin bin[ROOM_BANDS];
     float floor[3], impact;
     float wet_early[2 * EARLY], wet_late[2 * BLOCK];
     float side_body;
+    pair_meter bass_pair, full_pair;
+    float bass_focus, pair_focus, separated;
+    float flux, held, spectrum[FREQ / 2];
+    unsigned pan_hold, closed;
+    width_meter meter;
+    dynamics_meter crest;
+    copy_meter copies;
 } spatial_stream;
 typedef struct spatial {
     bank room, early;
-    float left[WINDOW / 4], right[WINDOW];
+    float right[WINDOW];
     unsigned direct, bass, body, top, lag_frames, width_end;
+    unsigned short edges[ROOM_BANDS + 1];
+    unsigned pan_hops, gap_hops;
+    float hop, step[HOP_STEPS + 1];
+    int automatic, dynamics;
     float window[WINDOW], taper[FREQ];
-    float width, dynamics;
+    float width, crest_step;
     double power[FREQ + 1][4];
     covariance dc;
-    four gain[FREQ], angle[FREQ];
+    four gain[FREQ];
+    float reflected_side[FREQ];
+    /* The delay search finishes before studio_split fills every angle. */
+    union {
+        four angle[FREQ];
+        struct {
+            float sample;
+            const float *right;
+        } point[WINDOW / 4];
+    };
     const four *response;
     four contour[SHORT_BINS], presence[SHORT_BINS];
-    spatial_stream stream;
+    union {
+        spatial_stream stream;
+        float kernel[LOBE + 1]; /* Only while loading the two responses. */
+    };
 } spatial;
 
 #include "contrast.inc"
 
 /* The files store full-precision 48 kHz taps. On the loader thread convert
- * all four paths together, centring frame 20 on frame 19. As in the offline
- * conversion, the polyphase filter is a 3201-tap Kaiser-windowed sinc, beta
- * 12, cut at the new Nyquist. Its half lives in unused history during load. */
-enum { UP = 147, DOWN = 160, LOBE = 10 * DOWN };
+ * all four paths together, centring frame 20 on frame 19. The Kaiser-windowed
+ * sinc (beta 12) spans 48 output frames each way so its transition to the
+ * new Nyquist leaves the top of the 20 kHz passband intact. */
 static void spatial_kernel(float *h) {
     double sum = 0;
     for (int i = 0; i <= LOBE; ++i) {
@@ -108,9 +164,24 @@ static float raised(float x) {
 static void spatial_prepare(spatial *x, unsigned rate, int id) {
     x->direct = direct_frame(rate);
     x->lag_frames = rate / 200;
+    x->crest_step = 5.f * HOP / rate;
     x->bass = 240 * WINDOW / rate;
     x->body = 1100 * WINDOW / rate;
     x->top = 8000 * WINDOW / rate;
+    /* An edge at k splits lines k-1 and k. Move that midpoint to
+     * the nearest gap on this grid. The last band ends at Nyquist. */
+    for (unsigned j = 1; j < ROOM_BANDS; ++j)
+        x->edges[j] = (unsigned short)(((2 * edges48[j] - 1) * 24000 + rate - 1) / rate);
+    x->edges[ROOM_BANDS] = FREQ;
+    /* A hop at 44.1 kHz lasts 160/147 as long. Tabulate the equivalent
+     * exponential weights here, outside the audio callback. */
+    x->hop = 48000.f / rate;
+    x->pan_hops = (48 * rate + 24000) / 48000;
+    x->gap_hops = (96 * rate + 24000) / 48000;
+    for (int i = 0; i <= HOP_STEPS; ++i) {
+        double a = (double)i / HOP_STEPS;
+        x->step[i] = rate == 48000 ? a : 1 - pow(1 - a, 48000. / rate);
+    }
     for (unsigned i = 0; i < WINDOW; ++i)
         x->window[i] = .7071067811865475 * sin((i + .5) * 3.141592653589793 / WINDOW);
     for (unsigned k = 0; k < FREQ; ++k) {
@@ -122,13 +193,21 @@ static void spatial_prepare(spatial *x, unsigned rate, int id) {
          * already lift it. The final ramp follows the existing roll-off. */
         if (id != ROOM_DIRECT) {
             int studio = id == ROOM_STUDIO;
-            x->taper[k] *= 1 - (studio ? .655f : .348f) * smooth_level((f - 4500) / 1000)
-                             - (studio ? .149f : .213f) * smooth_level((f - 8500) / 1500)
-                             + (studio ? .534f : .439f) * smooth_level((f - 10500) / 6000);
+            x->taper[k] *= 1 - (studio ? .655f : .312f) * smooth_level((f - 4500) / 1000)
+                             - (studio ? .1508f : .2524f) * smooth_level((f - 8500) / 1500)
+                             + (studio ? .538f : .465f) * smooth_level((f - 10500) / 6000);
         }
     }
     contrast_prepare(x, rate);
     x->stream.skip = PRE / HOP;
+}
+
+/* Interpolate changing weights too. A full attack is still immediate. */
+static inline float hop_step(const spatial *x, float a) {
+    if (a >= 1) return 1;
+    float t = a * HOP_STEPS;
+    int i = (int)t;
+    return x->step[i] + (t - i) * (x->step[i + 1] - x->step[i]);
 }
 
 static inline four spatial_flush(four v, float minimum) {
@@ -165,81 +244,197 @@ static void spatial_impact(spatial *x) {
     unsigned edge[] = { 1, x->bass + 1, x->body + 1, x->top + 1 };
     float top = 0, second = 0;
     double *end = x->power[edge[3]];
-    float floor = .001f * (end[0] + end[1]) + 1e-10f;
+    /* When almost everything is above 8 kHz, window leakage alone can
+     * rise in two bands at once. Keep the reference for Dynamics at
+     * least 1% of the full spectrum, including the treble that leaked. */
+    double power = end[0] + end[1];
+    double minimum = .01 * (x->power[FREQ][0] + x->power[FREQ][1]);
+    if (x->dynamics && power < minimum) power = minimum;
+    float floor = .001f * power + 1e-10f;
     for (unsigned j = 0; j < 3; ++j) {
         double *a = x->power[edge[j]], *b = x->power[edge[j + 1]];
         float e = b[0] - a[0] + (b[1] - a[1]);
         float rise = unit((e - 1.65f * s->floor[j]) / (.84f * e + floor));
-        s->floor[j] += .17f * (e - s->floor[j]);
+        s->floor[j] += hop_step(x, .17f) * (e - s->floor[j]);
         if (s->floor[j] < 1e-18f) s->floor[j] = 0;
         if (rise > top)
             second = top, top = rise;
         else if (rise > second)
             second = rise;
     }
-    s->impact *= .70f;
+    s->impact *= 1 - hop_step(x, .30f);
     if (second > s->impact) s->impact = second;
     if (s->impact < 1e-5f) s->impact = 0;
 }
 
 /* Each component can decay alone. Keep its square in the normal float
  * range when computing coherence, even with one channel still playing. */
-static inline float follow_component(float old, float sample) {
-    float v = .73f * old + .27f * sample;
+static inline float follow_component(const spatial *x, float old, float sample) {
+    float a = hop_step(x, .27f);
+    float v = (1 - a) * old + a * sample;
     return __builtin_fabsf(v) < 1e-18f ? 0 : v;
 }
 
-static inline void follow_power(covariance *v, covariance a) {
-    v->l = follow_component(v->l, a.l);
-    v->r = follow_component(v->r, a.r);
-    v->re = follow_component(v->re, a.re);
-    v->im = follow_component(v->im, a.im);
+static inline void follow_power(const spatial *x, covariance *v, covariance a) {
+    v->l = follow_component(x, v->l, a.l);
+    v->r = follow_component(x, v->r, a.r);
+    v->re = follow_component(x, v->re, a.re);
+    v->im = follow_component(x, v->im, a.im);
 }
 
-static inline float track_power(float old, float x, float a) {
-    float y = old + a * (x - old);
+static inline float track_power(const spatial *x, float old, float sample, float a) {
+    float y = old + hop_step(x, a) * (sample - old);
     return y > 1e-18f ? y : 0;
 }
 
-/* A single source with interchannel delay may look like diffuse sound.
- * Check normalised correlation at either sign of delay up to 5 ms.
- * Difference the samples for this test only. Never shift the music. */
-static float delayed_copy(spatial *x, const float *input) {
+/* In the mid/side check, compare two 1:2:1 averages four frames apart.
+ * This rejects steady bass and softens the treble where half a sample
+ * of delay after downsampling can hide a copy. Only the detector sees it. */
+static inline float lag_sample(const float *p, int sides) {
+    if (!sides) return p[0] - .90f * p[-2];
+    return (p[0] - p[-8]) + 2 * (p[-2] - p[-10]) + (p[-4] - p[-12]);
+}
+
+/* Search either sign of delay up to 5 ms. Split the original sample
+ * budget between L/R and mid/side, still testing every whole-frame lag. */
+static float delay_score(spatial *x, const float *input, int sides, int step, float *zero) {
     int lag = x->lag_frames;
-    /* Only the right channel slides. Keep just the left samples used by every lag. */
+    int first = sides ? 6 : 1;
+    /* The fixed samples and the sliding ones see different parts of a
+     * transient. Anchor both width modes on the louder channel so a
+     * left/right swap at an onset gives the same delay score. */
+    int swap = !sides && x->power[FREQ][1] > x->power[FREQ][0];
     float left = 0, maximum = 0;
     int count = 0;
-    for (int i = lag + 1; i < WINDOW - lag; i += 4) {
-        float a = analysis_sample(input[2 * i] - .90f * input[2 * i - 2]);
-        x->left[count++] = a;
+    /* A fixed stride sees one phase of a tone at rate/8. Visit each
+     * phase once per group and vary the order between groups. */
+    for (int i = lag + first; i < WINDOW - lag; i += step) {
+        int phase = step == 4 ? 0 : (count * (count + 1) / 2 ^ (count >> 3)) & 7;
+        int at = i + phase < WINDOW - lag ? i + phase : i;
+        const float *p = input + 2 * at;
+        float a = lag_sample(p + swap, sides);
+        if (sides) a += lag_sample(p + 1, sides);
+        a = analysis_sample(a);
+        x->point[count].sample = a;
+        x->point[count++].right = x->right + at;
         left += a * a;
     }
     if (left < 1e-15f) return 1;
-    for (int i = 1; i < WINDOW; ++i)
-        x->right[i] = analysis_sample(input[2 * i + 1] - .90f * input[2 * i - 1]);
-    /* Test four delays in parallel without changing the order of any
-     * dot product. Start with zero for mono. At 44.1 and 48 kHz a side
-     * of the search is exactly 55 or 60 full vectors. */
-    for (int k = 0; k <= 2 * lag; k += 4) {
-        int d = !k ? 0 : k <= lag ? -k : k - lag - 3;
-        four right = { 0 }, product = { 0 };
-        const float *start = x->right + (lag + 1 + d);
-        for (int i = 0; i < count; ++i) {
-            four b = LOAD(start + 4 * i);
-            right += b * b;
-            product += b * x->left[i];
-        }
-        for (int j = 0; j < 4; ++j) {
-            /* Even the smallest denominator caps these scores at .64,
-             * below the .76 threshold. Avoid both tiny products. */
-            float p = product[j];
-            if (__builtin_fabsf(p) < 8e-16f) continue;
-            float score = p * p / (left * right[j] + 1e-30f);
-            if (score > maximum) maximum = score;
-        }
-        if (maximum >= .98f) break;
+    for (int i = first; i < WINDOW; ++i) {
+        const float *p = input + 2 * i;
+        float b = lag_sample(p + 1 - swap, sides);
+        if (sides) b -= lag_sample(p, sides);
+        x->right[i] = analysis_sample(b);
     }
-    return raised((maximum - .76f) / .22f);
+    /* Share each point across five vectors of delays. Test zero on its
+     * own so a centred source can finish immediately. At 44.1 and 48 kHz
+     * each side is exactly 11 or 12 groups. Keep the order within each
+     * dot product and stop at the same four-delay boundary as before. */
+    enum { GROUP = 5 };
+    for (int k = 0; k <= 2 * lag; k += k ? 4 * GROUP : 4) {
+        int d = k <= lag ? -k : k - lag - 3;
+        int stride = k <= lag ? -4 : 4;
+        four right[GROUP] = { 0 }, product[GROUP] = { 0 };
+        for (int i = 0; i < count; ++i) {
+            const float *p = x->point[i].right + d;
+            for (int g = 0; g < GROUP; ++g) {
+                four b = LOAD(p + stride * g);
+                right[g] += b * b;
+                product[g] += b * x->point[i].sample;
+                if (!k) break;
+            }
+        }
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
+        for (int g = 0; g < GROUP; ++g) {
+            for (int j = 0; j < 4; ++j) {
+                /* Even the smallest denominator caps these scores at .64,
+                 * below either threshold. Avoid both tiny products. */
+                float p = product[g][j];
+                if (__builtin_fabsf(p) < 8e-16f) continue;
+                float score = p * p / (left * right[g][j] + 1e-30f);
+                /* At zero delay a centre matches L/R and a hard pan matches
+                 * mid/side. Keep the match, but distinguish it from an echo. */
+                if (!k && !j) *zero = smooth_level((score - .55f) / .24f);
+                if (score > maximum) {
+                    maximum = score;
+                    if (sides)
+                        x->stream.copies.delay = 2 * (d + stride * g + j) + (p < 0);
+                }
+            }
+            if (maximum >= (sides ? .84f : .98f)) return 1;
+            if (!k) break;
+        }
+    }
+    /* A double between lags can peak below a whole-frame copy. */
+    return sides ? raised((maximum - .72f) / .12f) : raised((maximum - .76f) / .22f);
+}
+
+/* A delayed mid in the sides rotates in phase across a band. Average
+ * each bin in time before summing magnitudes, or the rotation can hide
+ * a strong match. For M=L+R and S=L-R, the real and imaginary parts
+ * of M S* are left minus right power and -2 Im(L R*). */
+static float band_copy(spatial *x, unsigned lo, unsigned hi, float ms, float relief, float *pan) {
+    *pan = 0;
+    if (lo < COPY_FIRST || hi > COPY_LIMIT) return ms;
+    const double *a = x->power[lo], *z = x->power[hi];
+    double power = (z[0] - a[0]) + (z[1] - a[1]), common = 2 * (z[2] - a[2]);
+    /* Normalise first so a loud passage cannot outweigh a quiet one. */
+    float mid = power + common, side = power - common;
+    float norm = mid > 1e-15f && side > 1e-15f ? 1 / __builtin_sqrtf(mid * side) : 0;
+    float coherence = 0, balance = 0, real = 0;
+    for (unsigned k = lo; k < hi; ++k) {
+        const double *u = x->power[k], *v = x->power[k + 1];
+        float *c = x->stream.copies.cross[k - COPY_FIRST];
+        c[0] = follow_component(x, c[0], norm * (float)((v[0] - u[0]) - (v[1] - u[1])));
+        c[1] = follow_component(x, c[1], norm * (float)(2 * (u[3] - v[3])));
+        coherence += __builtin_sqrtf(c[0] * c[0] + c[1] * c[1]);
+        balance += __builtin_fabsf(c[0]);
+        real += c[0];
+    }
+    /* Sum the magnitudes after averaging each line over time. Two
+     * instruments panned apart can cancel in the signed band sum. */
+    *pan = smooth_level((balance - .26f) / .24f);
+    if (!norm) return ms;
+    /* One pan keeps the same louder ear. Opposite pans alone can
+     * alternate ears but have little energy out of phase. Require both
+     * cues before a local match can withhold added width. */
+    float reversal = balance - __builtin_fabsf(real);
+    float phase = coherence - balance;
+    float local = smooth_level((coherence - .65f) / .15f) *
+                  smooth_level((reversal - .025f) / .05f) * smooth_level((phase - .025f) / .10f);
+    ms -= relief * smooth_level((.50f - coherence) / .25f);
+    return local > ms ? local : ms;
+}
+
+static void delayed_copy(spatial *x, const float *input, const unsigned short *edges, unsigned n) {
+    copy_meter *m = &x->stream.copies;
+    if (!x->width) {
+        if (m->tick) memset(m, 0, sizeof *m);
+        return;
+    }
+    if (m->tick++ % 4) return;
+    /* At startup only the last hop has audio. Keep the denser L/R
+     * check until there is enough history to compare mid and side. */
+    int ready = x->stream.meter.share != 0;
+    float lr0 = 0, ms0 = 0;
+    float lr = delay_score(x, input, 0, ready ? 8 : 4, &lr0);
+    int delay = m->delay;
+    float ms = ready && lr < 1 ? delay_score(x, input, 1, 8, &ms0) : 0;
+    /* A moving copy can lose coherence within each band. Only release
+     * unrelated backing while the delay and polarity both stay put. */
+    if (delay != m->delay) m->match = 0;
+    m->match = follow_component(x, m->match, ms);
+    float relief = ms * smooth_level((m->match - .65f) / .23f);
+    for (unsigned j = 0; j < n; ++j) {
+        float local = band_copy(x, edges[j], edges[j + 1], ms, relief, &m->pan[j]);
+        m->lag[j] = lr > local ? lr : local;
+        /* All matches limit new width. Only a delay needs fast release.
+         * A strong centre in L/R can coexist with a quiet M/S double. */
+        float a = lr * (1 - lr0), b = local * (1 - ms0);
+        m->delayed[j] = a > b ? a : b;
+    }
 }
 
 static inline vector spatial_scale(vector v, four g) { return (vector){ v.re * g, v.im * g }; }
@@ -247,9 +442,13 @@ static inline vector spatial_scale(vector v, four g) { return (vector){ v.re * g
 static void spatial_synthesize(struct surround *s, const pair *spectrum, float *overlap,
                                float *out) {
     inverse(s, spectrum, WINDOW);
-    /* split_fft doubles both real spectra. The inverse stores L - iR. */
+    /* A cubed sine brings the slope to zero at the edges, reducing hop-rate
+     * sidebands from spectral gains. For a = sin(t)/sqrt(2), four hops
+     * sum a^4 to 3/8. Include 8/3 in the inverse scale of 1/(2*WINDOW)
+     * since split_fft doubles both real spectra. The inverse stores L - iR. */
     for (unsigned i = 0; i < WINDOW; i += 4) {
-        four w = LOAD(s->spatial->window + i) * (1.f / (2 * WINDOW));
+        four a = LOAD(s->spatial->window + i);
+        four w = a * a * a * (4.f / (3 * WINDOW));
         vector v = unpack(s->work + i / 4);
         four l = v.re * w, r = -v.im * w;
         if (i < PRE) {
@@ -267,6 +466,98 @@ static void spatial_synthesize(struct surround *s, const pair *spectrum, float *
 
 #include "studio.inc"
 
+static float centre_power(const spatial *x, unsigned lo, unsigned hi) {
+    const double *a = x->power[lo], *z = x->power[hi];
+    return (z[0] - a[0]) + (z[1] - a[1]) + 2 * (z[2] - a[2]);
+}
+
+/* A long tail can fall less in one window than the power fluctuates
+ * between windows. Smooth each band over about 65 ms. Once per window,
+ * compare with eight windows ago (171-186 ms), keeping the eight
+ * overlapping comparisons independent of one another. */
+static float long_decay(spatial *x, float low, float high) {
+    scene_state *s = &x->stream.scene;
+    decay_sample *now = &s->recent;
+    now->low = track_power(x, now->low, low, .08f);
+    now->high = track_power(x, now->high, high, .08f);
+    if (!s->next) {
+        decay_sample *past = &s->history[s->oldest];
+        float fall = 0;
+        /* Both bands must fall together. Reject a cut in either one,
+         * and ease off near a constant level or a steep drop. */
+        if (now->low < .96f * past->low && now->high < .96f * past->high &&
+            now->low > .20f * past->low && now->high > .20f * past->high) {
+            float ratio = (now->low + now->high) / (past->low + past->high);
+            fall = smooth_level((.975f - ratio) / .16f) * smooth_level((ratio - .26f) / .28f);
+        }
+        /* One drop can only reach .5, two can reach .75. A break in
+         * the run leaves the release to the existing trim envelope. */
+        float run = fall ? .5f * (past->fall + fall) : 0;
+        *past = (decay_sample){ now->low, now->high, run };
+        s->oldest = (s->oldest + 1) % (sizeof s->history / sizeof *s->history);
+        now->fall = .40f * smooth_level((run - .80f) / .125f);
+    }
+    return now->fall;
+}
+
+/* Look for exposed decays in the centre. Leave a gap between the two
+ * bands so even a note at their boundary cannot pose as a broad tail.
+ * Compare non-overlapping windows to reject silence and held notes. */
+static void spatial_decay(spatial *x) {
+    scene_state *s = &x->stream.scene;
+    float low = centre_power(x, x->bass + 1, x->body + 1);
+    float high = centre_power(x, x->body + x->bass + 1, 4 * x->body + 1);
+    /* A nearly cancelling L+R can leave roundoff in the power sums. */
+    float power = x->power[FREQ][0] + x->power[FREQ][1];
+    float centre = centre_power(x, 0, FREQ);
+    float floor = .005f * centre + 1e-8f;
+    float mid = low + high > 1e-8f + 3e-7f * power ? low + high : 0;
+    /* A dithered gap can look like repeated falls below a loud passage.
+     * The power of L+R is twice the stereo sum for a centred source. */
+    if (centre <= 2 * quiet_power * WINDOW * WINDOW) mid = 0;
+    s->average = track_power(x, s->average, mid, .035f);
+    float slow = long_decay(x, mid ? low : 0, mid ? high : 0);
+    /* A coherent source fading in both bands can look like a long tail.
+     * Require diffuse stereo energy for this slow estimate. Short, exposed
+     * decays still count even in a mono recording. */
+    if (slow > 0) {
+        const double *a = x->power[x->bass + 1], *z = x->power[4 * x->body + 1];
+        width_image field = width_analyse(z[0] - a[0], z[1] - a[1], z[2] - a[2], z[3] - a[3]);
+        slow *= smooth_level((.95f - field.rank) / .35f);
+    }
+    float past = s->centre[s->next], tail = 0;
+    if (low > floor && high > floor && mid > .0001f * s->average && mid < past) {
+        float depth = mid / s->average;
+        float fall = mid / past;
+        /* A short decay needs at least a 3 dB drop below the running
+         * average. Shallow fluctuations also occur during a slow fade. */
+        tail = smooth_level((.50f - depth) / .25f) * smooth_level((fall - .10f) / .20f) *
+               smooth_level((1 - fall) / .30f);
+        /* A chord and its harmonics can dip in both ranges together.
+         * Use the previous hop's beat history and slow power so the dip
+         * itself cannot hide the notes responsible for it. */
+        if (tail) {
+            float beats = 0, total = 0;
+            for (unsigned j = 0; x->edges[j] <= 4 * x->body; ++j) {
+                if (x->edges[j + 1] <= x->bass + 1) continue;
+                const spatial_bin *b = x->stream.bin + j;
+                total += b->mid;
+                if ((b->falls > .04f && b->rebound > .01f) ||
+                    (x->stream.separated > .5f && b->turn > .001f))
+                    beats += b->mid;
+            }
+            if (beats > .5f * total) tail = 0;
+        }
+    }
+    if (low > floor && high > floor && mid && mid < .90f * s->average && slow > tail) tail = slow;
+    s->centre[s->next] = mid;
+    s->next = (s->next + 1) % (WINDOW / HOP);
+    /* Ease in over about half a second and out over two. */
+    s->decay = track_power(x, s->decay, tail, .03f);
+    float trim = .20f * smooth_level((s->decay - .12f) / .20f);
+    s->trim = track_power(x, s->trim, trim, trim > s->trim ? .010f : .0025f);
+}
+
 static void spatial_hop(struct surround *s, unsigned at, unsigned start) {
     spatial *x = s->spatial;
     spatial_stream *v = &x->stream;
@@ -276,14 +567,13 @@ static void spatial_hop(struct surround *s, unsigned at, unsigned start) {
     const float *in = v->signal + 2 * (DIRECT + start - delay);
     for (unsigned i = 0; i < WINDOW; i += 4) {
         vector a = stereo_pair(in + 2 * i);
-        a.re = spatial_flush(a.re, spatial_floor);
-        a.im = spatial_flush(a.im, spatial_floor);
         pack(s->work + i / 4, spatial_scale(a, LOAD(x->window + i)));
     }
     /* Unlike a convolution partition, the full analysis window is populated. */
     stage(s->work, s->phase, WINDOW / 16, 0, WINDOW);
     split_fft(s, s->sum, WINDOW);
     spatial_power(x, s->sum);
+    if (id == ROOM_SPATIAL) spatial_decay(x);
     spatial_impact(x);
     studio_split(x, s->sum, s->past, in, id);
     const pair *paths[] = { s->sum, s->past };

@@ -11,9 +11,10 @@ from types import SimpleNamespace
 
 import pytest
 
+import faults
 import host
 import test_playlist_art
-from conftest import O, POD, Card as BaseCard, Config, Deques, Dirent, Externpic, Files, Rows, ask_cover, block, claim, fnv1a, high_halves, in_fork, libc, ogg as ogg_file
+from conftest import O, POD, Card as BaseCard, Config, Deques, Dirent, Externpic, Files, Rows, ask_cover, block, c_enum, claim, fnv1a, high_halves, in_fork, libc, ogg as ogg_file
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CX, TOP, ART, ONE, MISS = 187, 13, 160, 65536, 99
@@ -463,6 +464,20 @@ def test_a_cover_s_pose_is_continuous_and_keeps_turning_in_step(fw):
         last = p
 
 
+def test_the_arch_sets_the_centre_back_and_turns_the_shelf_over_its_span(fw):
+    g = api(fw)
+    arch = fw.fn('arch_pose', None, C.c_int, C.c_void_p)
+    th = fw.var('th', Th)
+    th.on, th.arch = 1, 1
+    span = THEMES[MINIMAL]['cf.arch_span'] * ONE // 100
+    # Halfway along the arch the turn is half the side cover's, already at its full depth.
+    for t, turn in ((0, 0), (span // 2, ONE // 2), (span, ONE)):
+        p, shelf, angle = Pose(), pose(g, t), pose(g, turn)
+        arch(t, r(p))
+        assert (p.xc, p.bright, p.eye) == (shelf.xc, shelf.bright, shelf.eye)
+        assert (p.c, p.s, p.zc) == (angle.c, angle.s, pose(g, max(t, ONE)).zc)
+
+
 def test_project_and_unproject_are_inverse(fw):
     g = api(fw)
     for t in (0, 1000, ONE // 2, ONE, 3 * ONE // 2):
@@ -687,6 +702,101 @@ def test_covers_mirror_when_the_frame_does(fw):
         libc.free(C.addressof(t))
 
 
+# The row at speed, going by letters and folding back onto the chosen album
+
+@pytest.mark.parametrize('fast', (0, 1))
+def test_the_row_window_starts_at_the_last_cover_with_width_only_in_fast_navigation(fw, style, fast):
+    Config(fw, BIGLIBRARY=fast)
+    fw.fn('cf_restyle', None)()
+    window = fw.fn('coverflow_window', C.c_int, C.c_int)
+    th = fw.var('th', Th)
+    th.on = 1
+    cfs = C.addressof(fw.var('cfs', C.c_char))
+    C.c_short.from_address(cfs + style['row_width']).value = 100
+    for direction in (-1, 1):
+        th.lead = direction * 3
+        # At full narrowing only the facing cover, then one neighbour each side, has width.
+        for edge, behind in ((100, 0), (200, 1)):
+            C.c_short.from_address(cfs + style['row_edge']).value = edge
+            shift = CF_WIDE_REACH - behind if fast else 0
+            assert window(0) == direction * (3 + shift)
+
+
+@pytest.fixture
+def letter_frame(fw):
+    """Keep each album's colour as the renderer moves its fifteen-cover window."""
+    Config(fw, BIGLIBRARY=1)
+    g = api(fw)
+    window = fw.fn('coverflow_window', C.c_int, C.c_int)
+    th = fw.var('th', Th)
+    art = [texture(j) for j in range(6)]
+    covers = [C.addressof(t) for t in art] + [None]  # one missing texture
+    d = exact(C.c_uint, VIEW_W * VIEW_H)
+
+    def frame(frac=0, album=0):
+        centre = album + (window(frac) if th.on and not th.fold else 0)
+        ring = Ring()
+        for i in range(-CF_WIDE_REACH, CF_WIDE_REACH + 1):
+            ring[CF_REACH + i] = covers[(centre + i) % len(covers)]
+        g.coverflow_render(d, VIEW_W, frac, ring.at)
+        return bytes(d)
+
+    yield frame
+    for buf in (*art, d):
+        libc.free(C.addressof(buf))
+
+
+@pytest.mark.parametrize('direction', (-1, 1))
+def test_the_row_keeps_each_album_in_place_at_both_ends_of_the_entry_into_letters(fw, letter_frame, direction):
+    th = fw.var('th', Th)
+    th.on, th.pos, th.lead = 1, direction * .25, direction * 3
+    th.vel, th.lead_v = direction * .016, direction * .009
+    frac = int(th.pos * ONE)
+    moving = letter_frame(frac)
+    th.jump, th.lean, th.enter = 1, -direction, THEMES[MINIMAL]['cf.enter_albums']
+    assert letter_frame(frac) == moving
+    th.enter /= 2
+    advancing = letter_frame(frac)
+    th.lead_v = 0
+    stopped = letter_frame(frac)
+    assert advancing != stopped
+    th.lead_v = -direction * .009  # a reversal can't send the facing point backwards
+    assert letter_frame(frac) == stopped
+    th.enter = 1e-5  # still entering, but the travel rounds to its end in 16.16
+    last = letter_frame(frac)
+    assert last != moving
+    at = fw.fn('coverflow_hold', C.c_float)()
+    album = math.floor(at + .5)
+    th.enter = th.lead = 0
+    assert letter_frame(int((at - album) * ONE), album) == last
+
+
+@pytest.mark.parametrize('lean', (-1, 1))
+@pytest.mark.parametrize('tilt, row_key', ((90, 72), (60, 99)))
+def test_the_fold_lands_on_the_still_shelf_even_across_clock_wrap(fw, letter_frame, style, lean, tilt, row_key):
+    th = fw.var('th', Th)
+    cfs = C.addressof(fw.var('cfs', C.c_char))
+    C.c_short.from_address(cfs + style['tilt']).value = tilt
+    # Nearly parallel edges put the eye beyond the integer projection's range.
+    C.c_short.from_address(cfs + style['row_key']).value = row_key
+    th.on, th.lean, th.lead = 1, lean, -3 * lean
+    fw.fn('coverflow_hold', C.c_float)()
+    th.lead, th.fold, th.fold_at = 0, 1, 0xffffff80
+    now = th.fold_at
+    fw.mock('time_now_ms', lambda *_: now & 0xffffffff)
+    progress = fw.fn('fold_t16', C.c_int)
+    start = letter_frame()
+    now += 225  # halfway through CF_FOLD_MS, across the 32-bit clock's wrap
+    assert progress() == ONE // 2
+    middle = letter_frame()
+    now += 225
+    landed = letter_frame()
+    assert start != middle != landed
+    th.on = th.fold = 0
+    fw.var('coverflow_render__cf_still', C.c_int).value = 1
+    assert landed == letter_frame()
+
+
 # A decoded image into a texture
 
 def bitmap(fw, w, h, pixels, format=1, stride=None, loads=True):
@@ -753,6 +863,20 @@ def test_decode_blends_a_transparent_pixel_over_the_black_page(fw):
 
 
 BITMAP_ORDERS = ((0, 1, 2, 3), (3, 2, 1, 0), (2, 1, 0, 3), (1, 2, 3, 0))
+
+
+@pytest.mark.parametrize('format, order', tuple(enumerate(BITMAP_ORDERS, 1)))
+def test_a_disc_fills_its_corners_and_bars_with_its_own_top_grey(fw, format, order):
+    def pixel(x, y):
+        channels = [0] * 4
+        if (x, y) == (2, 0):
+            for at, value in zip(order, (97, 98, 99, 255)):
+                channels[at] = value
+        return channels
+    bitmap(fw, 4, 2, rgba(4, 2, pixel), format)
+    ok, out = decoded(fw, bar=0xfffffffe)  # CF_DISC
+    assert ok and out[0] == out[40] == out[ART * ART - 1] == 0xff616161
+    assert out[80 * ART + 40] == 0xff616263 and len(fw.calls('bitmap_unlock_buffer')) == 1
 
 
 @pytest.mark.parametrize('format, order', tuple(enumerate(BITMAP_ORDERS, 1)))
@@ -1674,6 +1798,17 @@ def test_ff_run_success_renames_the_picture_into_place(fw):
     assert g.ff_run(b'/s', b'/d', 160, 160, r(C.c_int()), budget()) == 1 and card.files == {'/d': b'jpg'}
 
 
+def test_ff_run_a_picture_the_card_refuses_to_rename_counts_as_killed(fw):
+    """The picture decoded, so the failure is the card's, and nothing is marked as having no art for it."""
+    g = api(fw)
+    card = Card(fw, {'/d.ff': b'jpg'})
+    card.fail_rename = True
+    statuses(fw, 0)
+    got = C.c_int(-1)
+    assert g.ff_run(b'/s', b'/d', 160, 160, r(got), budget()) == 0 and got.value == 0
+    assert fw.var('ff_kills', C.c_uint).value == 1 and not card.files
+
+
 def test_ff_run_an_empty_or_failed_output_leaves_the_destination_alone(fw):
     g = api(fw)
     card = Card(fw, {'/d.ff': b'', '/d': b'old'})
@@ -1931,6 +2066,41 @@ def test_a_playlist_job_cancelled_mid_way_stops_before_the_2x2(fw):
     assert not any(p.startswith(PL_AT) for p in card.files)  # nothing named, no marker
 
 
+def refuse(fw, card, path):
+    """A card with room that refuses path as a file's new name."""
+    fw.mock('fw_statfs', room)
+    fw.mock('fw_rename', lambda old, new, *_: -1 if card.name(new) == path else card.rename(old, new))
+
+
+@pytest.mark.parametrize('refused', ['.tmp.jpg', '_s.jpg', '.jpg'])
+def test_a_2x2_the_card_refuses_a_name_is_built_at_the_next_ask(fw, refused):
+    card = Card(fw, {'/mnt/mmc/.coverflow': b''})
+    s = pl_albums(fw, card, 4)
+    four = fw.fn('playlist_art__four', C.c_int, C.c_void_p, C.c_char_p, C.c_uint)
+    pl_runs(fw, card, ['cover'] * 4 + ['tile'])
+    refuse(fw, card, PL_AT + refused)
+    assert four(C.byref(s), PL_AT.encode(), fw.var('ff_kills', C.c_uint).value) == 0
+    assert not any(p.startswith(PL_AT) for p in card.files)  # no marker, nor a part of it
+    pl_runs(fw, card, ['cover'] * 4 + ['tile'])
+    fw.mock('fw_rename', card.rename)
+    assert four(C.byref(s), PL_AT.encode(), fw.var('ff_kills', C.c_uint).value) == 1
+    assert card.files[PL_AT + '.jpg'] == b'2x2'
+
+
+@pytest.mark.parametrize('refused', ['.tmp.jpg', '_s.jpg', '.jpg'])
+def test_a_playlist_s_own_picture_the_card_refuses_a_name_is_built_at_the_next_ask(fw, refused):
+    card = Card(fw, {'/mnt/mmc/.coverflow': b''})
+    src, at = test_playlist_art.own_picture(fw, card)
+    builder(fw, card, thumb=True, ff=0)
+    fw.mock('fw_fork', lambda *_: card.files.update({at + '.tmp.jpg.ff': b'jpg'}) or 1234)
+    build = fw.fn('playlist_art__pl_build', C.c_int, C.c_void_p, C.c_void_p, C.c_int)
+    j, b = test_playlist_art.Job(b'3', 3), test_playlist_art.Batch(n=1)
+    refuse(fw, card, at + refused)
+    assert build(r(j), r(b), 1) == 0 and set(card.files) == {'/mnt/mmc/.coverflow', src}
+    fw.mock('fw_rename', card.rename)
+    assert build(r(j), r(b), 1) == 1 and card.files[at + '.jpg'] == b'jpg' and card.files[at + '_s.jpg'] == b'art'
+
+
 def test_build_art_a_cancelled_worker_writes_no_marker(fw):
     """Cover Flow closed mid-album: the album gets no verdict, even one its ffmpeg gave as the picture's fault."""
     g = api(fw)
@@ -1998,6 +2168,21 @@ def test_a_half_copy_cut_short_is_removed_and_a_whole_one_kept(fw, size, whole):
     tex = C.create_string_buffer(ART * ART * 4)
     assert fw.fn('half_read', C.c_int, C.c_uint, C.c_void_p)(0xabc, tex) == whole
     assert (art(0xabc, '.half') in disk.files) == bool(whole)
+
+
+@pytest.mark.parametrize('failure', ['open', 'write', 'close', 'rename'])
+def test_a_half_copy_the_card_won_t_take_whole_leaves_neither_it_nor_its_temporary(fw, failure):
+    """A card that refuses the file, fills up, fails at the close or won't rename keeps no .half.tmp and no .half:
+    nothing short is left to read as the cover, and the next idle pass makes it again."""
+    card = Card(fw)
+    if failure == 'open':
+        fw.mock('fw_fopen', lambda *_: 0)
+    elif failure == 'write':
+        fw.mock('fw_fwrite', lambda *_: 0)  # its one item not written
+    card.fail_close, card.fail_rename = failure == 'close', failure == 'rename'
+    tex = C.create_string_buffer(ART * ART * 4)
+    fw.fn('coverflow_loader__half_make', None, C.c_uint, C.c_void_p)(0xabc, tex)
+    assert card.files == {} and card.unlinked == [art(0xabc, '.half.tmp')]  # unlinked even where it was never made
 
 
 def test_build_art_syncs_the_cover_once_it_has_its_name(fw):
@@ -2075,6 +2260,45 @@ def test_space_lost_during_an_album_write_leaves_it_for_the_next_open(fw):
     fw.mock('fw_statfs', room)
     g.build_art(r(job(b'/m/a.mp3')))
     assert card.files[art(0xabc)] == b'art'
+
+
+@pytest.mark.parametrize('log', [0, 1])
+def test_build_art_retries_a_refused_ffmpeg_rename(fw, log):
+    g = api(fw)
+    Config(fw, CFARTLOG=str(log))
+    dst = art(0xabc)
+    card = Card(fw, {'/m/a.mp3': b''})
+    builder(fw, card, ff=0)
+    fw.mock('fw_fork', lambda *_: card.files.update({dst + '.tmp.ff': b'jpg'}) or 1234)
+    refuse(fw, card, dst + '.tmp')
+    g.build_art(r(job(b'/m/a.mp3')))
+    expected = {'/m/a.mp3': b''}
+    if log:
+        expected[CRASH_LOG] = b'== cover flow art stopped\n/m/a.mp3\n'
+    assert card.files == expected
+    fw.mock('fw_rename', card.rename)
+    g.build_art(r(job(b'/m/a.mp3')))
+    assert card.files == {**expected, dst: b'jpg'}
+
+
+@pytest.mark.parametrize('previous', [None, b'previous'])
+def test_build_art_a_refused_final_rename_keeps_the_destination_and_retries(fw, previous):
+    """ff_wait saved the picture. Only the last rename in build_art failed."""
+    g = api(fw)
+    Config(fw, CFARTLOG='1')
+    dst = art(0xabc)
+    card = Card(fw, {'/m/a.mp3': b'', dst + '.tmp.ff': b'jpg'})
+    if previous:
+        card.files[dst] = previous
+    builder(fw, card, ff=0)
+    refuse(fw, card, dst)
+    g.build_art(r(job(b'/m/a.mp3')))
+    assert len(fw.calls('fw_rename')) == 2
+    assert card.files == ({'/m/a.mp3': b'', dst: previous} if previous else {'/m/a.mp3': b''})
+    fw.mock('fw_rename', card.rename)
+    card.files[dst + '.tmp.ff'] = b'jpg'
+    g.build_art(r(job(b'/m/a.mp3')))
+    assert card.files == {'/m/a.mp3': b'', dst: b'jpg'}
 
 
 def test_build_art_a_killed_ffmpeg_leaves_no_marker_so_the_next_open_retries(fw):
@@ -2537,6 +2761,21 @@ def test_an_ogg_file_s_own_picture_is_made_each_time_it_is_asked_for(fw, ask):
     assert len(fw.calls('fw_fork')) == 2
 
 
+@pytest.mark.parametrize('ask', ['coverflow_grid_cover', 'coverflow_album_cover'])
+def test_grid_cover_retries_a_refused_rename_without_losing_the_old_picture(fw, ask):
+    cover = getattr(api(fw), ask)
+    card = ogg_rig(fw, status=0)
+    card.files.update({'/d': b'old', '/d.ff': b'jpg'})
+    card.fail_rename = True
+    assert cover(b'/m/a.ogg', b'/d', 110, 110) == 0
+    assert card.files == {'/m/a.ogg': b'', '/d': b'old'}
+    card.fail_rename = False
+    card.files['/d.ff'] = b'jpg'
+    assert cover(b'/m/a.ogg', b'/d', 110, 110) == 1
+    assert card.files == {'/m/a.ogg': b'', '/d': b'jpg'}
+    assert len(fw.calls('fw_fork')) == 2
+
+
 def test_grid_cover_a_killed_ffmpeg_or_a_gone_card_is_not_a_miss(fw):
     g = api(fw)
     card = ogg_rig(fw, status=9)
@@ -2606,6 +2845,42 @@ class Listing:
         return C.addressof(self.entries[self.at - 1]) if self.at <= len(self.entries) else 0
 
 
+class TestArtMemory(faults.NoRoom):
+    @pytest.mark.parametrize('failure', ['first block', 'growth', 'none'])
+    def test_a_large_cover_index_is_sorted_or_discarded_whole(self, fw, failure):
+        keys = [0xffffffff, *range(2048, -1, -1)]
+        listing = Listing(fw, [b'00000000.half', b'cover.jpg', b'00000001.jpg.tmp', *(b'%08x.jpg' % k for k in keys)])
+        read = fw.fn('art_keys', C.POINTER(C.c_uint), C.POINTER(C.c_uint))
+        release = fw.fn('__wrap_free', None, C.c_void_p)
+        held = faults.held(fw)
+        n = C.c_uint()
+        if failure != 'none':
+            faults.arm(fw, calloc_from=1 if failure == 'first block' else 0, realloc=2 if failure == 'growth' else 0)
+            assert not read(C.byref(n)) and faults.failed(fw) == 1
+            assert faults.held(fw) == held and len(fw.calls('fw_closedir')) == 1
+            assert listing.at == (0 if failure == 'first block' else 3 + 1025)
+            faults.arm(fw)
+        found = read(C.byref(n))
+        try:
+            assert n.value == len(keys) and found[:n.value] == sorted(keys)
+        finally:
+            release(found)
+        assert faults.held(fw) == held and len(fw.calls('fw_closedir')) == len(listing.opens)
+
+    def test_a_failed_greyscale_png_read_releases_the_rows_and_their_table(self, fw):
+        alloc = fw.fn('__wrap_calloc', C.c_void_p, C.c_size_t, C.c_size_t)
+        release = fw.fn('png_rows_free', None, C.c_void_p, C.c_int)
+        held = faults.held(fw)
+        release(None, 8)  # failed before the table was allocated
+        assert faults.held(fw) == held
+        rows = (C.c_void_p * 8).from_address(alloc(8, C.sizeof(C.c_void_p)))
+        for i in range(len(rows)):
+            rows[i] = alloc(64, 1)
+        assert faults.held(fw) == held + 9
+        release(rows, len(rows))
+        assert faults.held(fw) == held
+
+
 def folder_rig(fw, names, art_for=()):
     Card(fw)
     tried = []
@@ -2668,6 +2943,25 @@ def test_folder_cover_what_it_can_t_list_is_stock_s_song_alone(fw, track):
     listing, tried = folder_rig(fw, [b'01.mp3'])
     g.coverflow_folder_cover(track, b'/d', 1, 1)
     assert tried == [track] and not listing.opens
+
+
+def test_art_keys_lists_a_mixed_cache_once_and_sorts_the_unsigned_keys(fw):
+    # more than 2 * 1,024, so the array doubles twice; the keys come in no order, about half above 0x7fffffff
+    keys = random.Random(5).sample(range(1 << 32), 2600)
+    names = [b'%08x.jpg' % k for k in keys]
+    # not covers: the worker's files and names art_name turns down (7 or 9 digits, uppercase, other suffixes)
+    others = [b'.', b'..', b'building', b'pl-building', b'0123456.jpg', b'0123456ab.jpg', b'0123456A.jpg',
+              b'0123456a.JPG', b'0123456a.png', b'0123456a.jpg.half']
+    for i, other in enumerate(others):
+        names.insert(250 * i, other)  # among the covers
+    listing = Listing(fw, names)
+    n = C.c_uint()
+    found = fw.fn('art_keys', C.POINTER(C.c_uint), C.POINTER(C.c_uint))(r(n))
+    try:
+        assert found and n.value == len(keys) and found[:n.value] == sorted(keys)
+    finally:
+        libc.free(found)
+    assert listing.opens == [b'/mnt/mmc/.coverflow'] and len(fw.calls('fw_closedir')) == 1
 
 
 def player_rig(fw, id3_path=b'/m/a.mp3', artist=b'Art', album=b'Alb'):
@@ -2997,6 +3291,7 @@ def py_key(artist, album):
 
 FX_POOL = int(host.tools_build.need(re.search(r'^#define FX_POOL (\d+)', (ROOT/'patch/coverflow.h').read_text(), re.M), 'No FX_POOL')[1])
 LD_SLOTS = int(host.tools_build.need(re.search(r'^#define LD_SLOTS (\d+)', (ROOT/'patch/coverflow.h').read_text(), re.M), 'No LD_SLOTS')[1])
+LD_FREE, LD_WANT, LD_READ, LD_READY = range(4)  # coverflow.h's enum: a request's state
 
 
 class Ld(C.Structure):
@@ -3016,6 +3311,189 @@ class Fx(C.Structure):
 def deque_of(fw, recs):
     fw.mock('fw_deque_size', lambda *_: len(recs))
     fw.mock('fw_deque_at', lambda d, i, *_: recs[i].p if i < len(recs) else 0)
+
+
+@pytest.mark.parametrize('short', [False, True])
+def test_a_half_copy_is_spread_in_columns_or_replaced_by_the_full_cover(fw, short):
+    rec = Rec('One', artist='Band')
+    deque_of(fw, [rec])
+    cf(fw).albums = 0x5000
+    key = fw.fn('album_key', C.c_uint, C.c_void_p)(rec.p)
+    data = bytes(rgba(80, 80, lambda x, y: (x, y, 7, 255)))
+    disk = Card(fw, {art(key, '.half'): data[:-1] if short else data, art(key): b'jpg'})
+    bitmap(fw, 1, 1, rgba(1, 1, lambda *_: (1, 2, 3, 255)))
+    fx = fw.var('fx', Fx)
+    tex = (C.c_uint * (ART * ART))()
+    fx.tex = C.addressof(tex)
+    fill = fw.fn('fx_fill', None, C.c_int, C.c_int, C.c_int)
+    fill(0, 0, 1)
+    assert fx.art[0] == fx.tex and fx.half[0] == (not short)
+    assert (art(key, '.half') in disk.files) == (not short)
+    if not short:
+        assert not fw.calls('widget_load_image')
+        for x, y in [(0, 0), (8, 12), (77, 30), (79, 79)]:
+            for i in range(2):
+                for j in range(2):
+                    assert tex[(2 * x + i) * ART + 2 * y + j] == 0xff000007 | x << 16 | y << 8
+        fill(0, 0, 0)  # at rest it needs the full texture
+    assert not fx.half[0] and tex[0] == tex[-1] == 0xff010203
+    assert len(fw.calls('widget_load_image')) == len(fw.calls('widget_unload_image')) == 1
+
+
+def test_an_index_past_the_albums_gets_the_no_art_cover_and_reads_nothing(fw):
+    """An action card's index (Sort, New Playlist), at rest and going by letters."""
+    recs = [Rec(name, artist='Band') for name in ('One', 'Bare', 'Past')]
+    deque_of(fw, recs)
+    fw.mock('fw_deque_size', lambda *_: 2)  # two albums: a read past them would find the third's half copy
+    cf(fw).albums = 0x5000
+    key = fw.fn('album_key', C.c_uint, C.c_void_p)
+    copy = bytes(rgba(80, 80, lambda *_: (1, 2, 3, 255)))
+    Card(fw, {art(key(recs[0].p), '.half'): copy, art(key(recs[2].p), '.half'): copy})
+    base = fw.fn('fx_base', C.c_int)()
+    tex = (C.c_uint * ((base + 1) * ART * ART))()
+    fx = fw.var('fx', Fx)
+    fx.tex = C.addressof(tex)
+    fill = fw.fn('fx_fill', None, C.c_int, C.c_int, C.c_int)
+    for slot, a, half in ((0, 0, 1), (1, 1, 0), (2, 2, 0), (3, 2, 1)):
+        fill(slot, a, half)
+    no_art = fx.tex + base * ART * ART * 4
+    assert list(fx.art[:4]) == [fx.tex, no_art, no_art, no_art] and list(fx.half[:4]) == [1, 0, 0, 0]
+    assert not fw.calls('widget_load_image')
+
+
+def test_a_failed_cover_loader_is_retried_only_on_the_next_trip_by_letters(fw):
+    rec = Rec('One', artist='Band')
+    deque_of(fw, [rec])
+    cf(fw).albums = 0x5000
+    fx = fw.var('fx', Fx)
+    fw.mock('fw_pthread_create', lambda *_: 1)
+    ask = fw.fn('ld_ask', None, C.c_void_p, C.c_int)
+    want = (C.c_int * 1)(1)
+    ask(want, 1)
+    ask(want, 1)
+    assert fx.ld_on < 0 and fx.stage and len(fw.calls('fw_pthread_create')) == 1
+    fw.fn('fx_unletter', None, C.c_int)(0)
+    assert not fx.ld_on and not fx.stage and not fw.calls('fw_pthread_join')
+    fw.mock('fw_pthread_create', lambda *_: 0)
+    fw.mock('fw_sem_post', lambda *_: 0)
+    fw.mock('fw_pthread_join', lambda *_: 0)
+    ask(want, 1)
+    assert fx.ld_on == 1 and fx.stage and fx.ld[0].state == LD_WANT and fx.ld[0].album == 1
+    assert len(fw.calls('fw_pthread_create')) == 2 and len(fw.calls('fw_sem_post')) == 1
+    fw.fn('ld_quit', None)()
+    assert len(fw.calls('fw_pthread_join')) == 1 and not fx.stage and not fx.ld_on
+    assert all(slot.state == LD_FREE for slot in fx.ld)
+
+
+@pytest.mark.parametrize('big', [0, 1])
+def test_a_cover_loader_that_can_t_start_leaves_the_frame_to_read_the_half_copies(fw, big):
+    """Going by letters: two a frame with Fast Navigation off; on, budgeted as half copies, not as decodes."""
+    Config(fw, BIGLIBRARY=big)  # Fast Navigation
+    recs = [Rec(name, artist='Band') for name in ('One', 'Two', 'Three')]
+    deque_of(fw, recs)
+    cf(fw).albums = 0x5000
+    key = fw.fn('album_key', C.c_uint, C.c_void_p)
+    files = {'/proc/meminfo': b'MemAvailable: 12000 kB\n'}  # no room for the letters' windows
+    for i, rec in enumerate(recs, 1):
+        files[art(key(rec.p))] = b'jpg'
+        files[art(key(rec.p), '.half')] = bytes(rgba(80, 80, lambda x, y, i=i: (i, 0, 0, 255)))
+    Card(fw, files)
+    fw.mock('fw_pthread_create', lambda *_: 1)
+    fw.mock('time_now_ms', lambda *_: 0)
+    th, fx = fw.var('th', Th), fw.var('fx', Fx)
+    th.on, th.jump, th.goal = 1, 1, 2  # going by letters, the row still on its way
+    tex = (C.c_uint * ((fw.fn('fx_base', C.c_int)() + 1) * ART * ART))()
+    fx.tex, fx.full_ms = C.addressof(tex), 50  # the last decode was slow
+    ring = (C.c_void_p * (2 * CF_WIDE_REACH + 1))()
+    window = fw.fn('coverflow_render__fx_window', None, C.c_int, C.c_int, C.c_void_p)
+
+    def frame():
+        window(0, 3, C.addressof(ring) + (CF_WIDE_REACH - CF_REACH) * C.sizeof(C.c_void_p))
+        pixels = []
+        for j in (0, 1, -1):
+            p = ring[CF_WIDE_REACH + j]
+            assert p
+            pixels.append(C.c_uint.from_address(p).value)
+        return pixels, fx.todo
+
+    copies = [0xff010000, 0xff020000, 0xff030000]
+    assert frame() == ((copies, 0) if big else ([*copies[:2], 0], 1))  # the placeholder's texels are 0
+    assert frame() == (copies, 0)
+    assert fx.ld_on == -1 and len(fw.calls('fw_pthread_create')) == 1 and not fw.calls('widget_load_image')
+    fw.fn('ld_quit', None)()
+
+
+def test_an_unwanted_half_copy_in_flight_finishes_before_its_slot_is_reused(fw):
+    recs = [Rec(f'Album {i}', artist='Band') for i in range(4)]
+    deque_of(fw, recs)
+    cf(fw).albums = 0x5000
+    fx = fw.var('fx', Fx)
+    fx.ld_on = 1
+    fw.mock('fw_sem_post', lambda *_: 0)
+    ask = fw.fn('ld_ask', None, C.c_void_p, C.c_int)
+    ask((C.c_int * 3)(1, 2, 3), 3)
+    assert [(s.album, s.state, s.rank) for s in fx.ld[:3]] == [(i + 1, LD_WANT, i) for i in range(3)]
+    fx.ld[0].state, fx.ld[1].state = LD_READ, LD_READY
+    ask((C.c_int * 2)(3, 4), 2)
+    assert fx.ld[0].state == LD_READ and fx.ld[0].album == 1
+    assert fx.ld[1].state == LD_FREE and fx.ld[2].rank == 0
+    assert [(s.album, s.rank) for s in fx.ld if s.state == LD_WANT] == [(3, 0), (4, 1)]
+    fx.ld[0].state = LD_READY
+    ask(None, 0)
+    assert all(slot.state == LD_FREE for slot in fx.ld)
+    assert len(fw.calls('fw_sem_post')) == 2
+
+
+def test_a_half_copy_read_for_an_album_since_re_keyed_is_not_used_and_its_cover_is_asked_for_again(fw):
+    """Refresh Cover Flow re-keys the albums while the loader reads: the copy is the old album's, so it is not drawn
+    as the cover now at that index. Its slot is freed and fx.todo has the next frame ask again."""
+    rec = Rec('One', artist='Band')
+    deque_of(fw, [rec])
+    cf(fw).albums = 0x5000
+    key = fw.fn('album_key', C.c_uint, C.c_void_p)(rec.p)
+    tex, stage = (C.c_uint * (ART * ART))(), (C.c_uint * (80 * 80))()
+    fx = fw.var('fx', Fx)
+    fx.tex, fx.stage = C.addressof(tex), C.addressof(stage)
+    ld = fx.ld[0]
+    ld.key, ld.album, ld.ok, ld.state = key + 1, 1, 1, LD_READY  # read whole, under the key the album had
+    fw.fn('ld_take', None, C.c_int, C.c_int, C.c_int)(0, 0, 0)
+    assert fx.todo == 1 and ld.state == LD_FREE
+    assert not fx.art[0] and not fx.half[0]  # nothing spread into the pool's slot
+
+
+def test_a_cover_that_won_t_decode_leaves_no_half_copy_of_its_empty_texture(fw):
+    """The idle pass finds the album's cover and no half copy, and the decode fails: a copy of the blank texture would
+    show black for the cover going by letters until Refresh Cover Flow, so nothing is written."""
+    Config(fw, BIGLIBRARY=1)  # Fast Navigation
+    recs = [Rec(str(i), artist='Band') for i in range(34)]
+    deque_of(fw, recs)
+    cf(fw).albums = 0x5000
+    key = fw.fn('album_key', C.c_uint, C.c_void_p)
+    done, bad = key(recs[0].p), key(recs[32].p)
+    files = {art(done): b'jpg', art(done, '.half'): b'copy', art(bad): b'jpg'}
+    card = Card(fw, files.copy())
+
+    def spacious(path, fs, *_):  # 4 GB free of 4 GB: over Fast Navigation's reserve
+        words = (C.c_uint * 32).from_address(fs)
+        words[1], words[3], words[7] = 4096, 1 << 20, 1 << 20
+    fw.mock('fw_statfs', spacious)
+    loads: list[str] = []
+    fw.mock('widget_load_image', lambda owner, url, *_: loads.append(C.string_at(url).decode()) or 1)  # refused
+    fx = fw.var('fx', Fx)
+    fx.tex = 1  # the page's textures are open
+    now = 0
+    fw.mock('time_now_ms', lambda *_: now)
+    step = fw.fn('coverflow_halves', None)
+    step()
+    assert not loads and fx.halves == 32  # one copy already made and 31 absent covers exhaust this pass
+    step()
+    assert loads == ['file://' + art(bad)] and fx.halves == 33
+    now = 100
+    step()
+    assert fx.halves == 33  # even a failed decode at time zero leaves a gap, counted from 1
+    now += 1
+    step()
+    assert fx.halves == 34 and card.files == files  # no .half or .half.tmp for the bad cover
 
 
 def test_switching_cover_flow_blur_redraws_a_settled_shelf_without_a_swipe(fw):
@@ -3453,6 +3931,88 @@ def test_the_covers_wait_for_a_scrub_s_lift_to_follow_the_queue(fw, mcl):
     assert s.goals == [-220]
 
 
+# None of these positions gives the covers an album to follow from when the queue reaches C.
+@pytest.mark.parametrize('pos, tag', [(3, 'B'), (1, None), (1, ''), (1, 'Z')],
+                         ids=['past the end', 'no album tag', 'empty album tag', 'album off the shelf'])
+def test_the_covers_stay_when_the_queue_has_no_album_on_the_shelf(fw, mcl, pos, tag):
+    q = Deques(fw)
+    albums = [Rec(a, path=f'/m/{a}/1.flac') for a in 'ABC']
+    albums.append(Rec(path='/m/U/1.flac'))  # album_cmp would match an untagged song in this folder
+    other = Rec(tag, path='/m/U/2.flac')
+    s = Shelf(fw, n=len(albums) + 1, index=0, scoped=0)
+    cf(fw).albums = q.new([r.p for r in albums])
+    fw.var('fw_ctx_mcl_pdeqplaylist', C.c_void_p).value = q.new([albums[0].p, other.p, albums[2].p])
+    tail = fw.fn('coverflow_tail', None)
+    tail()  # first sight: album A
+    mcl.pos = pos
+    tail()
+    assert not s.goals and not fw.calls('slide_menu_set_value')
+    mcl.pos = 2
+    tail()  # album C
+    assert not s.goals and not fw.calls('slide_menu_set_value')
+
+
+# Covers still in a glide (an animator stands) are left alone, whether the queue's album is near or far.
+@pytest.mark.parametrize('to', [2, 5])
+def test_the_covers_leave_a_glide_in_flight_alone_when_the_queue_moves(fw, mcl, to):
+    q = Deques(fw)
+    albums = [Rec(a, path=f'/m/{a}/1.flac') for a in 'ABCDEF']
+    s = Shelf(fw, n=len(albums) + 1, index=0, scoped=0)
+    cf(fw).albums = q.new([r.p for r in albums])
+    fw.var('fw_ctx_mcl_pdeqplaylist', C.c_void_p).value = q.new([albums[0].p, albums[to].p])
+    tail = fw.fn('coverflow_tail', None)
+    tail()  # first sight: album A
+    animator = C.c_void_p.from_address(s.p + O['SLIDE_ANIMATOR'])
+    animator.value = C.addressof(s.anim)
+    mcl.pos = 1
+    tail()
+    assert animator.value == C.addressof(s.anim) and not s.goals and not fw.calls('slide_menu_set_value')
+    animator.value = None
+    tail()  # settling doesn't replay the change that happened during the glide
+    assert not s.goals and not fw.calls('slide_menu_set_value')
+
+
+# The same glides back along the row: an album up to TAIL_GLIDE earlier is a near glide the other way, farther at once.
+@pytest.mark.parametrize('to, want, jumped', [(1, [440], []), (0, [], [0])])
+def test_the_covers_follow_the_queue_s_album_back_along_the_row(fw, mcl, to, want, jumped):
+    q = Deques(fw)
+    albums = [Rec(a, path=f'/m/{a}/1.flac') for a in 'ABCDEF']
+    s = Shelf(fw, n=len(albums) + 1, index=5, scoped=0)
+    cf(fw).albums = q.new([r.p for r in albums])
+    fw.var('fw_ctx_mcl_pdeqplaylist', C.c_void_p).value = q.new([albums[5].p, albums[to].p])
+    tail = fw.fn('coverflow_tail', None)
+    tail()  # first sight: album F
+    mcl.pos = 1
+    tail()
+    assert s.goals == want
+    assert [a[1] for _, a in fw.calls('slide_menu_set_value')] == jumped
+
+
+# A scoped list, the album's track panel and the thumb wheel keep the covers where they are: the queue's change is not
+# taken meanwhile, so the covers follow it once they end.
+@pytest.mark.parametrize('hold', ['artist albums', 'playlists', 'track panel', 'thumb wheel'])
+def test_the_covers_wait_for_a_scoped_list_the_panel_or_the_thumb_wheel_to_follow_the_queue(fw, mcl, hold):
+    q = Deques(fw)
+    albums = [Rec(a, path=f'/m/{a}/1.flac') for a in 'ABCDEF']
+    s = Shelf(fw, n=len(albums) + 1, index=0, scoped=0)
+    cf(fw).albums = q.new([r.p for r in albums])
+    fw.var('fw_ctx_mcl_pdeqplaylist', C.c_void_p).value = q.new([albums[0].p, albums[2].p])
+    held = {'artist albums': (cf(fw), 'scoped', ARTIST_ALBUMS),
+            'playlists': (cf(fw), 'scoped', PLAYLISTS),
+            'track panel': (fw.var('fl', Flip), 'panel', 0x6000),
+            'thumb wheel': (fw.var('th', Th), 'on', 1)}
+    owner, field, on = held[hold]
+    tail = fw.fn('coverflow_tail', None)
+    tail()  # first sight: album A
+    setattr(owner, field, on)
+    mcl.pos = 1
+    tail()
+    assert not s.goals and not fw.calls('slide_menu_set_value')
+    setattr(owner, field, 0)
+    tail()
+    assert s.goals == [-220]
+
+
 def test_a_tap_in_the_flat_fallback_opens_the_centre_cover_alone(fw):
     s = Shelf(fw, n=4, index=1, scoped=0)
     deque_of(fw, [Rec(), Rec(), Rec()])
@@ -3743,7 +4303,8 @@ def test_settings_slides_in_over_the_list_and_return_slides_the_list_back(fw):
     assert ui[h.art].visible and title() == b'Settings'
     ui.click(h.rows['img_settings'])  # open already: nothing moves
     assert len(ui.animators) == 1
-    assert not back(h.art) and back(h.win) == 1
+    assert not back(h.art)
+    assert fw.fn('navigation__page_release', C.c_int, C.c_uint)(O['KEY_RETURN']) == 11  # STOP
     assert ui[h.main].visible and ui[h.main].sensitive and not ui[h.sets].visible and not ui[h.sets].sensitive
     assert ui.at(h.main)[0] == -SPLIT_W and ui.animators[-1][0] == h.main  # in from the left
     assert title() == b'' and not back(h.win)
@@ -4918,19 +5479,38 @@ def pixels_of(bitmaps, b):
     return [list((C.c_uint * (line // 4)).from_buffer(pixels, y * line)) for y in range(len(pixels) // line)]
 
 
-def test_player_art_copies_the_centred_cover_by_columns_and_keeps_it_after_a_track_change(fw):
+@pytest.mark.parametrize('w, h', [(209, 209), (209, 104), (104, 209)])
+def test_player_art_copies_the_centred_cover_by_columns_and_keeps_it_after_a_track_change(fw, w, h):
     ui = Ui(fw)
     art = ui.make(ui.wm, 'image', w=209, h=209)
     ui[art].image = 'cover'
-    pixels = rgba(209, 209, lambda x, y: (x, y, 9, 255))
-    b = Bitmaps(fw, {'cover': (209, 209, pixels)})
+    pixels = rgba(w, h, lambda x, y: (x, y, 9, 255))
+    b = Bitmaps(fw, {'cover': (w, h, pixels)})
     copy = fw.fn('cf_player_art', C.c_void_p, C.c_void_p, C.c_int, C.c_int)
     tex = copy(art, 209, 1)
     assert tex and b.loads == ['cover'] and not b.unloads
+    left, top = (209 - w) // 2, (209 - h) // 2  # a longer side of 209: texel for texel, clear bars either side
     try:
         C.memset(pixels, 0, len(pixels))
         out = (C.c_uint * (209 * 209)).from_address(tex)
-        assert all(out[x * 209 + y] == 0xff000009 | x << 16 | y << 8 for x in range(209) for y in range(209))
+        assert all(out[x * 209 + y] == (0xff000009 | (x - left) << 16 | (y - top) << 8
+                                        if left <= x < left + w and top <= y < top + h else 0)
+                   for x in range(209) for y in range(209))
+    finally:
+        libc.free(tex)
+
+
+def test_player_art_s_scaled_cover_stops_at_the_first_row_of_its_bar(fw):
+    ui = Ui(fw)
+    art = ui.make(ui.wm, 'image', w=178, h=218)
+    ui[art].image = 'cover'
+    Bitmaps(fw, {'cover': (209, 104, rgba(209, 104, lambda x, y: (17, 34, 51, 255)))})
+    tex = fw.fn('cf_player_art', C.c_void_p, C.c_void_p, C.c_int, C.c_int)(art, 178, 1)
+    assert tex
+    try:
+        out = (C.c_uint * (178 * 178)).from_address(tex)
+        # 88 rows from 45; the step, rounded down, would still be inside the picture at row 133
+        assert all(out[x * 178 + y] == (0xff112233 if 45 <= y < 133 else 0) for x in range(178) for y in range(178))
     finally:
         libc.free(tex)
 
@@ -5057,6 +5637,52 @@ def test_album_blur_keeps_native_rows_and_reuses_the_frame(fw):
     assert max(red) > min(red) + 20 and max(abs(a - b) for a, b in zip(red, red[1:])) <= 4
 
 
+BLUR = c_enum('BLUR_LOCK')
+
+
+def blurred_pixels(fw, kind, light=False):
+    bitmaps, out = Bitmaps(fw), C.c_void_p()
+    blur = fw.fn('cover_blur', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p, C.c_uint, C.c_uint, C.c_uint, C.c_int)
+    art = rgba(16, 16, lambda x, y: (0, 0, 0, 255) if light else (255, 255, 255, 255))
+    assert blur(r(out), art, (C.c_ubyte * 3)(0, 1, 2), 16, 16, 64, BLUR[kind])
+    return bytes(bitmaps.made[0][1])
+
+
+@pytest.mark.parametrize('light, glass, dim, top, bottom', [
+    (False, False, None, 64, 82), (True, False, None, 76, 94),
+    (False, True, None, 76, 94), (True, True, None, 82, 91),
+    (False, False, 0, 0, 18), (False, False, 40, 40, 58), (False, True, 40, 40, 58),
+    (True, False, 40, 40, 58), (True, True, 40, 40, 58),
+    (False, False, 90, 90, 100), (True, True, 90, 90, 100),
+])
+def test_blur_dim_controls_cover_blur_tint(fw, light, glass, dim, top, bottom):
+    lines = [b'q2theme 1', b'blur on', b'color bg #ffffff' if light else b'color bg #000000']
+    if glass:
+        lines.append(b'material glass')
+    if dim is not None:
+        lines.append(b'blur dim %d' % dim)
+    blob = b'\n'.join(lines + [b'end']) + b'\n'
+    Files(fw, {'/proc/meminfo': b'MemAvailable: 64000 kB\n', '/mnt/data/q2pod-theme': blob})
+    themed(fw, MINIMAL)
+    pixels = blurred_pixels(fw, 'BLUR_PAGE', light)
+    for y, tint in [(0, top), (316, bottom)]:
+        # Average one full 4 x 4 dither pattern at each end of the cover.
+        red = sum(pixels[((y + j) * 375 + i) * 4 + 2] for j in range(4) for i in range(4)) / 16
+        assert abs(red - (tint if light else 100 - tint) * 255 // 100) < 1
+
+
+@pytest.mark.parametrize('material', [b'', b'material glass\n'])
+def test_blur_dim_leaves_the_lock_screen_and_popups_alone(fw, material):
+    theme = b'q2theme 1\nblur on\ncoverflow blur on\npopup blur on\n' + material
+    disk = Files(fw, {'/mnt/data/q2pod-theme': theme + b'end\n'})
+    themed(fw, MINIMAL)
+    before = {kind: blurred_pixels(fw, kind) for kind in BLUR}
+    disk.files['/mnt/data/q2pod-theme'] = theme + b'blur dim 40\nend\n'
+    fw.fn('card_theme_load', None)()
+    changed = {kind for kind in BLUR if blurred_pixels(fw, kind) != before[kind]}
+    assert changed == {'BLUR_PAGE', 'BLUR_HOME', 'BLUR_SHELF'}
+
+
 def screen_pixels(canvas):
     fb = (C.c_uint * (375 * 320))()
     for key, value in [('LCD_W', 375), ('LCD_H', 320), ('LCD_FORMAT', 3), ('LCD_LINE_LENGTH', 375 * 4)]:
@@ -5080,6 +5706,24 @@ def test_halo_restores_just_the_corners_and_blends_the_edge_symmetrically(fw):
     assert not fb[80 * 375 + 126] and not draw(canvas.p, bg, -1, 0, 120)
     C.c_int.from_buffer(canvas.lcd, O['LCD_FORMAT']).value = 1
     assert not draw(canvas.p, bg, 127, 80, 120)
+
+
+@pytest.mark.parametrize('box', [(-1, 0, 5, 5), (0, -1, 5, 5), (0, 0, 0, 5), (0, 0, 5, 0),
+                                 (370, 0, 6, 5), (0, 315, 5, 6), (0, 0, 10, 10)])
+def test_a_popup_without_a_safe_capture_leaves_the_next_one_free(fw, box):
+    Config(fw, BLUR_0_=5)
+    fw.fn('accent', C.c_int)()
+    bitmaps, canvas = Bitmaps(fw), Canvas(fw)
+    fb = screen_pixels(canvas)
+    capture = fw.fn('popup_capture', None, C.c_void_p, C.c_void_p, C.c_void_p)
+    fw.mock('widget_on', lambda *_: 0)
+    capture(1, canvas.p, (C.c_int * 4)(*box))
+    assert not bitmaps.made and bool(fw.calls('widget_on')) == (box == (0, 0, 10, 10))
+    fw.mock('widget_on', lambda *_: 1)
+    capture(2, canvas.p, (C.c_int * 4)(365, 310, 10, 10))
+    assert len(bitmaps.made) == 1 and not any(fb)
+    fw.fn('cover_blur__panel_gone', C.c_int, C.c_void_p, C.c_void_p)(2, None)
+    assert len(fw.calls('bitmap_destroy')) == 1
 
 
 def test_popup_samples_only_its_rectangle_once_and_releases_it_on_close(fw):
@@ -5864,6 +6508,49 @@ def test_the_landing_ends_at_once(fw, mcl, case):
     if case == 'none':
         fw.mock('fw_deque_size', lambda *_: 0)
     assert run.tick(1100) == 0 and not run.land.front and run.invalidated() == (run.land.win or C.addressof(run.win), 0)
+
+
+@pytest.mark.parametrize('scope, name', [(ARTIST_ALBUMS, 'artistinfo_page'), (PLAYLISTS, 'playlist_page')])
+@pytest.mark.parametrize('between', [None, 'other_page'])
+def test_return_from_scoped_covers_closes_only_the_page_directly_under_them(fw, scope, name, between):
+    ui, c = Ui(fw), cf(fw)
+    under = ui.make(ui.wm, 'window')
+    ui[under].name = name
+    if between:
+        ui[ui.make(ui.wm, 'window')].name = between
+    c.scoped, c.screen, c.page = scope, COVERS, ui.make(ui.wm, 'window')
+    ui.top = c.page
+    order = []
+    fw.mock('window_manager_close_window_force', lambda wm, win, *_: order.append(win))
+    fw.mock('navigator_back', lambda *_: order.append('back'))
+    event = (C.c_int * 16)()
+    event[O['EVENT_KEY'] // 4] = O['KEY_RETURN']
+    assert fw.fn('coverflow__keyup', C.c_int, C.c_void_p, C.c_void_p)(None, event) == 11
+    assert order == (['back'] if between else [under, 'back'])
+
+
+@pytest.mark.parametrize('x, y, captured', [(-40, 26, True), (41, 26, True), (-41, 26, False), (42, 26, False),
+                                            (0, -1, False), (0, 310, True), (0, 311, False)])
+def test_the_panel_snapshot_crops_the_translated_screen_and_pads_missing_rows(fw, x, y, captured):
+    canvas, ui = Canvas(fw), Ui(fw)
+    fb = screen_pixels(canvas)
+    c, fl = cf(fw), fw.var('fl', Flip)
+    c.page = ui.make(ui.wm, 'window', x, y, 375, 294)
+    fl.panel = ui.make(c.page, 'view', 40, 9, BACK_W, BACK_H)
+    out = (C.c_uint * (BACK_W * BACK_H))()
+    fl.back = C.addressof(out)
+    if captured:
+        start = (9 + y) * 375 + 40 + x
+        fb[start], fb[start + BACK_W - 1] = 0x112233, 0x445566
+    fw.mock('canvas_offline_create', lambda *_: canvas.p)
+    assert fw.fn('flip_capture', C.c_int)() == captured
+    assert not ui[fl.panel].visible and len(fw.calls('canvas_offline_destroy')) == 1
+    if captured:
+        assert out[0] == 0xff112233 and out[BACK_W - 1] == 0xff445566
+    if not captured or y == 310:
+        assert set(out[BACK_W:]) == {0xff000000}
+        if not captured:
+            assert out[0] == 0xff000000
 
 
 @pytest.mark.parametrize('over, acts', [(None, True), ('window', False), ('dialog', True)])

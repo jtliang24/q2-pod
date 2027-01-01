@@ -76,15 +76,34 @@ def test_raised_confirm_moves_the_fill_but_keeps_both_button_edges(fw, st):
         assert canvas.restored()
 
 
-def test_glass_confirm_keeps_the_question_and_actions_on_one_sheet(fw, st):
-    confirm = Confirm(fw, modern(fw, st), ['Delete this song?', 'This cannot be undone.'])
+@pytest.mark.parametrize('check', [None, 1])
+def test_glass_confirm_keeps_the_question_and_actions_on_one_sheet(fw, st, check):
+    from test_glass import inside_bezel
+    fw.mock('stock_paint_bg_trampoline', lambda *_: 0)
+    confirm = Confirm(fw, modern(fw, st), ['Delete this song?', 'This cannot be undone.'], check=check)
     assert parse(fw, theme_file(b'material glass'))
     canvas = confirm.paint()
-    assert [line.box[1] for line in confirm.lines] == [166, 196]
+    assert [line.box[1] for line in confirm.lines] == [61, 91]
+    if check:
+        assert confirm.check.box == (40, 124, 295, 40)
     assert confirm.cancel.box[1] == confirm.enter.box[1] == 250
-    assert canvas.px[187, 145] == canvas.px[187, 306] == 0xa0000000
-    assert canvas.px[187, 166] == canvas.px[187, 295] == rgba(0x191f29)
+    assert canvas.px[187, 40] == canvas.px[187, 294] == 0xa0000000
+    assert canvas.px[187, 61] == canvas.px[187, 292] == rgba(0x191f29)
+    panel = [r for r, ink in canvas.rects if ink != 0xa0000000]
+    assert (56, 41, 263, 1) in panel and (56, 293, 263, 1) in panel
+    inside_bezel(panel)
     assert canvas.restored()
+
+
+@pytest.mark.parametrize('glass', [False, True])
+def test_only_glass_raises_the_shut_down_buttons(fw, st, glass):
+    from test_nav_painters import shutdown_prompt
+    ui = modern(fw, st)
+    if glass:
+        assert parse(fw, theme_file(b'material glass'))
+    down = shutdown_prompt(fw, ui)
+    assert down.cancel.box[1::2] == down.enter.box[1::2] == (238 if glass else 250, 36)
+    assert [r for _, r, _ in down.canvas.texts] == [down.cancel.box, down.enter.box]
 
 
 @pytest.mark.parametrize('light', [0, 1])
@@ -135,11 +154,13 @@ def test_a_row_action_s_flat_tray_is_the_toast_s_box(fw, st, light, glass):
     assert (inks['Cancel'], inks['Delete']) == (rgba(held), rgba(0xffffff))  # the other cell white on the dark box
 
 
-def modern_hold(fw, ui, st, recs, mcl, light=0):
+def modern_hold(fw, ui, st, recs, mcl, light=0, controls=()):
     """Now Playing's hold menu under Modern: (the hold, its navbar's box, its list's box, the canvas after both paints)."""
     theme(fw, MODERN, LIGHT=str(light).encode())  # read before use_set marks the config read
     hold_.use_set(st, hold_.MINIMAL)  # Modern's geometry set, Minimal's
     st('theme').value = MODERN
+    if controls:
+        assert parse(fw, theme_file(*controls))
     hold = hold_.Hold(fw, ui, st, recs, mcl).now_playing([hold_.song(recs, i) for i in range(3)])
     hold.hold()
     hold.menu()
@@ -148,6 +169,19 @@ def modern_hold(fw, ui, st, recs, mcl, light=0):
         fw.fn(paint, C.c_int, C.c_void_p, C.c_void_p)(hold.dialog, canvas.addr)
     box = lambda name: ui.nodes[ui.lookup(hold.dialog, name, 1)].rect()
     return hold, box('view_navbar'), box('list_view'), canvas
+
+
+@pytest.mark.parametrize('glass, shade', [(False, 0x70000000), (True, 0x99000000)])
+def test_the_raised_hold_menu_dims_the_page_behind_the_card(fw, ui, st, recs, mcl, glass, shade):
+    fw.mock('stock_paint_bg_trampoline', lambda *_: 0)
+    fw.mock('stock_paint_trampoline', lambda *_: 0)
+    controls = (b'controls raised',) + ((b'material glass',) if glass else ())
+    hold, nav, lst, canvas = modern_hold(fw, ui, st, recs, mcl, controls=controls)
+    assert canvas.px[0, 0] == canvas.px[374, 319] == shade
+    assert canvas.px[187, nav[1] + 22] != shade and canvas.restored()
+    if glass:
+        title = ui.nodes[ui.lookup(hold.dialog, 'scrlabel_title', 1)]
+        assert title.props['style:normal:font_size'] == 22
 
 
 def test_modern_s_hold_menu_is_a_round_card_its_rows_capped_by_the_glass(fw, ui, st, recs, mcl):
@@ -212,6 +246,21 @@ def test_modern_s_play_mode_choices_are_the_card_s_rows(fw, ui, st, recs, mcl):
     rows = [ui.nodes[i].rect() for i in ui.kids(hold.view())]
     assert len(rows) == 6 and all((x, w, h) == (0, 294, 48) for x, _, w, h in rows)
     assert ui.nodes[ui.lookup(hold.dialog, 'list_view', 1)].rect()[3] == 4 * 48
+
+
+def test_classic_modern_frames_its_glass_toast_around_the_label(fw):
+    theme(fw, 3)
+    fw.mock('stock_paint_bg_trampoline', lambda *_: 0)
+    assert parse(fw, theme_file(b'material glass'))
+    ui = Ui(fw)
+    win = ui.window('msginfo_dialog', kind='dialog')
+    label = ui.add('hscroll_label', win, (0, 140, 375, 30))
+    ui.set_text(label, 'Saved')
+    canvas = Canvas(fw)
+    paint_bg(fw, win, canvas)
+    assert label.box == (22, 145, 331, 24) and canvas.restored()
+    assert canvas.px[187, 157] == rgba(0x191f29)
+    assert canvas.px[187, 138] != canvas.px[187, 157] and (0, 138) not in canvas.px
 
 
 def test_modern_keeps_stocks_toast(fw, ui, st, recs, mcl):

@@ -448,6 +448,18 @@ def test_a_hidden_art_hides_its_glyph_through_np_theme(fw, page):
     assert p.calls('widget_set_opacity', 'img_playstate')[-1] == 0
 
 
+@pytest.mark.parametrize('base, flag, extra, want', [
+    (COMPACT, b'playing state off', (), 0),
+    (MODERN, b'playing state off', (), 0),
+    (MINIMAL, b'playing state on', (), 255),
+    (MODERN, b'playing state on', (b'hide img_cover',), 0),
+])
+def test_playing_state_controls_glyph_opacity_without_disabling_tap(page, base, flag, extra, want):
+    p = page(flag, *extra, t=base)
+    assert p.calls('widget_set_opacity', 'img_playstate')[-1] == want
+    assert p.calls('widget_set_sensitive', 'img_playstate') == ([0] if extra else [])
+
+
 def test_the_heart_moves_before_its_fill(page):
     p = page(b'move img_fav 20 100')
     fill = [w for w in p.ui.kids[p.w['view_album']] if p.ui.names[w] == 'rate_fill']
@@ -466,6 +478,16 @@ def parents(fw, ui):
         ui.kids[ui.parent(w)].remove(w)
         add(p, w)
     return move
+
+
+@pytest.mark.parametrize('refused', ['remove', 'add'])
+def test_a_quality_label_that_cannot_leave_the_slide_stays_within_it(fw, page, ui, refused):
+    fw.mock('widget_remove_child', lambda *_: int(refused == 'remove'))
+    fw.mock('widget_add_child', lambda parent, *_: int(parent == ui.top))
+    p = page(b'move label_ipod_quality 5 320')
+    attempts = [a[0] for _, a in fw.calls('widget_add_child') if a[1] == p.w[QUALITY]]
+    assert attempts == ([] if refused == 'remove' else [p.win, p.w['view_album']])
+    assert p.box(QUALITY) == (5, 164, 165, 22)
 
 
 @pytest.mark.parametrize('layout, y, top', [(0, 150, 150), (0, 200, 240), (0, 320, 268), (32, 320, 298)])

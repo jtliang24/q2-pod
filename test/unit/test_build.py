@@ -13,6 +13,7 @@ import shutil
 import struct
 import subprocess
 import tarfile
+import zipfile
 
 import pytest
 
@@ -1501,15 +1502,16 @@ def test_compile_helper(tmp_path, monkeypatch):
             (tmp_path/'helper').write_bytes(b'linked')
     monkeypatch.setattr(build, 'run', run)
     monkeypatch.setattr(build, 'FLAGS', ['-a', '-mno-abicalls', '-b', '-G0'])
-    cat = {'lib/libc.so': b'libc', 'usr/lib/libz.so': b'libz'}.__getitem__
+    cat = {'lib/libc.so': b'libc', 'usr/lib/libz.so': b'libz', 'lib/ld-2.28.so': b'loader'}.__getitem__
     assert build.compile_helper(tmp_path, cat, 'tool', 'helper', ['lib/libc.so', 'usr/lib/libz.so']) == b'linked'
     assert (tmp_path/'libc.so').read_bytes() == b'libc' and (tmp_path/'libz.so').read_bytes() == b'libz'
+    assert (tmp_path/'ld-2.28.so').read_bytes() == b'loader'  # the stack guard's value
     objs = [tmp_path/'tool.o', tmp_path/'start.o']
-    flags = ('clang', '-a', '-b', '-mnan=2008', '-mabs=2008', '-mabicalls', '-c')
+    flags = ('clang', '-a', '-b', '-mnan=2008', '-mabs=2008', '-mabicalls', '-fstack-protector-strong', '-c')
     assert commands[:2] == [(*flags, build.ROOT/'patch/tool.c', '-o', objs[0]), (*flags, build.ROOT/'patch/start.c', '-o', objs[1])]
     assert commands[2] == ('ld.lld', '-m', 'elf32ltsmip', '-e', '__start', '--dynamic-linker', '/lib/ld-linux-mipsn8.so.1',
                            '--image-base=0x400000', '-z', 'noexecstack', '--gc-sections', '-s', '--hash-style=sysv', '--build-id=none',
-                           *objs, tmp_path/'libc.so', tmp_path/'libz.so', '-o', tmp_path/'helper')
+                           *objs, tmp_path/'libc.so', tmp_path/'libz.so', tmp_path/'ld-2.28.so', '-o', tmp_path/'helper')
 
 
 def test_assemble_commands(monkeypatch):
@@ -1593,9 +1595,10 @@ def bluealsa():
     raw = image(0x4e000, 0x400000, null=True)
     for caller, _ in build.BT_PCM_CALLERS:
         struct.pack_into('<I', raw, build.fileoff(raw, caller - 8), 0x0c10516c)  # jal io_poll_and_read_pcm, 0x4145b0
-    for address, old, _, _ in build.BT_SILENCE_SITES:
+    for address, old, *_ in build.BT_SILENCE_SITES + build.BT_SUSPEND_SITES:
         struct.pack_into('<I', raw, build.fileoff(raw, address), old)
     struct.pack_into('<I', raw, build.fileoff(raw, build.BT_SINK_DEFAULT[0]), build.BT_SINK_DEFAULT[1])
+    struct.pack_into('<I', raw, build.fileoff(raw, 0x4176e4), 0x02203025)  # AAC: move a2,s1
     struct.pack_into('<I', raw, build.fileoff(raw, 0x4176ec), 0x02403825)  # AAC: move a3,s2
     return bytes(raw)
 
@@ -1619,9 +1622,16 @@ def test_patch_bluealsa_payload(silence):
     assert header[3] == build.BT_DROP_PAYLOAD and header[6] == 5
     at, state = build.segments(out)[-1]
     assert state == (1, state[1], build.BT_SILENCE_STATE, build.BT_SILENCE_STATE, 8, 8, 6, 0x10000) and out[state[1]:] == bytes(8)
-    assert len(data) == build.BT_SILENCE - build.BT_DROP_PAYLOAD + 24 and data[-24:] == b'\x11' * 24
+    fill = build.BT_SILENCE - build.BT_DROP_PAYLOAD
+    suspend = build.BT_SUSPEND - build.BT_DROP_PAYLOAD
+    code, symbols = build.assemble('bt_suspend', build.BT_SUSPEND)
+    assert data[fill:suspend] == (b'\x11' * 24).ljust(suspend - fill, b'\0')
+    assert data[suspend:] == code
+    for address, _, name in build.BT_SUSPEND_SITES:
+        assert build.BT_SUSPEND <= symbols[name] < build.BT_SUSPEND + len(code)
+        assert build.word(out, address) == build.j(symbols[name])
     # tools/bt_drop.S, zero-padded to BT_SILENCE: the words patch_bluealsa listed before it
-    assert build.sha(data[:-24]) == 'd01ae08d18eb2ea6bf055f2ce2337573c20262ad5c204ee5667ff7a574235886'
+    assert build.sha(data[:fill]) == 'd01ae08d18eb2ea6bf055f2ce2337573c20262ad5c204ee5667ff7a574235886'
 
 
 def test_patch_bluealsa_hooks(silence):
@@ -1630,7 +1640,9 @@ def test_patch_bluealsa_hooks(silence):
     assert struct.unpack_from('<2I', out, build.fileoff(raw, build.BT_DROP)) == (build.j(build.BT_DROP_PAYLOAD), 0)
     reset = build.BT_DROP_PAYLOAD + 21 * 4
     assert struct.unpack_from('<2I', out, build.fileoff(raw, build.BT_DROP_HANDLER)) == (build.j(reset), 0)
-    assert build.word(out, 0x4176ec) == 0x00003825  # move a3,zero
+    # The AAC sender passes both elapsed-time offsets to the RTP writer on resume.
+    assert build.word(out, 0x4176e4) == build.word(raw, 0x4176e4)
+    assert build.word(out, 0x4176ec) == build.word(raw, 0x4176ec)
     expected = {0x41463c: build.j(silence['timeout']), 0x414664: build.j(silence['fill']), 0x414668: 0x00002825,
                 0x414734: build.jal(silence['read']), 0x42d07c: 0x00414780}
     for address, new in expected.items():
@@ -1647,13 +1659,6 @@ def test_patch_bluealsa_leaves_the_a2dp_sink_to_its_options(silence):
         build.patch_bluealsa(bytes(bad))
 
 
-def test_patch_bluealsa_refuses_a_changed_aac_sequence_argument(silence):
-    raw = bytearray(bluealsa())
-    struct.pack_into('<I', raw, build.fileoff(raw, 0x4176ec), 0)
-    with pytest.raises(ValueError, match=r'^0x4176ec: unexpected instruction \(Bluetooth AAC sequence\)$'):
-        build.patch_bluealsa(bytes(raw))
-
-
 def test_patch_bluealsa_refuses_a_moved_caller(silence):
     raw = bytearray(bluealsa())
     struct.pack_into('<I', raw, build.fileoff(raw, build.BT_PCM_CALLERS[3][0] - 8), 0)
@@ -1667,6 +1672,20 @@ def test_patch_bluealsa_refuses_a_moved_site(silence, site):
     struct.pack_into('<I', raw, build.fileoff(raw, build.BT_SILENCE_SITES[site][0]), 0xdead)
     with pytest.raises(ValueError, match=r'^0x\w+: unexpected instruction \(Bluetooth silence site\)$'):
         build.patch_bluealsa(bytes(raw))
+
+
+@pytest.mark.parametrize('site', build.BT_SUSPEND_SITES)
+def test_patch_bluealsa_refuses_a_moved_suspend_site(silence, site):
+    raw = bytearray(bluealsa())
+    struct.pack_into('<I', raw, build.fileoff(raw, site[0]), 0xdead)
+    with pytest.raises(ValueError, match=r'^0x\w+: unexpected instruction \(Bluetooth suspend site\)$'):
+        build.patch_bluealsa(bytes(raw))
+
+
+def test_patch_bluealsa_silence_must_fit(silence, monkeypatch):
+    monkeypatch.setattr(build, 'BT_SUSPEND', build.BT_SILENCE + 20)
+    with pytest.raises(ValueError, match='^Bluetooth silence payload too long$'):
+        build.patch_bluealsa(bluealsa())
 
 
 def test_patch_bluealsa_payload_may_fill_its_room(silence, monkeypatch):
@@ -1797,10 +1816,11 @@ def test_patch_m4b_cover_names_itself_in_a_mapping_error(monkeypatch):
         build.patch_m4b_cover(bytes(raw))
 
 
-def test_patch_id3_frames_changes_only_the_two_empty_frame_checks_and_the_pic_size(monkeypatch):
-    raw = program((1, 0x1000, 0x50000, 0x50000, 0x21000, 0x21000, 5, 0x1000), size=0x22000)
-    # The three instructions in the file, at a different offset from their loaded addresses.
-    words = [(0xe2a0, 0x0040b825, 0x24570001), (0x13d0c, 0x1040005c, 0), (0x215d4, 0x00402825, 0x2445fffc)]
+def test_patch_id3_frames_changes_only_the_two_empty_frame_checks_the_pic_size_and_the_ape_tag_s(monkeypatch):
+    raw = program((1, 0x1000, 0x50000, 0x50000, 0x4f000, 0x4f000, 5, 0x1000), size=0x50000)
+    # The seven instructions in the file, at a different offset from their loaded addresses.
+    words = [(0xe2a0, 0x0040b825, 0x24570001), (0x13d0c, 0x1040005c, 0), (0x215d4, 0x00402825, 0x2445fffc),
+             (0x4e440, 0x8f998f5c, 0x2442ffdf), (0x4e444, 0x0320f809, 0x3c0301e0), (0x4e448, 0x00408825, 0x0043102b), (0x4e44c, 0x0051102b, 0)]
     expected = raw.copy()
     for offset, old, new in words:
         struct.pack_into('<I', raw, offset, old)
@@ -1929,6 +1949,41 @@ const unsigned long h_sizes[] = {{sizeof h_zones / sizeof *h_zones, sizeof h_cit
     assert array(ctypes.c_ushort, 'h_bold', bold) == [0x20, 0x7e]
 
 
+@pytest.mark.parametrize('fault', [None, 'members', 'model'])
+def test_read_stock_streams_the_rootfs_and_keeps_the_member_metadata(tmp_path, monkeypatch, fault):
+    info = b'Other\nV1.39\n' if fault == 'model' else b'Shanling Q2\nV1.39\n'
+    files = {'firmware_v20.info': info, 'recovery-update': None,
+             'recovery-update/xImage': b'kernel', 'recovery-update/rootfs.squashfs': b'R' * 1048577}
+    if fault == 'members': del files['recovery-update/xImage']
+    tar = io.BytesIO()
+    with tarfile.open(fileobj=tar, mode='w') as t:
+        for name, data in files.items():
+            m = tarfile.TarInfo(name)
+            m.mtime = 123456
+            if data is None: m.type = tarfile.DIRTYPE
+            else: m.size = len(data)
+            t.addfile(m, io.BytesIO(data) if data is not None else None)
+    stock, sq = tmp_path/'stock.zip', tmp_path/'stock.squashfs'
+    with zipfile.ZipFile(stock, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('Q2 Firmware V1.39/update.tar', tar.getvalue())
+    monkeypatch.setattr(build, 'ZIP_SHA', hashlib.sha256(stock.read_bytes()).hexdigest())
+    read = zipfile.ZipExtFile.read
+
+    def bounded(stream, n=-1):
+        assert 0 < n <= 1 << 20
+        return read(stream, n)
+
+    monkeypatch.setattr(zipfile.ZipExtFile, 'read', bounded)
+    if fault:
+        with pytest.raises(ValueError, match='Unexpected package members' if fault == 'members' else 'Wrong model/version'):
+            build.read_stock(stock, sq)
+        return
+    members, blobs = build.read_stock(stock, sq)
+    assert [m.name for m in members] == list(files) and all(m.mtime == 123456 for m in members)
+    assert blobs == {'firmware_v20.info': info, 'recovery-update/xImage': b'kernel'}
+    assert sq.read_bytes() == files['recovery-update/rootfs.squashfs']
+
+
 @pytest.mark.parametrize('failure', ['write', 'readback', 'rename'])
 def test_an_interrupted_update_never_gets_its_final_name(tmp_path, monkeypatch, failure):
     dest = tmp_path/'update.tar'
@@ -1947,7 +2002,7 @@ def test_an_interrupted_update_never_gets_its_final_name(tmp_path, monkeypatch, 
     blobs = {'firmware_v20.info': b'Q2\n'}
     with monkeypatch.context() as fault:
         if failure == 'readback':
-            fault.setattr(pathlib.Path, 'read_bytes', fail)
+            fault.setattr('thirdparty.sha256', fail)
         if failure == 'rename':
             fault.setattr(pathlib.Path, 'replace', fail)
         with pytest.raises(OSError, match=f'^{failure}$'):

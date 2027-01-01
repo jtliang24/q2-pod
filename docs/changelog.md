@@ -1,5 +1,50 @@
 # Changelog
 
+- **2.1.6**:
+  - Opening large song lists and updating the library use less CPU time, especially for songs without CUE sheets.
+  - Scanning song durations uses less memory. If memory runs low, opening Long Songs again retries missing lengths.
+  - Saving a large queue takes fewer passes through the list. Both saving and restoring can finish with less free memory.
+  - With **Wheel Typing**, turning to the next key keeps the text cursor in place. The cursor appears to the left of the last letter you type in Arabic or Persian.
+  - After five seconds on pause, the Q2 suspends Bluetooth audio and keeps your headphones connected. Play starts a fresh stream. Short pauses and track changes keep the stream open. AAC uses the same timing as 2.1.3.
+  - A scrobble log cut short by a power loss, or saved on a computer without its last line break, no longer costs you the next listen.
+  - Leaving **Wi-Fi Transfer** on the Q2 stops uploads still in progress.
+  - In **EQ → Advanced → Presets → Save editor preset**, save **Studio**, **Spatial** or **Presets Off** with each EQ. **Keep current** leaves the DSE preset alone. The editor and shortcut now call Realistic Surround **DSE**.
+  - Under **Lock Screen → At a Glance**, **Slider** is now **Style**. Choose **Glass** for a translucent slider, larger clock and song text, and a soft shade behind the clock over a picture. **Flat** stays the default. **Off** is now **No Slider**. Your saved choice carries over.
+  - When you switch **At a Glance** to the picture or large clock, the cover and title no longer flash over it when the song changes.
+  - **At a Glance** now shows the Arabic unlock prompt with joined letters in the correct reading order.
+- **2.1.5**:
+  - **Diamond Sound Engine (DSE)**
+    - In [**Playback → DSE**](https://diamondbond.github.io/q2-pod/guide/#dse), **Presets** replaces **Room**. Choose **Presets → Off** to use **Smart Width**, **Dynamics** and **Spectral Contrast** without a room. If you had **Room** set to **Off**, it stays off.
+    - New players start with **DSE** off and **Spatial** selected. Spatial uses **Smart Width Auto**, **Dynamics Auto** and **Spectral Contrast Full range**. **Studio** is the reference setting with **Smart Width Auto**, **Dynamics Off** and **Spectral Contrast Off**.
+    - Tap **DSE** on the **DSP Panel** to compare presets. Hold it to open settings. With **Presets** set to **Off**, the tile reads **On** while DSE is active.
+    - **Smart Width Auto** keeps vocals centred. **Dynamics Auto** brings out softer drum hits and eases off on stronger ones. Spatial adds less reverb when notes already linger.
+    - **Smart Width Auto** locks the width slider but keeps your manual setting. Turning on or resuming DSE switches off **Mono Audio** and **Night Listening**.
+    - **Studio** and **Spatial** keep closely spaced notes steadier and centred vocals more even between ears. The last reflections fade out at a natural stop, and 44.1 kHz tracks retain more treble.
+    - Selecting Studio or Spatial loads its settings and keeps your manual width. If you turn **Dynamics** off in **Spatial**, it stays off when you return. Nearby bass notes and centred harmonies produce fewer extra tones.
+    - **Dynamics Auto** keeps closely spaced bass and high notes steady while preserving the attack of repeated notes, kicks and cymbal hits.
+    - **Studio** and **Spatial** keep stereo width and attack timing more consistent between 44.1 and 48 kHz. **Crossfade** keeps the −1 dBTP target when mixing DSE tracks.
+    - **Studio** and **Spatial** produce fewer extra tones when sustained notes play on opposite sides, even with strong bass overtones or wider gaps between notes.
+    - Centred vocals and instruments keep a more even level through the midrange and treble in **Studio** and **Spatial**. Spatial also smooths the upper midrange with **Spectral Contrast** on or off.
+    - **Smart Width Auto** keeps more of the backing spread in Studio when a delayed vocal plays above it.
+    - Mono tracks keep a similar playback level to stereo tracks with DSE on.
+    - A missing or damaged DSE room file no longer makes playback jump in volume.
+  - **Playback and controls**
+    - **Bluetooth AAC** keeps audio timestamps continuous across pauses to prevent silence when you resume from your earbuds.
+    - If an online song stalls after a seek, the player stays open while it waits for data. You can still stop or skip the song.
+    - In an album or **Library → Songs**, turn the wheel up from the first song to select **Play All**.
+    - From settings opened via **Quick Settings** or the **DSP Panel**, hold **Return** to go back to Now Playing or Home.
+    - Playback buttons now control the player you have open. Switching to **AirPlay** mid-crossfade keeps both songs playing without headphone effects.
+    - Changes to EQ, **Mono Audio** and **Swap L/R** sound smoother during playback.
+    - Optimised the **EQ and DSP engine** to reduce CPU use across EQ filters and live edits, peak limiting, stereo widening, Studio and Spatial, Crossfeed, Night Listening, crossfades and AirPlay.
+    - **EQ presets** can save both Auto modes. Keep your old presets and settings backup if you plan to downgrade.
+  - **Themes, apps and fixes**
+    - Card themes can adjust how much album art shows through blurred backgrounds on Now Playing, Split Home and Cover Flow.
+    - Card themes can hide the play/pause icon over album art and still let you tap the art to control playback.
+    - Glass menus and controls fit inside the rounded corners. [Dial 4](https://github.com/DiamondBond/q2-pod-themes/releases/tag/dial-4) adds six accents and a spinning album cover.
+    - The **App Store** adds [Calories](https://github.com/lampsonlnguyen/q2-calories), [Audiobookshelf](https://github.com/mkitza/q2-audiobookshelf), [YouTube Music](https://github.com/jgalvez21/q2-ytmusic) and [Charades](https://github.com/lampsonlnguyen/q2-charade).
+    - Fixed issues with setup, language downloads, app removal, Smart Wi-Fi, missing artwork, radio favourites and scrobble uploads.
+  - **Tests**
+    - Expanded coverage for playback, the library, playlists, artwork, controls, themes, settings, apps and online services.
 - **2.1.4**:
   - **Diamond Sound Engine (DSE)**
     - **Realistic Surround** and **Listening Room** have moved from **Playback → Channels** to [**Playback → DSE**](https://diamondbond.github.io/q2-pod/guide/#dse), just below **Volume**. Turn on **DSE** and choose a **Room**. You can change rooms even when DSE is off or paused.

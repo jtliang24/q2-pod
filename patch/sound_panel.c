@@ -3,6 +3,7 @@
 #include "navigation.h"
 
 enum { EQ, WIDTH, DYNAMICS, SURROUND, CELLS };
+enum { TWO_LINE_TOP = 17, THREE_LINE_TOP = 9, VALUE_OFFSET = 18 };
 static const int channels[] = { 0, POD_WIDTH_MODE, POD_DYNAMICS, POD_SURROUND };
 /* The touch targets and the painted tiles share a 12 px margin and 8 px row gaps. */
 static const rect_t places[] = {
@@ -18,25 +19,35 @@ static struct {
 } panel __attribute__((section(".scratch")));
 
 int sound_panel_page(widget_t *top) { return top && panel.dialog == top; }
+/* Stock cannot switch to a window behind an open dialog, even when a settings
+ * page covers it. The panel may already be detached and awaiting destruction. */
+int sound_panel_close(widget_t *wm) {
+    if (!panel.dialog) return 0;
+    for (unsigned i = widget_count_children(wm); i; --i)
+        if (widget_get_child(wm, i - 1) == panel.dialog)
+            return window_manager_close_window_force(wm, panel.dialog);
+    return 0;
+}
 static int front(void) {
     return panel.dialog && panel.dialog == window_manager_get_top_window(window_manager());
 }
 static rect_t panel_box(void) {
-    int h = 268;
+    int h = card_theme_glass() ? 260 : 268;
     return (rect_t){ 16, BAR_ROWS + (client_h() - h) / 2, 343, h };
 }
 
 /* A stopped player can be set up before plugging in. Only the headphone effect
  * needs a particular output. */
-enum { NORMAL, NO_HEADPHONES, MONO_AUDIO, DSD, OTHER_PLAYER };
-static int route(void) {
+enum { NORMAL, NO_HEADPHONES, MONO_AUDIO, DSD, OTHER_PLAYER, NO_ROOM };
+static int route(int starting_dse) {
     if (media_owner() != OWNER_LOCAL || media_receiving() || airplay_on()) return OTHER_PLAYER;
-    int status = mclGetPlayStatus(), mono = opt_on(0);
+    int status = mclGetPlayStatus(), mono = !starting_dse && opt_on(0);
     if (status == 2 || status == 3) {
         unsigned at, n;
         void *r = queue_now(&at, &n);
         if (r && dsd_path(P(r, REC_PATH))) return DSD;
         if (!mono && !headset_headphones()) return NO_HEADPHONES;
+        if (!mono && room_unavailable()) return NO_ROOM;
     }
     return mono ? MONO_AUDIO : NORMAL;
 }
@@ -62,7 +73,8 @@ static void ink(widget_t *w, int on, int quiet) {
     text_ink(w, 0xff000000u | rgb, INK_LABEL);
 }
 static void show(int i, const char *value, int on) {
-    int bypass = blocked(i) != 0;
+    /* The room selection still applies to the next supported track. */
+    int bypass = blocked(i) != 0 || (i == SURROUND && on && panel.route == NO_ROOM);
     widget_set_text_utf8(panel.value[i], bypass ? tr("Bypassed") : value);
     panel.active[i] = on && !bypass;
     for (unsigned k = 0; k < widget_count_children(panel.button[i]); ++k) {
@@ -75,16 +87,25 @@ static void refresh(void) {
     int room = pod_value(POD_SURROUND), width = pod_value(POD_WIDTH_MODE),
         percent = width_percent(pod_value(POD_WIDTH)), level = pod_value(POD_DYNAMICS);
     int active = surround_active(pod_value(POD_CROSSFEED), room);
-    panel.route = route();
+    panel.route = route(0);
     panel.eq = g_equalizer_flag;
     show(EQ, panel.eq ? tr("On") : tr("Off"), panel.eq);
     const char *choice = pod_value(POD_ROOM) == ROOM_DIRECT ? tr("On") : room_name();
     show(SURROUND, active ? choice : room ? tr("Paused") : tr("Off"), active);
-    show(WIDTH, width ? tr("On") : tr("Off"), width && percent > 100);
-    show(DYNAMICS, level ? tr_key(level == 1 ? "gain_low" : "gain_high") : tr("Off"), level);
+    int automatic = width == SMART_AUTO;
+    show(WIDTH, smart_width_name(width), automatic || (width && percent > 100));
+    show(DYNAMICS, dynamics_name(level), level);
     char foot[48];
     tk_snprintf(foot, sizeof foot, tr("Hold · %d%%"), percent);
-    widget_set_text_utf8(panel.percent, foot);
+    widget_set_text_utf8(panel.percent, automatic ? "" : foot);
+    /* Auto has no percentage hint, so its two lines sit level with DSE. */
+    int top = automatic ? TWO_LINE_TOP : THREE_LINE_TOP;
+    for (int k = 0; k < 2; ++k) {
+        widget_t *label = widget_get_child(panel.button[WIDTH], k);
+        int y = top + k * VALUE_OFFSET;
+        if (label && I(label, W_Y) != y)
+            widget_move_resize(label, I(label, W_X), y, I(label, W_W), I(label, W_H));
+    }
     widget_invalidate_force(panel.dialog, 0);
 }
 
@@ -119,7 +140,7 @@ void sound_panel_paint(widget_t *w, canvas_t *canvas) {
     unsigned text = panel_color(QS_COL_TEXT, flat_ink[light]);
     rect_t card = panel_box();
     if (card_theme_glass())
-        glass_panel(w, canvas, &card, 27);
+        glass_panel(w, canvas, &card, 44);
     else {
         if (!flat_dialogs() || !popup_blur(w, canvas, &card, 27))
             round_fill(canvas, &card, paper, 27);
@@ -151,27 +172,35 @@ void sound_panel_paint(widget_t *w, canvas_t *canvas) {
 
 /* The slider page may already be in use behind the panel: then this says busy. */
 static void width_slider(const char *busy) {
+    if (pod_value(POD_WIDTH_MODE) == SMART_AUTO) {
+        width_auto_notice(panel.dialog);
+        return;
+    }
     xfade_open((void *)XFADE_WIDTH, 0);
     if (front()) shortcut_notice(panel.dialog, busy);
 }
 
-/* EQ holds for its presets, Smart Width for the Stereo Width slider. */
+static int has_hold(int i) { return i == EQ || i == WIDTH || i == SURROUND; }
+static int hold_ready(void) {
+    return usable() && !st.dark && !window_manager_is_animating(window_manager());
+}
+
 static void open_held(int i) {
     panel.at = i;
     panel.used = time_now_ms();
     widget_invalidate_force(panel.dialog, 0);
     if (i == EQ)
         peq_presets(panel.dialog);
-    else
+    else if (i == WIDTH)
         width_slider(tr("Close the open slider first"));
+    else
+        playback_dse_open();
 }
 
-/* Centre normally holds for Shut Down. Only a hold on EQ or Smart Width takes it, including
- * its release, so it cannot also act on the newly opened page. */
+/* Take the release too, so it cannot act on the newly opened page. Dynamics
+ * keeps Centre's usual hold for Shut Down. */
 int sound_panel_hold(void) {
-    if (!front() || panel.at > WIDTH || !usable() || pointer_down() || st.dark ||
-        window_manager_is_animating(window_manager()))
-        return 0;
+    if (!front() || !has_hold(panel.at) || pointer_down() || !hold_ready()) return 0;
     st.centre_rim = 1;
     open_held(panel.at);
     return 1;
@@ -179,7 +208,7 @@ int sound_panel_hold(void) {
 
 static int hold_touch(void *ctx, event_t *event) {
     panel.touch = 0;
-    if (I(event, EVENT_TYPE) == EVT_POINTER_DOWN) {
+    if (I(event, EVENT_TYPE) == EVT_POINTER_DOWN && front() && hold_ready()) {
         panel.held = (int)(long)ctx;
         panel.touch = (unsigned)time_now_ms() | 1;
         panel.x = st.touch_x;
@@ -188,7 +217,7 @@ static int hold_touch(void *ctx, event_t *event) {
     return 0;
 }
 
-/* A finger or a child page suspends dismissal. Returning from either editor
+/* A finger or a child page suspends dismissal. Returning from an editor
  * starts a fresh five seconds. The idle UI loop also follows output changes. */
 void sound_panel_poll(void) {
     if (!front()) return;
@@ -196,8 +225,8 @@ void sound_panel_poll(void) {
     if (pointer_down()) {
         panel.used = now;
         /* Same ten-pixel allowance as a Quick Settings hold. */
-        if ((unsigned)(st.touch_x - panel.x + 10) > 20 ||
-            (unsigned)(st.touch_y - panel.y + 10) > 20)
+        if (panel.touch && (!hold_ready() || (unsigned)(st.touch_x - panel.x + 10) > 20 ||
+                            (unsigned)(st.touch_y - panel.y + 10) > 20))
             panel.touch = 0;
         if (panel.touch && now - panel.touch + 1 >= RATE_HOLD_MS) {
             panel.touch = 0;
@@ -217,16 +246,16 @@ void sound_panel_poll(void) {
     }
     if (now - panel.checked < 500) return;
     panel.checked = now;
-    if (panel.route != route() || panel.eq != g_equalizer_flag) refresh();
+    if (panel.route != route(0) || panel.eq != g_equalizer_flag) refresh();
 }
 
 static void activate(int i) {
     widget_t *page = panel.dialog;
     panel.at = i;
     panel.used = time_now_ms();
-    panel.route = route();
     int feed = pod_value(POD_CROSSFEED);
     int resume = i == SURROUND && !surround_active(feed, pod_value(POD_SURROUND));
+    panel.route = route(resume);
     const char *reason = blocked(i);
     if (reason)
         shortcut_notice(page, reason);
@@ -236,7 +265,8 @@ static void activate(int i) {
         shortcut_notice(page, tr("Could not save setting"));
     else if (resume && feed)
         shortcut_notice(page, tr("Crossfeed: Paused"));
-    else if (i == WIDTH && pod_value(POD_WIDTH_MODE) && width_percent(pod_value(POD_WIDTH)) <= 100)
+    else if (i == WIDTH && pod_value(POD_WIDTH_MODE) == SMART_ON &&
+             width_percent(pod_value(POD_WIDTH)) <= 100)
         width_slider(tr("Set Stereo Width above 100%"));
     sound_panel_changed();
 }
@@ -280,6 +310,7 @@ static int closed(void *ctx, event_t *event) {
 
 static int foreground(void *ctx, event_t *event) {
     if (sound_panel_page(ctx)) {
+        panel.touch = 0;
         panel.used = time_now_ms();
         refresh();
     }
@@ -339,12 +370,12 @@ void sound_panel_open(widget_t *top) {
         widget_t *b = button(card, i, &places[i]);
         if (!b) goto failed;
         widget_on(b, EVT_CLICK, tap, (void *)(long)i);
-        int y = i <= WIDTH ? 9 : 17;
+        int y = i <= WIDTH ? THREE_LINE_TOP : TWO_LINE_TOP;
         line(b, y, 19, tr(titles[i]), 16, 0);
-        panel.value[i] = line(b, y + 18, 24, "", 20, 1);
-        if (i > WIDTH) continue;
-        widget_t *foot = line(b, y + 40, 18, i == EQ ? tr("Hold for presets") : "", 14, 0);
-        if (i == WIDTH) panel.percent = foot;
+        panel.value[i] = line(b, y + VALUE_OFFSET, 24, "", 20, 1);
+        if (i == EQ) line(b, y + 40, 18, tr("Hold for presets"), 14, 0);
+        if (i == WIDTH) panel.percent = line(b, y + 40, 18, "", 14, 0);
+        if (!has_hold(i)) continue;
         widget_on(b, EVT_POINTER_DOWN, hold_touch, (void *)(long)i);
         widget_on(b, EVT_POINTER_UP_BEFORE, hold_touch, 0);
         widget_on(b, EVT_POINTER_ABORT, hold_touch, 0);
@@ -355,7 +386,6 @@ void sound_panel_open(widget_t *top) {
     panel.dialog = page;
     panel.caller = top;
     panel.at = EQ;
-    panel.touch = 0;
     foreground(page, 0);
     return;
 failed:

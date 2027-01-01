@@ -1487,13 +1487,15 @@ def test_td_named_sorts_by_name_and_no_name_first(fw):
 def test_card_songs_newest_first(fw):
     keep = []
     deques = Deques(fw)
-    rows = [record(keep, b'/m/%d' % i, kind=8 if i < 2 else 4) for i in range(3)]
+    rows = [record(keep, b'/m/%d' % i, kind=4 if i == 2 else 8) for i in range(4)]
     fw.mock('toolsLoadDirectory', lambda *_: deques[directory(fw)].extend(rows) and 0)
     def stat(version, path, info, *_):
+        if C.string_at(path) == b'/m/3':
+            return -1  # gone between listing the directory and opening the page
         C.c_uint.from_address(info + 64).value = {b'/m/0': 5, b'/m/1': 9}[C.string_at(path)]
         return 0
     fw.mock('fw___xstat', stat)
-    out = fw.fn('library_lists__card_songs', C.c_long, C.c_char_p, C.c_int)(b'/m', 0)
+    out = fw.fn('library_lists__card_songs', C.c_void_p, C.c_char_p, C.c_int, C.c_int)(b'/m', 0, 0)
     assert deques[out] == [rows[1], rows[0]]  # a row that isn't a song is left out
 
 
@@ -1846,6 +1848,33 @@ def test_stall_identifies_only_a_dac_ioctl_and_keeps_the_stack(fw, power, nr, ar
     s.wait(STALL_MS)
     note = b'DAC %s at %d ms monotonic\n' % (op, s.now) if op else b''
     assert s.record == s.expect(STALL_MS).replace(STALL_MEMORY, note + STALL_MEMORY)
+
+
+@in_fork
+def test_the_stall_thread_sleeps_between_checks_and_counts_from_its_first_wake(fw, power):
+    s = Stall(fw, power)
+    first = s.now + STALL_POLL_MS
+    expected = s.expect(STALL_MS)
+
+    def wait(us, *_):
+        if us != STALL_POLL_MS * 1000:
+            fw.child_exit(1)
+        if s.record is not None or s.now >= first + STALL_MS:
+            fw.child_exit(0 if s.now == first + STALL_MS and s.record == expected else 2)
+        s.now += STALL_POLL_MS
+
+    fw.mock('fw_usleep', wait)
+    fw.fn('system__stall_watch', C.c_void_p, C.c_void_p)(None)
+    pytest.fail('the stall thread returned')
+
+
+def test_stall_record_skips_missing_counters_and_matches_only_at_a_line_start(fw, power):
+    s = Stall(fw, power)
+    del s.files[b'/proc/meminfo']
+    s.files[b'/proc/vmstat'] = b'thread_pgmajfault 91\npgmajfault 4\nworkingset_refault 22\n'
+    s.step()
+    s.wait(STALL_MS)
+    assert s.record == s.expect(STALL_MS).replace(STALL_MEMORY, b'pgmajfault 4\n')
 
 
 def test_stall_record_at_20_and_45_s(fw, power):
@@ -2822,6 +2851,25 @@ AA = b"ifnull(nullif(albumsonger,''),songer)"
 def test_library_query_rewrites(fw, sql, want):
     query = Query(fw)
     assert query.run(b'db', sql, None, 7) == 0 and query.seen == [(want, 7)]
+
+
+@pytest.mark.parametrize('term', [b"songer like 'Unfinished", b"style = 'Blues'", b"composer like 'Bach' or year=0",
+                                  b"album like 'Blue'", b"songer like 'Abba' order by id"])
+def test_unrecognised_tag_tests_keep_the_whole_clause_outside_the_music_filter(fw, term):
+    query = Query(fw)
+    fw.var('library_music', C.c_int).value = 1
+    assert query.run(b'db', b'select * from songtable where ' + term, None, 7) == 0
+    (sent, sort), = query.seen
+    assert sent.startswith(b'select * from (select * from songtable where ')
+    assert sent.endswith(b') where ' + term) and sort == 7
+
+
+def test_library_row_numbers_keep_stocks_decimal_rules(fw):
+    number = fw.fn('ringnav_row_number', C.c_int, C.c_char_p)
+    for text, value in [(None, 0), (b'', 0), (b'000007', 7), (b'0', 0), (b'\t-42', -42),
+                        (b'+8', 8), (b'12/13', 12), (b'unknown', 0), (b'-2147483648', -2147483648),
+                        (b'2147483639', 2147483639), (b'2147483647', 2147483647)]:
+        assert number(text) == value
 
 
 def test_library_query_of_no_sql_passes(fw):

@@ -916,6 +916,14 @@ def test_a_ratings_list_closes_with_its_page(fw, ui, song, st):
     assert 'Loved' in ui.shown(ui.top())
 
 
+def test_a_ratings_list_already_open_is_not_opened_again(fw, ui, song):
+    Rated(fw, ui, song)
+    call(fw, 'rated_open', 4)
+    page = ui.top()
+    call(fw, 'rated_open', 1)
+    assert ui.windows == [page] and 'All Rated' in ui.shown(page)
+
+
 def shuffle_rated(fw, ui, library, held, close=False):
     """rated_hold's pass for list held (Top Rated, Loved, All Rated, Disliked), the Ratings menu open (or closed
     since the hold): test_nav_hold.py holds the menu's rows."""
@@ -1016,6 +1024,23 @@ def test_no_rated_artists_says_so(fw, ui):
     assert ui.toasts == ['No rated artists yet'] and len(ui.windows) == 1
 
 
+@pytest.mark.parametrize('broken', ['table', 'database', 'library'])
+def test_rated_artists_that_cannot_be_listed_say_none_are_rated(fw, ui, broken):
+    """The table unreadable, the database failing after its rows, or the only rated artist gone from the library."""
+    artist = fw.fn('artist_id', C.c_uint, C.c_char_p)(b'Gone' if broken == 'library' else b'Queen')
+    files = Files(fw, {'/mnt/data/ringnav-artist-ratings': ratings((artist, 4))})
+    db = ArtistDb(fw)
+    if broken == 'table':
+        files.fail_open = 5  # EIO
+    elif broken == 'database':
+        def corrupt(*args):  # the rows, then SQLITE_CORRUPT
+            db.run(*args)
+            return 0 if db.asked[-1].startswith('PRAGMA') else 11
+        fw.mock('sqlite3_exec', corrupt)
+    call(fw, 'rated_artists')
+    assert ui.toasts == ['No rated artists yet'] and not ui.windows
+
+
 @pytest.mark.parametrize('artist_type, want', [
     (0, [('Wings', HEART * 5), ('abba', HEART * 3 + NO_HEART * 2), ('Queen', HEART * 3 + NO_HEART * 2)]),
     (1, [('abba', HEART * 3 + NO_HEART * 2), ('Queen', HEART * 3 + NO_HEART * 2)]),  # Wings is under Paul McCartney
@@ -1046,6 +1071,20 @@ def test_a_rated_artists_row_opens_its_artist_page(fw, ui):
     assert seen == [(b'localmusic/artistinfo_page', 0xf004, b'Queen')]
 
 
+def test_a_rated_artists_row_waits_while_an_artist_page_is_open(fw, ui):
+    Files(fw)
+    ArtistDb(fw)
+    rate_artists(fw, (b'Queen', 4))
+    call(fw, 'rated_artists')
+    windows = {b'artistinfo_page'}  # the open ones navigator_window_is_exist finds
+    fw.mock('navigator_window_is_exist', lambda name, *_: C.string_at(name) in windows)
+    ui.click(ui.top(), 0)
+    assert not ui.went
+    windows.clear()
+    ui.click(ui.top(), 0)
+    assert ui.went == ['localmusic/artistinfo_page']
+
+
 def test_rated_artists_give_the_wheel_the_row_pitch_past_512(fw, ui):
     """A page of more than ROWS_MAX rows gives the wheel their pitch, for it to go by; the rows it collects end at 512."""
     Files(fw)
@@ -1059,6 +1098,19 @@ def test_rated_artists_give_the_wheel_the_row_pitch_past_512(fw, ui):
     view, rows = ui.view(page), ui.rows(page)
     assert [name for name, _ in rows] == [name.decode() for name in names]
     assert ui.props[view, '_ringnav_pitch'] * len(names) == ui.props[view, 'virtual_h']
+
+
+def test_rated_artists_release_the_rows_when_the_window_cannot_open(fw, ui):
+    Files(fw)
+    ArtistDb(fw)
+    rate_artists(fw, (b'Queen', 4))
+    fw.mock('window_create', lambda *_: 0)
+    call(fw, 'rated_artists')
+    assert not ui.windows and not ui.toasts
+    fw.mock('window_create', lambda p, x, y, w, h, *_: ui.new('window_create', p, x, y, w, h))
+    rate_artists(fw, (b'Queen', 0), (b'Wings', 2))
+    call(fw, 'rated_artists')
+    assert ui.captions(ui.top()) == ['Wings']
 
 
 def test_rated_artists_close_with_their_page(fw, ui, library):
@@ -1736,6 +1788,15 @@ def test_a_short_press_opens_nothing(fw, ui, song, mcl):
     assert heart.picker() is None and not fw.calls('pointer_event_init')
 
 
+def test_a_streamed_track_opens_no_picker(fw, ui, song, mcl):
+    """Neither from the queue menu's Rate nor from a held heart, whose press then isn't aborted."""
+    heart = Heart(fw, ui, song, mcl, fav=True)
+    mcl.type = 0x2000  # a stream's queue
+    assert fw.fn('rate_open', C.c_int)() == 0
+    heart.hold()
+    assert heart.picker() is None and not fw.calls('pointer_event_init')
+
+
 def test_the_wheel_moves_the_rating_and_return_leaves_it(fw, ui, song, mcl):
     heart = Heart(fw, ui, song, mcl, kept=3)
     heart.hold()
@@ -1805,6 +1866,15 @@ def test_the_release_of_the_hold_that_opened_the_picker_picks_nothing(fw, ui, so
     assert ui.handler(hearts_[1], EVT_CLICK)() == STOP and heart.kept() == 3  # one press, one tap
 
 
+def test_a_picker_opened_without_a_hold_takes_a_tap_at_once(fw, ui, song, mcl):
+    """The queue menu's Rate (rate_open): no finger is down on the heart, so there is no release to wait out."""
+    fw.mock('time_now_ms', lambda *_: 100)  # within RATE_SETTLE_MS of 0, what rate_at is with no hold
+    heart = Heart(fw, ui, song, mcl, kept=1)
+    assert fw.fn('rate_open', C.c_int)() == 1
+    assert heart.tap(ui.kids[heart.panel()][2]) == STOP
+    assert heart.kept() == 2 and heart.picker() is None
+
+
 def test_a_tap_on_the_rating_it_has_takes_it_away(fw, ui, song, mcl):
     heart = Heart(fw, ui, song, mcl, kept=3)
     heart.hold()
@@ -1821,14 +1891,14 @@ def test_the_picker_is_made_once_per_window(fw, ui, song, mcl):
     assert len(ui.kids[heart.win]) == made and heart.picker() == ('1 of 5', hearts(1))
 
 
-def test_classic_s_picker_counts_hearts_and_a_tap_outside_leaves_it(fw, ui, song, mcl):
-    Config(fw, THEME=b'1')
+@pytest.mark.parametrize('light, half', [(b'0', 'd'), (b'1', 'l')], ids=['dark', 'light'])
+def test_classic_s_picker_counts_hearts_and_a_tap_outside_leaves_it(fw, ui, song, mcl, light, half):
+    Config(fw, THEME=b'1', LIGHT=light)
     heart = Heart(fw, ui, song, mcl, kept=1)
     heart.hold()
     caption, images = heart.picker()
-    on, off = images[0], images[1]  # Classic's own lit and unlit heart
-    assert caption == '1 Heart' and images == hearts(1, on, off) and on != off
-    assert not {on, off} & {'play_fav', 'play_unfav'}  # not Now Playing's
+    on, off = f'classic_light_heart_on_{half}', f'classic_light_heart_off_{half}'  # Classic's own, not Now Playing's
+    assert caption == '1 Heart' and images == hearts(1, on, off)
     heart.key(KEY_NEXT)
     assert heart.picker() == ('2 Hearts', hearts(2, on, off))
     out = ui.lookup(heart.win, 'rate_out', 0)
@@ -1927,6 +1997,22 @@ def test_a_tap_is_stock_s_toggle_and_forgets_the_kept_hearts(fw, ui, song, mcl):
     ui.handler(heart.heart, EVT_CLICK)(C.addressof(event))
     assert list(log[:2]) == [Heart.CTX, C.addressof(event)]
     assert heart.kept() == 0 and heart.copy_due() and heart.badge() is None
+
+
+@in_fork
+def test_a_tap_on_a_tidal_track_s_heart_is_stock_s_and_leaves_the_kept_rating_alone(fw, ui, song, mcl):
+    """Not a card app's song (app_fav -1), so stock's toggle; a stream has no rating here to forget."""
+    heart = Heart(fw, ui, song, mcl, kept=3)  # the record's path has hearts kept: they stay
+    fw.mock('tk_str_start_with', lambda s, p, *_: C.string_at(s).startswith(C.string_at(p)))
+    log = (C.c_long * 3)()
+    stock_stub(FAV_CLICK, 0, log)
+    tidal_id = C.create_string_buffer(b'12345678')
+    C.c_void_p.from_address(heart.track + O['REC_TIDAL_ID']).value = C.addressof(tidal_id)
+    mcl.type = 0xf1
+    event = C.create_string_buffer(0x40)
+    assert ui.handler(heart.heart, EVT_CLICK)(C.addressof(event)) == 0
+    assert list(log[:2]) == [Heart.CTX, C.addressof(event)]
+    assert heart.kept() == 3 and ui.image[heart.heart] == 'play_unfav' and not ui.toasts
 
 
 @in_fork
@@ -2506,6 +2592,50 @@ def test_an_open_downloads_page_follows_the_song_or_clear_when_a_save_finishes(f
         assert card.paths(queue)[at] == b'/mnt/mmc/.tidal/6-HIGH Song 6.m4a'
 
 
+@pytest.mark.parametrize('wait', ['another window in front', 'the window manager animating', 'the centre timer',
+                                  'a gliding list', 'a library scan'])
+def test_a_completed_save_waits_for_whatever_holds_the_list_then_replaces_it(fw, ui, song, st, stock_bytes, wait):
+    """The rows stay while another window is in front, the window manager animates, the centre timer runs, the list
+    glides or the library scans; when that ends, the same save replaces them."""
+    card = Card(fw, ui, song, TIDAL_SONGS)
+    newest = '/mnt/mmc/.tidal/222-HI_RES New One.flac'
+    del card.files[newest]
+    call(fw, 'tidal_downloads')
+    page = ui.top()
+    view = ui.view(page)
+    ui.props[view, '_ringnav_index'] = 1
+    before = [DOWNLOAD_ALL, 'Middle', 'Old One', 'Clear All Downloads…']
+    after = [DOWNLOAD_ALL, 'New One', 'Middle', 'Old One', 'Clear All Downloads…']
+    card.files[newest] = b'new'
+    fw.var('tidal_revision', C.c_uint).value += 1
+    if wait == 'a library scan':
+        C.c_int.from_address(stock_bytes(O['SCAN_THREAD'])).value = 1
+        done = C.c_int.from_address(stock_bytes(O['SCAN_DONE']))
+
+    def hold(on):
+        if wait == 'another window in front':
+            if on:
+                ui.new('window_create', 0, 0, 0, 0, 0)
+            else:
+                ui.close(ui.top())
+        elif wait == 'the window manager animating':
+            fw.mock('window_manager_is_animating', lambda *_: int(on))
+        elif wait == 'the centre timer':
+            st('center_timer').value = 7 if on else 0
+        elif wait == 'a gliding list':
+            C.c_void_p.from_address(view + O['VIEW_ANIMATOR']).value = 0x1234 if on else None
+        else:
+            done.value = int(not on)
+
+    refresh = fw.fn('tidal_refresh', None)
+    hold(True)
+    refresh()
+    assert ui.view(page) == view and ui.captions(page) == before
+    hold(False)
+    refresh()
+    assert ui.view(page) != view and ui.captions(page) == after
+
+
 class TestDownloadRefresh(faults.NoRoom):
     @pytest.mark.parametrize('failure', ['allocation', 'stat', 'missing folder'])
     def test_a_failed_refresh_keeps_the_rows_until_a_retry_of_the_same_save(self, fw, ui, song, failure):
@@ -2580,6 +2710,35 @@ def test_tidal_downloads_by_title_puts_the_queue_in_the_same_order(fw, ui, song)
     ui.click(page, 3)
     (queue, at, cls), = ui.played
     assert card.paths(queue) == files and at == 2 and cls == LIBRARY
+
+
+@pytest.mark.parametrize('names, shown', [
+    (['10-HIGH Zed - Hold.m4a', '20-HIGH a-ha - Hold.m4a'], ['a-ha - Hold', 'Zed - Hold']),
+    (['222-HIGH Echo.m4a', '111-HIGH Echo.m4a'], ['Echo', 'Echo'])], ids=['titles tie', 'displayed names tie'])
+def test_tidal_downloads_by_title_breaks_a_tie_by_displayed_name_then_by_file(fw, ui, song, names, shown):
+    """Songs of one title go by their displayed names (the file's, less its id and quality); those alike too, by
+    their file names. Each pair is listed and dated the other way round: not listing order, not newest first."""
+    Config(fw, TIDALTITLE=b'1')
+    files = [f'{TIDAL_DIR}/{n}'.encode() for n in names]
+    card = Card(fw, ui, song, dict(zip(files, [200, 100])))
+    call(fw, 'tidal_downloads')
+    page = ui.top()
+    assert ui.captions(page) == [DOWNLOAD_ALL, *shown, 'Clear All Downloads…']
+    ui.click(page, 1)
+    (queue, at, cls), = ui.played
+    assert card.paths(queue) == files[::-1] and at == 0 and cls == LIBRARY
+
+
+def test_a_first_open_leaves_out_a_download_it_cannot_stat_and_lists_the_rest(fw, ui, song):
+    old, unreadable, middle = TIDAL_SONGS  # a readable file on each side of the failure in the directory
+    card = Card(fw, ui, song, TIDAL_SONGS)
+    fw.mock('fw___xstat', lambda v, p, i, *_: -1 if C.string_at(p) == unreadable else card.stat(v, p, i))
+    call(fw, 'tidal_downloads')
+    page = ui.top()
+    assert ui.captions(page) == [DOWNLOAD_ALL, 'Middle', 'Old One', 'Clear All Downloads…']
+    ui.click(page, 2)
+    (queue, at, cls), = ui.played
+    assert card.paths(queue) == [middle, old] and at == 1 and cls == LIBRARY
 
 
 def test_a_download_gone_from_the_card_does_not_play(fw, ui, song):
@@ -3564,8 +3723,12 @@ def test_credits_before_tips_in_about_opens_one_page_of_thanks(fw, ui):
     button = ui.kids[ui.kids[view][-2]][0]
     assert ui.handler(button, EVT_CLICK)() == 0
     assert [t for t in ui.text.values() if 'Frankie' in t] == [CREDITS]
+    first = ui.top()
     ui.handler(button, EVT_CLICK)()  # again while it is open: no second page
-    assert [t for t in ui.text.values() if 'Frankie' in t] == [CREDITS]
+    assert ui.top() == first and [t for t in ui.text.values() if 'Frankie' in t] == [CREDITS]
+    ui.close(first)
+    assert ui.handler(button, EVT_CLICK)() == 0
+    assert ui.top() != first and ui.name[ui.top()] == 'credits_page' and CREDITS in ui.shown(ui.top())
 
 
 def test_tips_last_in_about_opens_setup_s_tips_alone(fw, ui):
@@ -3856,6 +4019,28 @@ def test_a_decade_closes_and_opens_again(fw, ui):
     ui.close(page)
     ui.click(ui.top(), 1)
     assert len(ui.rows(ui.top())) == 5
+
+
+class TestEraMemory(faults.NoRoom):
+    @pytest.mark.parametrize('fail', [b'Grey', b'Band', b'/m/red/1.flac', b'window'])
+    def test_an_incomplete_decade_releases_the_copies_and_can_be_opened_again(self, fw, ui, fail):
+        EraDb(fw, decades=[(b'1990', b'3')], albums=ERA_ALBUMS)
+        call(fw, 'era_menu')
+        page, held = ui.top(), faults.held(fw)
+        if fail == b'window':
+            fw.mock('window_create', lambda *_: 0)
+        else:
+            faults.arm(fw, strdup_of=fail)
+        ui.click(page, 0)
+        assert ui.windows == [page] and faults.held(fw) == held
+        if fail == b'window':
+            assert not ui.toasts
+            fw.mock('window_create', lambda p, x, y, w, h, *_: ui.new('window_create', p, x, y, w, h))
+        else:
+            assert faults.failed(fw) and ui.toasts == ['Era unavailable']
+            faults.arm(fw)
+        ui.click(page, 0)
+        assert ui.captions(ui.top()) == ['Play All', 'Shuffle', 'Blue', 'Grey', 'Red']
 
 
 # a decade whose albums query fails says 'Era unavailable', as the decade list does, rather than opening an empty page

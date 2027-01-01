@@ -1480,8 +1480,10 @@ static void home_width(widget_t *w, int outer, int inner, int x, int end, int de
     }
     widget_move_resize(w, I(w, W_X), y, depth < 2 ? outer : inner, depth ? I(w, W_H) : BOTTOM - top);
 #else
+    int y = I(w, W_Y);
     if (!depth) {
         int mark = card_theme_home_mark();
+        y = theme()->home_top;
         if (mark == HOME_MARK_CHEVRON || mark == HOME_MARK_NONE) {
             if (x > 18) x = 18;
             if (mark == HOME_MARK_CHEVRON && end < 22) end = 22;
@@ -1490,8 +1492,18 @@ static void home_width(widget_t *w, int outer, int inner, int x, int end, int de
         } else if (mark == HOME_MARK_DOT && x < 39) {
             x = 39;
         }
+        /* home_list already caps the list and its scroll view at eight rows. */
+        if (compact_glass()) {
+            y = GLASS_MENU_TOP;
+            if (outer == HOME_SPLIT_W) {
+                /* Keep one column across palette changes. With the label's 2 px margins,
+                 * 125 px fit from x 36, leaving 4 px before the chevron at x 165. */
+                x = GLASS_MENU_TEXT - 2;
+                end = 24;
+            } else if (x < GLASS_MENU_TEXT)
+                x = GLASS_MENU_TEXT;
+        }
     }
-    int y = depth ? I(w, W_Y) : theme()->home_top;
     if (depth == 2 && P(w, W_PARENT) == home.view) {
         y = home.content;
         if (widget_get_visible(w)) home.content += I(w, W_H);

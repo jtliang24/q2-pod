@@ -600,7 +600,7 @@ def row_guards(path, stock, payload):
         library.extend(range(start - (68 if columns[0] else 60), release + 8, 4))
     for at in (0x50a98c, 0x50abb8):
         library.extend(range(at, at + 44, 4))  # both ways into the album row
-    rejects(build.patch_library_rows, library)
+    rejects(build.patch_library_rows, library, payload)
     # Folder view's name copy follows the loop back. Check every skipped instruction too.
     covers = []
     for size, _, field, _, _, back, _ in build.COVER_ROWS:
@@ -1303,6 +1303,8 @@ def validate_assets(directory):
     from build import MPRIS
     publisher = read('rootfs.squashfs', MPRIS)
     assert sha(publisher) == manifest['q2mpris_sha256'] and publisher[:4] == b'\x7fELF'
+    for name in ('q2video', 'q2boot', 'q2startup', 'q2mpris', *(['q2remote'] if manifest['dev'] else [])):  # the stack guard
+        assert re.search(r' UND __stack_chk_fail\b', run('readelf', '--dyn-syms', '-W', directory/name)), name
     assert read('rootfs.squashfs', S90PLAY) == expected_start
     assert read('rootfs.squashfs', S11LOGO) == read('stock.squashfs', S11LOGO).replace(*LOGO_HOOK)  # the card's logo, if saved
     # Card apps without root (build.py APP_UID): q2mount, executable, from the mdev script and USB storage's end, and
@@ -1310,6 +1312,10 @@ def validate_assets(directory):
     from build import SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD, PASSWD_HOOK, GROUP, GROUP_HOOK, Q2MOUNT, Q2MOUNT_SH, CARD_MOUNT_FMT, CARD_MOUNT_LINE
     assert read('rootfs.squashfs', SD_MOUNT) == read('stock.squashfs', SD_MOUNT).replace(*SD_MOUNT_HOOK)
     assert read('rootfs.squashfs', WIFI_CONNECT) == read('stock.squashfs', WIFI_CONNECT).replace(*WPA_HOOK)
+    from build import THTTPD_CONF, THTTPD_HOOK
+    conf = read('rootfs.squashfs', THTTPD_CONF)  # the transfer page's server: 16 requests at once, no log in RAM
+    assert conf == read('stock.squashfs', THTTPD_CONF).replace(*THTTPD_HOOK)
+    assert {b'cgilimit=16', b'logfile=/dev/null'} <= set(conf.split(b'\n')) and conf.count(b'logfile=') == 1
     for path, hook in ((PASSWD, PASSWD_HOOK), (GROUP, GROUP_HOOK)):  # APP_UID in audio for bluealsa's dbus policy
         assert read('rootfs.squashfs', path) == read('stock.squashfs', path).replace(*hook)
     from build import Q2WLAN, Q2WLAN_SH
@@ -1317,6 +1323,10 @@ def validate_assets(directory):
         assert read('rootfs.squashfs', path) == script
         mode = next(l for l in run('unsquashfs', '-lls', directory/'rootfs.squashfs', path).splitlines() if l.endswith('/'+path)).split()[0]
         assert mode.startswith('-rwx') and mode[9] == 'x', mode
+    # No file of the image makes its caller root: stock's busybox was the one that did
+    raised = [[l.split()[-1] for l in run('unsquashfs', '-lls', directory/image).splitlines() if 's' in l.split(' ')[0].lower()[1:]]
+              for image in ('stock.squashfs', 'rootfs.squashfs')]
+    assert raised == [['squashfs-root/bin/busybox'], []], raised
     assert demo[fileoff(demo, CARD_MOUNT_FMT):][:20] == CARD_MOUNT_LINE[1]
     assert read('rootfs.squashfs', BLUEALSA2) == read('stock.squashfs', BLUEALSA2).replace(*BT_KEEPALIVE)  # keep-alive 5 s, Receive Audio
     daemon = read('stock.squashfs', BLUETOOTHD)  # a connection the other side opens: 30 s to 1 s
@@ -1332,14 +1342,14 @@ def validate_assets(directory):
     assert changed[BLUEALSA_APLAY] == dict(original_sha256=sha(old), sha256=sha(new))
     for card, address in ((0, 0x7879f0), (1, 0x7879cc)):  # bt_usb_output(0) for the jacks, (1) for USB
         assert demo.startswith(f'bluealsa-aplay -D plug:hw:{card} %s &\0'.encode(), fileoff(demo, address))
-    # bluealsa: the A2DP Sink default, AAC packet numbering, the two DROP jumps, the silence sites and payload.
-    from build import BT_AAC_SEQUENCE, BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, BT_SINK_DEFAULT, patch_bluealsa
+    # Limit changes to the A2DP sink default, DROP, skip silence, pause handling and the payload.
+    from build import BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, BT_SINK_DEFAULT, BT_SUSPEND_SITES, patch_bluealsa
     old, new = read('stock.squashfs', BLUEALSA), read('rootfs.squashfs', BLUEALSA)
     # PT_NOTE's header on: the payload's two LOADs, the headers between moved up one
     header = next(o for o, p in segments(old) if p[0] == 4)
     allowed = set(range(header, segments(old)[-1][0]+32))
-    for address, size in ((BT_DROP, 8), (BT_DROP_HANDLER, 8), (BT_SINK_DEFAULT[0], 4), (BT_AAC_SEQUENCE[0], 4),
-                          *((a, 4) for a, *_ in BT_SILENCE_SITES)):
+    sites = BT_SILENCE_SITES + BT_SUSPEND_SITES
+    for address, size in ((BT_DROP, 8), (BT_DROP_HANDLER, 8), (BT_SINK_DEFAULT[0], 4), *((a, 4) for a, *_ in sites)):
         off = fileoff(old, address)
         allowed.update(range(off, off+size))
     bare = zero_pdr(old, BLUEALSA)
@@ -1422,6 +1432,11 @@ def validate_assets(directory):
         off = fileoff(stock, address)
         assert struct.unpack_from('<I', stock, off)[0] == 0x0320f809
         assert struct.unpack_from('<I', demo, off)[0] == jal(payload_symbols['ringnav_card_umount'])
+    # The transfer page's close (system, jalr $25, its killall of thttpd in $a0) is system.c's, which ends its uploads too.
+    from build import TRANSFER_CLOSE
+    off = fileoff(stock, TRANSFER_CLOSE)
+    assert struct.unpack_from('<I', stock, off)[0] == 0x0320f809
+    assert struct.unpack_from('<I', demo, off)[0] == jal(payload_symbols['ringnav_transfer_close'])
     # The stream thread's copy of a Tidal URL (strcpy, jalr $25) is tidal.c's, which bounds it.
     off = fileoff(stock, TIDAL_URL_COPY)
     assert struct.unpack_from('<I', stock, off)[0] == 0x0320f809
@@ -1438,6 +1453,11 @@ def validate_assets(directory):
         off = fileoff(stock, address)
         assert struct.unpack_from('<I', stock, off)[0] == 0x0320f809
         assert struct.unpack_from('<I', demo, off)[0] == jal(payload_symbols[name])
+    # The stack guard: each file that has it checks it, in the payload's own words
+    from build import GUARDED
+    from peq import UI_SOURCES
+    bare = [n for n in GUARDED if '__stack_chk_fail' not in run('readelf', '-sW', directory/(f'{n}.o' if n in UI_SOURCES else f'{n[:-2]}.o'))]
+    assert not bare and {'__stack_chk_guard', '__stack_chk_fail', 'guarded_main'} <= set(payload_symbols), bare
     # The encoder thread's ts_read call goes through ringnav_ts_read (playback.c wheel_sample).
     off = fileoff(stock, WHEEL_TS_READ[0])
     assert struct.unpack_from('<I', stock, off)[0] == WHEEL_TS_READ[1]
@@ -1448,19 +1468,26 @@ def validate_assets(directory):
     # the DSF, DFF and ISO checks' stop stores, now hooks, and the preload's publish, its failure
     # stores, moved to its exit, and the cold path's clear of the same word; the forced EOF's store, now a hook;
     # the stores of the stop on the thread's other paths, the close handlers, the preload's open;
-    # the FLAC seek's gate exit, no-sync scan and near-the-end steps, and the software mixer.
+    # the FLAC seek's gate exit, empty probe, no-sync scan and near-the-end steps, the software mixer and the network waits and retries.
+    from peq import STREAM_HOOKS, STREAM_WORDS
     from peq import MIXER_VOLUME, MIXER_WORDS, PCM16, PCM16_SCALE, VOLUME_FLOAT
-    from peq import VBR_SCAN, EQ_RATE_GATES, MQA_OFF, ID3_CALLS, PAUSE_WAIT, CMD_DONE, IDLE_WAIT, MP3_ALLOC, MP3_FILTER, MP3_CLOSE, MP3_READ, MP3_FILL, USB_BUFFER, DAC_RELEASE, PROBE_STOP, EXIT_HOLD, PRELOAD_PUBLISH, PRELOAD_FAILED, PRELOAD_FAIL_STORES, COLD_CLEAR, FORCED_EOF, STOP_SITES, STOP_STORES, STOP_NOPS, STOP_FILL, PRELOAD_CLOSE, FLAC_GATE, SEEK_NOSYNC, SEEK_WORDS, FLAC_META_EOF, MEDIA_INFO_NULL
+    from peq import VBR_SCAN, EQ_RATE_GATES, MQA_OFF, ID3_CALLS, PAUSE_WAIT, CMD_DONE, IDLE_WAIT, MP3_ALLOC, MP3_FILTER, MP3_CLOSE, MP3_READ, MP3_FILL, USB_BUFFER, DAC_RELEASE, PROBE_STOP, EXIT_HOLD, PRELOAD_PUBLISH, PRELOAD_FAILED, PRELOAD_FAIL_STORES, COLD_CLEAR, FORCED_EOF, STOP_SITES, STOP_STORES, STOP_NOPS, STOP_FILL, PRELOAD_CLOSE, FLAC_GATE, SEEK_PACKET, SEEK_NOSYNC, SEEK_WORDS, FLAC_META_EOF, MEDIA_INFO_NULL
     old, new = read('stock.squashfs', 'usr/bin/hciplayer'), read('rootfs.squashfs', 'usr/bin/hciplayer')
     off = fileoff(old, VBR_SCAN)
-    words = (*EQ_RATE_GATES, *MIXER_WORDS, VOLUME_FLOAT, PCM16_SCALE, MQA_OFF, *USB_BUFFER, *PRELOAD_FAIL_STORES, *STOP_NOPS, *SEEK_WORDS, *FLAC_META_EOF, *MEDIA_INFO_NULL)
-    gates = [fileoff(old, a) for a in (*(a for a, _, _ in (*words, *DAC_RELEASE, *PROBE_STOP, *STOP_SITES, *STOP_STORES, STOP_FILL, *PRELOAD_CLOSE, FORCED_EOF, EXIT_HOLD, PRELOAD_PUBLISH, PRELOAD_FAILED, COLD_CLEAR, FLAC_GATE, SEEK_NOSYNC)), *ID3_CALLS, MP3_ALLOC, MP3_FILTER, MP3_READ,
+    words = (*STREAM_WORDS, *EQ_RATE_GATES, *MIXER_WORDS, VOLUME_FLOAT, PCM16_SCALE, MQA_OFF, *USB_BUFFER, *PRELOAD_FAIL_STORES, *STOP_NOPS, *SEEK_WORDS, *FLAC_META_EOF, *MEDIA_INFO_NULL)
+    gates = [fileoff(old, a) for a in (*(a for a, _, _ in (*words, *STREAM_HOOKS, *DAC_RELEASE, *PROBE_STOP, *STOP_SITES, *STOP_STORES, STOP_FILL, *PRELOAD_CLOSE, FORCED_EOF, EXIT_HOLD, PRELOAD_PUBLISH, PRELOAD_FAILED, COLD_CLEAR, FLAC_GATE, SEEK_PACKET, SEEK_NOSYNC)), *ID3_CALLS, MP3_ALLOC, MP3_FILTER, MP3_READ,
                                        IDLE_WAIT[0], PAUSE_WAIT[0], CMD_DONE[0], MIXER_VOLUME[0], PCM16[0])]
     # The FLAC fast paths (tools/peq.py flac_words, on by default) patch hciplayer's sync calls and LPC/output pointers.
     from peq import flac_words
     ps = symbols(directory/'peq'/'peq.elf')
     flac = flac_words(True, ps)
     gates += [fileoff(old, a) for a, _, _ in flac]
+    # The entry's lui and addiu of main, now guarded_main's, whose object is one that has the stack guard.
+    from peq import MAIN_HI, MAIN_LO
+    gates += [fileoff(old, a) for a, _ in (MAIN_HI, MAIN_LO)]
+    hi, lo = (struct.unpack_from('<I', new, fileoff(old, a))[0] for a, _ in (MAIN_HI, MAIN_LO))
+    assert (hi >> 16, lo >> 16) == (0x3c04, 0x2484) and (hi << 16) + ((lo & 0xffff ^ 0x8000) - 0x8000) & 0xffffffff == ps['guarded_main']
+    assert '__stack_chk_fail' in run('readelf', '-sW', directory/'peq/peq_player.c.o')
     # Lossy gapless: the window's room and the kept edit list.
     from peq import LAVF_PRIV, MOV_EDITS
     gates += [fileoff(old, a) for a, _, _ in (LAVF_PRIV, MOV_EDITS)]
@@ -1476,8 +1503,8 @@ def validate_assets(directory):
                            (MP3_ALLOC, jal(ps['mp3_private_alloc'])),
                            (MP3_FILTER, jal(ps['mp3_filter_entry'])), (MP3_CLOSE, ps['mp3_close']),
                            (MP3_FILL, ps['mp3_fill']),
-                           *((a, jal(ps[name])) for a, _, name in DAC_RELEASE),
-                           *((a, j(ps[name])) for a, _, name in (*PROBE_STOP, STOP_FILL, *PRELOAD_CLOSE, PRELOAD_PUBLISH, FLAC_GATE, SEEK_NOSYNC)),
+                           *((a, jal(ps[name])) for a, _, name in (*STREAM_HOOKS, *DAC_RELEASE)),
+                           *((a, j(ps[name])) for a, _, name in (*PROBE_STOP, STOP_FILL, *PRELOAD_CLOSE, PRELOAD_PUBLISH, FLAC_GATE, SEEK_PACKET, SEEK_NOSYNC)),
                            *((a, jal(ps[name])) for a, _, name in (*STOP_SITES, *STOP_STORES, FORCED_EOF, EXIT_HOLD, PRELOAD_FAILED, COLD_CLEAR))):
         assert struct.unpack_from('<I', new, fileoff(old, address))[0] == value
     # Include every excluded UI screen and saved-preference defaults in byte parity checks.

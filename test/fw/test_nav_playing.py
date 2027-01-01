@@ -10,6 +10,7 @@ import pytest
 import host
 import art as tools_art  # tools/, on the path host.py set: the art's own sizes
 from conftest import NAVIGATION_SOURCE, O, Config, Deques, Files, Externpic, ask_cover, channels_low_first, in_fork, m1_only, rgba, ui_name
+from test_nav_loop import keys, stock_bytes  # noqa: F401 (fixtures)
 from test_nav_painters import bright
 from test_card_theme import ct, ct_fields  # noqa: F401 (fixtures)
 
@@ -386,6 +387,24 @@ def test_status_bar_shows_a_card_app_s_icon_left_of_wifi(fw, st, ui):
     assert ui.lookup(bar.row, 'img_addon', 0) == icon and ui.shown[icon] == 0  # made once, hidden
 
 
+def test_the_app_icon_reflows_with_wifi_and_the_icons_new_width(fw, st, ui):
+    theme(fw, st)
+    bar = Bar(fw, ui)
+    card_app_icon(fw)
+    bar.sync()
+    icon = ui.lookup(bar.row, 'img_addon', 0)
+    x, _, w, h = ui.box(icon)
+    wx, wy, ww, wh = ui.box(bar.wifi)
+    sync = fw.fn('bar_addon_sync', None, C.c_int)
+    ui.place(bar.wifi, wx, wy + 2, ww, wh)
+    for width in (w, w - 2):
+        card_app_icon(fw, width)
+        before = len(fw.calls('widget_layout_children'))
+        sync(1)
+        assert ui.box(icon) == (x, wy + 2, width, h)
+        assert fw.calls('widget_layout_children')[before][1][0] == bar.row
+
+
 def card_app_icon(fw, w=16):
     """addon.c's table: an app running whose status file names a w px bar icon."""
     from test_addon import ap
@@ -422,6 +441,38 @@ def test_a_card_app_s_bar_icon_shows_only_where_the_row_has_room(fw, st, ui, t, 
     card_app_icon(fw)
     bar.sync()
     assert card_app_shown(ui, bar) == shown and st.batt_mode == kept
+
+
+@pytest.mark.parametrize('change', ['look', 'width'])
+def test_a_card_app_s_bar_icon_follows_wifi_and_reflows_the_row_only_on_change(fw, st, ui, change):
+    theme(fw, st)
+    bar = Bar(fw, ui)
+    card_app_icon(fw)
+    bar.sync()
+    icon = ui.lookup(bar.row, 'img_addon', 0)
+    ui.place(icon, 10, *ui.box(icon)[1:])  # the row laid it out left of Wi-Fi
+    x, y, w, h = ui.box(icon)
+    assert y == ui.box(bar.wifi)[1] == MINIMAL['bar_wifi_dy'] and w == 16
+
+    def layouts():
+        return sum(a[0] == bar.row for _, a in fw.calls('widget_layout_children'))
+
+    if change == 'look':
+        theme(fw, st, STATUSBAR=3)  # Classic's look on Minimal moves Wi-Fi
+        assert y != CLASSIC['bar_wifi_dy']
+        y = CLASSIC['bar_wifi_dy']
+    else:
+        w = 24
+        card_app_icon(fw, w)
+    before = layouts()
+    bar.sync()
+    assert ui.box(bar.wifi)[1] == y and ui.box(icon) == (x, y, w, h)
+    after = layouts()
+    assert after > before  # changing the look can also resize the battery
+    if change == 'width':
+        assert after == before + 1
+    bar.sync()
+    assert ui.box(icon) == (x, y, w, h) and layouts() == after
 
 
 def slot_width(ui, bar):
@@ -832,6 +883,15 @@ def test_percent_inside_centres_bold_digits_over_the_charge_level(fw, st, ui, li
     (nx, ny, nw, nh, nub_color), tip = canvas.rects[-2:]
     assert nx == x + w + 1 and abs(2 * ny + nh - (2 * y + h)) <= 1 and nub_color == edge
     assert nw == 1 and tip == (nx + 1, ny + 1, 1, nh - 2, edge)
+
+
+@pytest.mark.parametrize('level', [0, 100])
+def test_an_empty_or_full_battery_paints_the_digits_once(fw, st, ui, level):
+    theme(fw, st, BATTERY=3)
+    canvas = Paint(fw, ui, Bar(fw, ui))(f'{level}%')
+    (digits, body, face, _, clip), = canvas.texts
+    assert digits == str(level) and clip == body and face == (b'bold', 13)
+    assert canvas.clip == (0, 0, 375, 320)
 
 
 def test_no_lcd_paints_nothing(fw, st, ui):
@@ -2047,7 +2107,7 @@ def test_a_second_paused_scrub_left_with_return_keeps_its_own_target(fw, ui, mcl
         now.key(KEY_NEXT)
     to = now.value()
     assert to > first
-    fw.fn('np_cancel', None)()  # Return
+    assert fw.fn('navigation__page_release', C.c_int, C.c_uint)(O['KEY_RETURN']) == STOP and not st.scrub
     assert [s[1] for s in now.seeks()] == [first, to] and now.value() == to
     assert len(ui.due('settle_poll')) == 1 and fw.calls('playing_timer_start') == []
 
@@ -2739,6 +2799,15 @@ def test_a_scrub_s_ticks_on_the_lyrics_page_move_its_target_and_no_lyrics(fw, ui
     assert tick(KEY_NEXT) == 1
 
 
+@pytest.mark.parametrize('key, step', [(KEY_NEXT, 1), (KEY_PREV, -1)])
+def test_a_wheel_key_on_lyrics_moves_one_line_and_leaves_playback_alone(fw, keys, ui, mcl, st, key, step):
+    theme(fw, st, CLASSIC)
+    lyr = Lyrics(fw, ui, mcl, st, sec=35)
+    home = lyr.settle()
+    assert keys(key) == STOP
+    assert lyr.settle() == home + step * SLOT and st.lyric_held == 1 and not lyr.seeks()
+
+
 def test_a_small_turn_only_nudges_and_springs_back_still_following(fw, ui, mcl, st, wheel):
     theme(fw, st, CLASSIC)
     lyr = Lyrics(fw, ui, mcl, st, sec=35)
@@ -3237,7 +3306,7 @@ def clears_glass(x, y, w, h):
     return h <= 320 and not (dx > 0 and dy > 0 and dx * dx + dy * dy > r * r)
 
 
-@pytest.mark.parametrize('size', [(400, 200), (200, 400), (500, 500), (300, 299)])
+@pytest.mark.parametrize('size', [(400, 200), (200, 400), (500, 500), (300, 299), (400, 100), (100, 400)])
 def test_the_art_is_the_largest_box_of_its_covers_shape_that_clears_the_glass(fw, ui, mcl, st, size):
     theme(fw, st, CLASSIC)
     big = Big(fw, ui, mcl, st, image=b'cover.jpg', sizes={b'cover.jpg': size})
@@ -3258,13 +3327,25 @@ def test_the_art_is_the_largest_box_of_its_covers_shape_that_clears_the_glass(fw
     assert ui.invalidated(big.win) == [big.win] and st.bc_repaint == 0
 
 
-@pytest.mark.parametrize('image, sizes', [(b'default_bigcover', {}), (b'cover.jpg', {b'cover.jpg': (500, 100)}),
-                                          (b'cover.jpg', {b'cover.jpg': None})])
+@pytest.mark.parametrize('image, sizes', [(b'default_bigcover', {}), (b'', {})] + [
+    (b'cover.jpg', {b'cover.jpg': size}) for size in
+    (None, (401, 100), (100, 401), (0, 300), (300, 0), (65536, 32768), (32768, 65536))])
 def test_a_placeholder_a_cover_past_4_to_1_or_one_that_wont_load_is_square(fw, ui, mcl, st, image, sizes):
     theme(fw, st, CLASSIC)
     big = Big(fw, ui, mcl, st, image=image, sizes=sizes)
     x, y, w, h = big.fit()
     assert w == h and clears_glass(x, y, w, h)
+
+
+@pytest.mark.parametrize('missing', ['img', 'title', 'shade'])
+def test_full_screen_art_waits_for_all_three_widgets_before_resizing(fw, ui, mcl, st, missing):
+    theme(fw, st, CLASSIC)
+    big = Big(fw, ui, mcl, st, image=b'cover.jpg', sizes={b'cover.jpg': (400, 200)})
+    if missing == 'img':
+        ui.kids[big.win].remove(big.img)
+    else:
+        st.ref('bc', int(missing == 'shade')).value = None
+    assert big.fit() == (27, 0, 320, 320) and not big.canvas.loaded and not ui.due('bc_repaint')
 
 
 def test_the_box_is_fitted_once_until_the_track_or_image_changes(fw, ui, mcl, st):
@@ -3276,6 +3357,10 @@ def test_the_box_is_fitted_once_until_the_track_or_image_changes(fw, ui, mcl, st
     big.fit()
     assert len(fw.calls('fw_deque_at')) == before + 1
     assert len(big.canvas.loaded) == loads and len(fw.calls('widget_move_resize')) == moves
+    box = ui.box(big.img)
+    for width, height in [(box[2] - 1, box[3]), (box[2], box[3] - 1)]:
+        ui.resize(big.img, width, height)
+        assert big.fit() == box and len(big.canvas.loaded) == loads  # a relayout reuses the shape
     big.ui.set_str(big.img, b'image', b'other.jpg')
     big.fit()
     assert big.canvas.loaded[-1] == b'other.jpg' and ui.box(big.img)[2] == ui.box(big.img)[3]
@@ -3291,15 +3376,17 @@ def test_a_missing_image_name_restores_the_square_without_loading(fw, ui, mcl, s
     assert w == h and big.canvas.loaded == [b'cover.jpg']
 
 
-def test_the_players_file_waits_until_it_is_this_tracks_cover(fw, ui, mcl, st):
+@pytest.mark.parametrize('kind, name', [(1, b'coverpic'), (2, b'externpic'), (4, b'externpic')])
+def test_the_players_file_waits_until_it_is_this_tracks_cover(fw, ui, mcl, st, kind, name):
     theme(fw, st, CLASSIC)
-    big = Big(fw, ui, mcl, st, image=b'file:///tmp/coverpic.jpg', sizes={b'file:///tmp/coverpic.jpg': (400, 200)})
+    image = b'file:///tmp/' + name + b'.jpg'
+    big = Big(fw, ui, mcl, st, image=image, sizes={image: (400, 200)})
     x, y, w, h = big.fit()
     assert big.canvas.loaded == [] and w == h  # the last track's file: not decoded, the square
     fw.var('fw_ctx_g_lastcover_url', C.c_char * 1024).value = big.now.paths[2].value
-    fw.var('g_playcover_type', C.c_ubyte).value = 1
+    fw.var('g_playcover_type', C.c_ubyte).value = kind
     x, y, w, h = big.fit()
-    assert big.canvas.loaded == [b'file:///tmp/coverpic.jpg'] and w > h
+    assert big.canvas.loaded == [image] and w > h
 
 
 # A card app's URL queue (np_art's test): a paint between the song change and its cover's request decodes the last

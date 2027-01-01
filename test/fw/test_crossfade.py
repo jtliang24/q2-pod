@@ -41,6 +41,10 @@ class Config:
         C.memmove(out, v + b'\0', len(v) + 1)
 
 
+class Feed(C.Structure):
+    _fields_ = [('value', C.c_int), ('unavailable', C.c_int)]
+
+
 class Shared:
     """The ints in tmpfs demo shares with hciplayer: made under `.tmp`, written whole, mapped and renamed
     into place. files: each renamed path's mapped cell, which reads as the file's zero until written; renamed:
@@ -55,7 +59,8 @@ class Shared:
 
     def open(self, path, *_):
         fd = 10 + len(self.made)
-        self.made[fd] = (C.string_at(path).decode(), C.c_int(0))
+        name = C.string_at(path).decode()
+        self.made[fd] = (name, Feed() if name == '/tmp/q2crossfeed.tmp' else C.c_int(0))
         return fd
 
     def rename(self, old, new, *_):
@@ -214,10 +219,10 @@ def test_a_fade_an_earlier_demo_left_is_gone_before_the_player_can_map_it(fw, fa
     assert fade.fade(1) == 7000 and len(fade.shared.renamed) == 1  # this demo's, the one the player will map
 
 
-@pytest.mark.parametrize('path', [MONO, SWAP])
-def test_a_mono_or_swap_an_earlier_demo_left_is_gone_before_the_player_can_map_it(fw, fade, path):
-    """The player keeps the first file it maps, so an old one left Mono Audio and Swap L/R doing nothing."""
-    fade.shared.files[path] = C.c_int(0)
+@pytest.mark.parametrize('path', [MONO, SWAP, '/tmp/q2crossfeed', '/tmp/q2nightlisten'])
+def test_old_effect_settings_are_gone_before_the_player_can_map_them(fw, fade, path):
+    """The player keeps the first file it maps until the next track."""
+    fade.shared.files[path] = C.c_int(1)
     fw.fn('xfade_boot', None)()
     assert path not in fade.shared.files
 

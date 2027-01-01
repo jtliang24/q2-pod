@@ -7,9 +7,11 @@
  * do not misrepresent their origin.
  *
  * "Contains the Diamond Sound Engine (DSE) by Diamond Bond,
- * https://github.com/DiamondBond/q2-pod" */
+ * https://github.com/DiamondBond/libdse" */
 
-/* Modified for the DSE Spatial and Studio front and reflection paths.
+/* Modified for Spatial and Studio room responses, adaptive Dynamics, live delay changes,
+ * 44.1 kHz conversion, recovery from missing rooms, natural endings and clean room input.
+ * Keep plain width slides on the frames rendered by the room. Preview crossfaded peaks.
  * Split the long response into blocks so we can use the whole recording
  * without waiting for future samples. No allocation or file access in steady playback. */
 #include "peq.h"
@@ -82,7 +84,7 @@ static const float half_352[] = {
 
 enum {
     HIGH_BLOCK = BLOCK * 2,
-    BATCH = 32, /* stereo frames, two per MSA register */
+    BATCH = MIX_BATCH, /* stereo frames, two per MSA register */
     WING = sizeof half_88 / sizeof *half_88,
     LEVELS = 3,
     MAX_FACTOR = 1 << LEVELS,
@@ -100,7 +102,7 @@ typedef struct {
 } __attribute__((aligned(8))) high_rate;
 
 enum {
-    PEAK_DELAY = 4 * BATCH,
+    PEAK_DELAY = MIX_AHEAD,
     WING2 = sizeof half_176 / sizeof(float),
     WING4 = sizeof half_352 / sizeof(float),
     PEAK_LAG = (8 * WING + 4 * WING2 + 2 * WING4 + 7) / 8
@@ -111,12 +113,12 @@ typedef struct {
     struct {
         float level[4], curve[4];
     } bound[PEAK_DELAY / BATCH];
-    float prev[4], goal, from, recent;
-    int hold, cold;
+    float prev[4], from;
+    peak_window peaks;
+    int cold;
     unsigned at;
 } true_peak;
-static const float x_ceiling = .89125094f; /* 10^(-1/20), -1 dBTP */
-static const float dse_gain = .5012f;      /* 6 dB headroom, including Room Off */
+static const float dse_gain = .5012f; /* 6 dB headroom, including Room Off */
 
 /* Check the interleaved floats too. The two rooms have identical headers. */
 typedef struct {
@@ -125,9 +127,9 @@ typedef struct {
 } room_file;
 static const room_file files[ROOM_LIMIT][2] = {
     [ROOM_SPATIAL] = { { PEQ_ROOT "/etc/spatial-48000.wav", 0x9d428656 },
-                       { PEQ_ROOT "/etc/spatial-room-48000.wav", 0xf12b79c5 } },
+                       { PEQ_ROOT "/etc/spatial-room-48000.wav", 0x697a9015 } },
     [ROOM_STUDIO] = { { PEQ_ROOT "/etc/studio-48000.wav", 0xab176a08 },
-                      { PEQ_ROOT "/etc/studio-room-48000.wav", 0x3759ffd6 } },
+                      { PEQ_ROOT "/etc/studio-room-48000.wav", 0x480a794d } },
 };
 
 struct surround {
@@ -359,7 +361,9 @@ static void prepare(struct surround *s) {
             double a = cos(step), b = sin(step), r = 1, i = 0;
             for (unsigned j = 0; j < 4 * n; ++j) {
                 group *w = &s->phase[n + 3 * (j / 4) + k - 1];
-                w->re[j % 4] = (float)r;
+                /* Give a quarter turn an exact zero. Multiplying the
+                 * accumulated roundoff by a fading bin can underflow. */
+                w->re[j % 4] = k * j == 4 * n ? 0 : (float)r;
                 w->im[j % 4] = (float)i;
                 double next = a * r - b * i;
                 i = b * r + a * i;
@@ -436,12 +440,10 @@ static int load(struct surround *s, int fd, int rate, unsigned expected, bank *r
         memcmp(header + 9, "fact", 4) || header[10] != 4 || header[11] != frames)
         return 0;
     /* The histories are contiguous and empty until the first audio block. */
-    float *source = 0, *kernel = 0;
+    float *source = 0;
     if (recorded != (unsigned)rate) {
         source = (void *)s->front.history;
         if (!read_taps(fd, source, frames, &checksum) || checksum != expected) return 0;
-        kernel = source + 4 * frames;
-        spatial_kernel(kernel);
     }
     /* The same recording has more samples to add up at 48 kHz, 0.74 dB louder. Match the
      * quieter 44.1 kHz. 6 dB below that, the limiter has next to nothing to do even in loud
@@ -456,7 +458,7 @@ static int load(struct surround *s, int fd, int rate, unsigned expected, bank *r
         unsigned n = frames < BLOCK ? frames : BLOCK;
         float *raw = s->samples;
         if (source)
-            spatial_convert(source, kernel, raw, length - frames, n, source_frames);
+            spatial_convert(source, s->spatial->kernel, raw, length - frames, n, source_frames);
         else if (!read_taps(fd, raw, n, &checksum))
             return 0;
         if (n < BLOCK) memset(raw + 4 * n, 0, 16 * (BLOCK - n));
@@ -489,7 +491,7 @@ struct surround *room_prepare(int key) {
     /* One short partition for the front, five blocks for the room with
      * the first split in four. Resample in the empty histories at 44.1 kHz. */
     enum { LATE = (ROOM_BLOCKS - 1) * BINS, TOTAL = (1 + SPLIT) * SHORT_BINS + LATE };
-    _Static_assert(TOTAL * sizeof(pair) >= (4 * ROOM_BLOCKS * BLOCK + LOBE + 1) * sizeof(float),
+    _Static_assert(TOTAL * sizeof(pair) >= 4 * ROOM_BLOCKS * BLOCK * sizeof(float),
                    "room resampling workspace");
     unsigned factor = native / rate, high = high_bytes(factor);
     unsigned banks = direct ? 0 : TOTAL * (sizeof(response) + sizeof(pair));
@@ -505,6 +507,7 @@ struct surround *room_prepare(int key) {
     prepare(s);
     if (factor > 1) high_reset(s, rate);
     if (direct) return s;
+    if (rate == 44100) spatial_kernel(x->kernel);
     response *h = (void *)(x + 1);
     pair *history = (void *)(h + TOTAL);
     s->front.h = h;
@@ -525,17 +528,25 @@ struct surround *room_prepare(int key) {
         free(s);
         return 0;
     }
+    if (rate == 44100) {
+        memset(x->kernel, 0, sizeof x->kernel);
+        x->stream.skip = PRE / HOP;
+    }
     return s;
 }
 
 static void clean(float *in, const float *a, unsigned n) {
-    /* Clear NaNs and infinities before they can poison the whole response. */
+    /* A finite EQ tail can still underflow when multiplied by an FFT
+     * or sample-rate filter coefficient. Flush below -217 dBFS. */
+    const float floor = 0x1p-36f;
     unsigned i = 0;
     for (; i + 4 <= 2 * n; i += 4) {
         words v = (words)LOAD(a + i);
-        STORE(in + i, (four)(v & ((v & 0x7f800000) != 0x7f800000)));
+        four finite = (four)(v & ((v & 0x7f800000) != 0x7f800000));
+        STORE(in + i, spatial_flush(finite, floor));
     }
-    for (; i < 2 * n; ++i) in[i] = __builtin_isfinite(a[i]) ? a[i] : 0;
+    for (; i < 2 * n; ++i)
+        in[i] = __builtin_isfinite(a[i]) && __builtin_fabsf(a[i]) >= floor ? a[i] : 0;
 }
 
 static void clear(bank *b) {
@@ -596,7 +607,20 @@ static void spatial_block(struct surround *s, unsigned at) {
         return;
     }
     convolve(s, &s->front, s->input + 2 * at, r->ready, EARLY);
-    convolve(s, &x->early, r->side + 2 * at, r->wet_early, EARLY);
+    float *send = r->side + 2 * at;
+    pair *history = x->early.history + x->early.next * SHORT_BINS;
+    convolve(s, &x->early, send, r->wet_early, EARLY);
+    /* Keep the first 512 taps intact. For the remaining reflections,
+     * scale this input in both histories before it is used again.
+     * A change in level cannot cut off an echo already on its way. */
+    if (r->scene.trim > 1e-6f) {
+        four gain = (four){ 0 } + (1 - r->scene.trim);
+        for (unsigned i = 0; i < SHORT_BINS; ++i) {
+            pack(&history[i].l, spatial_scale(unpack(&history[i].l), gain));
+            pack(&history[i].r, spatial_scale(unpack(&history[i].r), gain));
+        }
+        for (unsigned i = 0; i < 2 * EARLY; i += 4) STORE(send + i, LOAD(send + i) * gain);
+    }
     for (unsigned i = 0; i < 2 * EARLY; i += 4) {
         four v = LOAD(r->ready + i);
         v += LOAD(r->wet_early + i) + LOAD(r->wet_late + 2 * at + i);
@@ -655,6 +679,9 @@ static float *reduce_rate(halfband *restrict f, const float *restrict x, unsigne
         STORE(f->odd + 4 * k + 2 * i, __builtin_shufflevector(u, v, 0, 1, 4, 5));
         STORE(f->even + 2 * k + 2 * i, __builtin_shufflevector(u, v, 2, 3, 6, 7));
     }
+    /* Discarded lanes still multiply the previous expansion's scratch
+     * samples. A short final group must not carry them to underflow. */
+    if (n % BATCH) memset(f->odd + 4 * k + 2 * n, 0, 8 * (BATCH - n % BATCH));
     interpolate(f->coeff, k, f->odd + 2, lo, n);
     for (unsigned i = 0; i < n; i += 2)
         STORE(lo + 2 * i, (LOAD(f->even + 2 * i) + LOAD(lo + 2 * i)) * 0.5f);
@@ -675,6 +702,7 @@ static void expand(const float *coeff, unsigned k, const float *low, float *v, f
 }
 
 static void expand_rate(halfband *restrict f, float *restrict x, unsigned n) {
+    if (n % BATCH) memset(f->low + 4 * f->k + 2 * n, 0, 8 * (BATCH - n % BATCH));
     expand(f->coeff, f->k, f->low, f->odd + 4 * f->k, x, n);
     memmove(f->low, f->low + 2 * n, 16 * f->k);
 }
@@ -711,6 +739,7 @@ static void high_run(struct surround *s, const float *a, unsigned n) {
         float *p = in + 2 * (h->pending + 1) - 2 * s->factor;
         for (unsigned i = h->levels; i--;) p = reduce_rate(&stages[i], p, count << i);
         room(s, p, p, count);
+        clean(p, p, count); /* The last reflection can be tiny before interpolation. */
         for (unsigned i = 0; i < h->levels; ++i) {
             float *out = s->samples + 2 * h->pending;
             if (i + 1 < h->levels) {
@@ -793,15 +822,27 @@ static void oversample(true_peak *p, const float *x, float *hi) {
     memmove(p->quad, p->quad + 8 * BATCH, 16 * WING4);
 }
 
-static float measure_peak(true_peak *p) {
-    if (quiet_block(p)) {
+static float measure_peak(true_peak *p, int mix) {
+    if (!mix && quiet_block(p)) {
         p->cold = 1;
         return 0;
     }
     float hi[16 * BATCH + 4];
     const float *x = p->audio + 2 * (PEAK_DELAY - 2 * WING);
     /* One previous batch supplies all the 2x and 4x history. */
-    if (p->cold) oversample(p, x - 2 * BATCH, hi);
+    four seam = { 0 };
+    if (p->cold) {
+        oversample(p, x - 2 * BATCH, hi);
+        if (mix && p->cold == 1) {
+            /* The previous read may have ended between the two
+             * samples of a crest. Recheck that interval with real PCM. */
+            for (unsigned k = 16 * BATCH - 14; k < 16 * BATCH + 2; k += 4) {
+                four level = MAGNITUDE(LOAD(hi + k));
+                four slope = MAGNITUDE(LOAD(hi + k - 2) - LOAD(hi + k + 2));
+                seam = MAX4(seam, level + .13f * slope);
+            }
+        }
+    }
     p->cold = 0;
     oversample(p, x, hi);
     /* Reconstruction filters disagree most near Nyquist. Estimate the local
@@ -822,7 +863,7 @@ static float measure_peak(true_peak *p) {
         }
     }
     for (int j = 0; j < STEPS; ++j) edge = MAX4(edge, MAGNITUDE(sum[j]));
-    four top = { 0 };
+    four top = seam;
     /* Allow for that uncertainty between samples, up to 15%. The weights
      * are sin(pi * phase / 8), starting one phase after a native sample. */
     static const float weight[4][4] = { { .382683f, .382683f, .707107f, .707107f },
@@ -849,52 +890,154 @@ static float measure_peak(true_peak *p) {
     return peak;
 }
 
+/* A flat extension of a steady tone rings at a decoder boundary.
+ * When eight frames follow a sinusoid, continue it in the detector
+ * only. This works in either direction, including at the first read. */
+static void mix_edge(float *tail, const float *last, int step, int frames) {
+    /* x[n-1] + x[n+1] = 2 cos(w) x[n]. Avoid zero crossings and
+     * nearly repeated roots, where extrapolation is ill-conditioned. */
+    const float *p = last - step;
+    if (__builtin_fabsf(*p) < __builtin_fabsf(p[-step])) p -= step;
+    float size = __builtin_fabsf(*p);
+    float c = size > .01f ? (p[-step] + p[step]) / *p : 2;
+    if (__builtin_fabsf(c) < 1.99f) {
+        int i;
+        for (i = 1; i < 7; ++i) {
+            const float *x = last - step * i;
+            if (__builtin_fabsf(x[-step] + x[step] - c * *x) >= .002f * size) break;
+        }
+        if (i == 7) {
+            float u = last[-step], v = *last;
+            for (i = 0; i < frames; ++i) {
+                tail[step * i] = c * v - u;
+                u = v, v = tail[step * i];
+            }
+            return;
+        }
+    }
+    for (int i = 0; i < frames; ++i) tail[i * step] = *last;
+}
+
+static true_peak mix_meter;
+
+/* Crossfade already has the mixed samples in hand. Centre the same 8x
+ * detector on the next batch without delaying playback or allocating
+ * a room. Keep the original, unattenuated history across decoder reads. */
+float mix_peak(const float *a, unsigned frames, int nch, int start) {
+    enum { PAST = PEAK_DELAY - PEAK_LAG, AHEAD = BATCH + PEAK_LAG };
+    float *next = mix_meter.audio + 2 * PAST;
+    unsigned n = frames < AHEAD ? frames : AHEAD;
+    if (nch == 2)
+        memcpy(next, a, 2 * n * sizeof(float));
+    else
+        for (unsigned i = 0; i < n; ++i) next[2 * i] = next[2 * i + 1] = a[i];
+    if (start) {
+        for (int c = 0; c < 2; ++c) {
+            if (n >= 8)
+                mix_edge(next + c - 2, next + c, -2, PAST);
+            else
+                for (int i = 1; i <= PAST; ++i) next[c - 2 * i] = next[c];
+        }
+        mix_meter.cold = 2; /* no real previous interval to recheck */
+    }
+    if (n < AHEAD) {
+        float *tail = next + 2 * n;
+        mix_edge(tail, tail - 2, 2, AHEAD - n);
+        mix_edge(tail + 1, tail - 1, 2, AHEAD - n);
+    }
+    /* A flat or slowly rising mix already has its crest at the samples.
+     * Let the per-frame limiter follow it without stepping ahead. */
+    unsigned i = 0;
+    while (i < 2 * n && __builtin_fabsf(next[i] - (next - 2)[i]) < .0001f) ++i;
+    float top = i < 2 * n ? measure_peak(&mix_meter, 1) : 0;
+    mix_meter.cold = n < AHEAD || i == 2 * n;
+    unsigned done = n < BATCH ? n : BATCH;
+    memmove(mix_meter.audio, mix_meter.audio + 2 * done, 2 * PAST * sizeof(float));
+    return top;
+}
+
 static void next_peak(true_peak *p, int fade) {
-    float peak = measure_peak(p);
+    float peak = measure_peak(p, 0);
     if (peak < x_ceiling) peak = x_ceiling;
     memmove(p->audio, p->audio + 2 * BATCH, 8 * PEAK_DELAY);
-    /* Hold through bass cycles before the common 100 ms release.
-     * Track the next highest peak too, so a quieter sustained note
-     * can take over without a dip at a zero crossing. */
-    p->from = p->goal;
-    if (peak > p->recent) p->recent = peak;
-    if (peak >= p->goal || p->hold <= 0) {
-        p->goal = p->recent;
-        p->recent = 0;
-        p->hold = fade * 5 / 2;
-    } else
-        p->hold -= BATCH;
+    p->from = p->peaks.goal;
+    window_peak(&p->peaks, peak, fade * 5 / 2, BATCH);
 }
 
-static inline float preview_at(const true_peak *p, unsigned i) {
-    return p->from + (p->goal - p->from) * ((float)(i + 1) / BATCH);
+static inline float preview_at(const true_peak *p, unsigned i, float cut) {
+    float goal = p->peaks.goal, from = p->from, t = (float)(i + 1) / BATCH;
+    if (goal <= from || goal * (1 - cut) <= x_ceiling) return from + (goal - from) * t;
+    /* A linear peak ramp can take most of a deep cut on the first frame.
+     * Ramp the linked gain instead. Start at the effective ceiling and
+     * soften the onset in proportion to the gain lost. */
+    if (i + 1 == BATCH) return goal;
+    if (from * (1 - cut) < x_ceiling) from = x_ceiling / (1 - cut);
+    float drop = 1 - from / goal;
+    t -= drop * t * (1 - t) * (1 - t);
+    return from / (1 - drop * t);
 }
 
-/* Queue the mixed ears together. The detector lags by 48 + 9/2 + 5/4 frames.
+/* Queue both ears of the room together. The detector lags by 48 + 9/2 + 5/4 frames.
  * 128 frames leave a full batch to lower the gain before its earliest peak,
  * even on single-frame reads. */
-static float anticipate(true_peak *p, float *a, int wet, int fade) {
+static float anticipate(true_peak *p, float *a, int fade, float cut) {
     unsigned i = p->at;
     if (!i) next_peak(p, fade);
     p->audio[2 * (PEAK_DELAY + i)] = a[0];
     p->audio[2 * (PEAK_DELAY + i) + 1] = a[1];
-    /* Ease between the two timings while a room fades in or out. The first
-     * delayed frame must already have arrived when the slide starts. */
-    float *old = p->audio + 2 * i;
-    float preview = preview_at(p, i);
-    int quarter = fade / 4;
-    if (wet >= PEAK_DELAY + quarter) {
-        a[0] = old[0];
-        a[1] = old[1];
-    } else if (wet > PEAK_DELAY) {
-        float w = (float)(wet - PEAK_DELAY) / quarter;
-        a[0] += (old[0] - a[0]) * w;
-        a[1] += (old[1] - a[1]) * w;
-        preview *= w;
-    } else
-        preview = 0; /* release the held gain before the last dry frame */
+    a[0] = p->audio[2 * i];
+    a[1] = p->audio[2 * i + 1];
     p->at = (i + 1) % BATCH;
-    return preview;
+    return preview_at(p, i, cut);
+}
+
+/* The next mixed read is not available yet. Take its first samples
+ * from the incoming room's delay line. Only the trailing edge of the
+ * detector needs extrapolation. Leave the live gain and queue alone. */
+int room_preview(const stereo_dsp *d, float *a) {
+    int fade = d->feed.rate / 50;
+    if (!d->room || d->room->wet != fade || d->dip) return 0;
+    true_peak p = d->room->detector;
+    const float *end = p.audio + 2 * ((p.at ? p.at : BATCH) + PEAK_DELAY);
+    mix_edge(a, end - 2, 2, MIX_AHEAD);
+    mix_edge(a + 1, end - 1, 2, MIX_AHEAD);
+    xfeed_dsp feed = d->feed;
+    stereo_output out = { .cut = d->cut };
+    for (unsigned i = 0; i < MIX_AHEAD; ++i, a += 2) {
+        float preview = anticipate(&p, a, fade, d->cut);
+        stereo_limit(&feed, &out, a, 0, 0, 0, x_ceiling, preview);
+    }
+    return 1;
+}
+
+/* Approach the next crest over the preceding batch. With an active
+ * room we can span a short read. Without the queued audio, take the
+ * last partial batch now and measure the next one when it arrives. */
+float mix_advance(const float *a, unsigned frames, const float *ahead, float cut, int start,
+                  unsigned *batch) {
+    true_peak *p = &mix_meter;
+    unsigned left = frames;
+    if (start) p->at = 0;
+    unsigned i = p->at;
+    if (!i) {
+        float joined[2 * MIX_AHEAD];
+        if (ahead && frames < MIX_AHEAD) {
+            memcpy(joined, a, 8 * frames);
+            memcpy(joined + 2 * frames, ahead, 8 * (MIX_AHEAD - frames));
+            a = joined;
+            frames = MIX_AHEAD;
+        }
+        float prev = p->peaks.goal;
+        if (start || prev < 0) prev = mix_peak(a, frames, 2, start);
+        p->from = prev;
+        p->peaks.goal = frames > BATCH ? mix_peak(a + 2 * BATCH, frames - BATCH, 2, 0) : -1;
+        if (!ahead && frames <= BATCH) i = BATCH - frames;
+    }
+    /* Only a rising overload needs a new demand on every frame. */
+    int rising = p->peaks.goal > p->from && p->peaks.goal * (1 - cut) > x_ceiling;
+    *batch = rising ? 1 : left < BATCH - i ? left : BATCH - i;
+    p->at = (i + *batch) % BATCH;
+    return rising ? preview_at(p, i, cut) : p->from;
 }
 
 static inline int above_limit(four l, four r, float ceiling) {
@@ -920,15 +1063,15 @@ static void limit_batch(struct surround *s, xfeed_dsp *d, stereo_output *out, fl
         STORE(p->audio + 2 * PEAK_DELAY + i, v);
         top = MAX4(top, MAGNITUDE(LOAD(p->audio + i)));
     }
-    float demand = p->goal * ((1 - out->cut) / x_ceiling);
-    if (p->from == p->goal && (!d->peak || demand - 1 >= d->peak) &&
-        !above_limit(top, top, p->goal)) {
+    float goal = p->peaks.goal;
+    float demand = goal * ((1 - out->cut) / x_ceiling);
+    if (p->from == goal && (!d->peak || demand - 1 >= d->peak) && !above_limit(top, top, goal)) {
         float gain =
-            p->goal <= x_ceiling && !d->peak ? 1 : peak_gain(&d->peak, demand, d->release, 0);
+            goal <= x_ceiling && !d->peak ? 1 : peak_gain(&d->peak, demand, d->release, 0, 0);
         for (unsigned i = 0; i < 2 * BATCH; i += 4) STORE(a + i, LOAD(p->audio + i) * gain);
     } else {
         for (unsigned i = 0; i < BATCH; ++i) {
-            float preview = preview_at(p, i);
+            float preview = preview_at(p, i, out->cut);
             a[0] = p->audio[2 * i];
             a[1] = p->audio[2 * i + 1];
             stereo_limit(d, out, a, 0, 0, 0, x_ceiling, preview);
@@ -943,7 +1086,7 @@ static unsigned arrival(const struct surround *s, int rate) {
 }
 
 static void reset_room(struct surround *s, int rate, int live) {
-    s->detector = (true_peak){ .goal = x_ceiling };
+    s->detector = (true_peak){ .peaks.goal = x_ceiling };
     /* Each echo would repeat a mid-wave cut as a tick. Ease in the room's
      * own input over the first quarter of a live switch. */
     s->soft = live ? rate / 200 : 0;
@@ -967,13 +1110,22 @@ static unsigned available(const struct surround *s) {
 }
 
 static void render(struct surround *s, const float *in, unsigned n, int fade) {
+    /* Count trailing silence before buffering or downsampling. Even one
+     * last frame in a partial partition can restart the entire decay. */
+    unsigned end = room_audible(in, n);
+    spatial_stream *v = &s->spatial->stream;
+    if (end)
+        v->quiet = n - end;
+    else if (v->quiet < ROOM_BLOCKS * BLOCK * s->factor)
+        v->quiet += n;
     if (s->soft) {
         int quarter = fade / 4;
         /* A spatial hop can reuse the FFT workspace before this read ends. */
         float *b = memcpy(s->factor == 1 ? (void *)s->samples : (void *)s->work, in, 8 * n);
         for (unsigned i = 0; i < n && s->soft; ++i) {
             float gain = 1 - (float)s->soft-- / quarter;
-            b[2 * i] *= gain, b[2 * i + 1] *= gain;
+            b[2 * i] = analysis_sample(b[2 * i]) * gain;
+            b[2 * i + 1] = analysis_sample(b[2 * i + 1]) * gain;
         }
         in = b;
     }
@@ -993,6 +1145,7 @@ static void consume(struct surround *s, unsigned n) {
 static void replace_room(stereo_dsp *d, struct surround *s) {
     room_retire(d->room);
     d->room = s;
+    d->shared_width = 0;
     d->incoming = 0;
 }
 
@@ -1026,7 +1179,7 @@ static void select_room(stereo_dsp *d, int on, int fade) {
         d->pending_frames = 0;
     }
     int wait = d->room && (d->pending_frames < (unsigned)fade || d->room->wet < fade);
-    struct surround *s = room_request(key, wait);
+    struct surround *s = room_request(d, wait);
     if (!s) return;
     if (s->key != key) {
         room_retire(s);
@@ -1045,19 +1198,27 @@ static void select_room(stereo_dsp *d, int on, int fade) {
     d->hold = fade - 1 - s->wet + PEAK_DELAY;
 }
 
-/* One millisecond past the near peak lets the final direct pulse reach
- * both ears. Leave the room decay behind. */
-static unsigned end_delay(const struct surround *s, int rate) {
-    return s ? arrival(s, rate) + PEAK_DELAY + rate / 1000 : 0;
+/* Always let the direct pulse reach both ears. The fitted reflections end
+ * at 206 ms. Allow another 4 ms for the taper, less any quiet frames already
+ * rendered. During a switch either room can have echoes outstanding. */
+static unsigned end_delay(const struct surround *s, int rate, unsigned *tail) {
+    if (!s) return 0;
+    if (s->key % ROOM_LIMIT != ROOM_DIRECT) {
+        unsigned span = rate * 210 / 1000, quiet = s->spatial->stream.quiet;
+        if (span > quiet + *tail) *tail = span - quiet;
+    }
+    return arrival(s, rate) + PEAK_DELAY + rate / 1000;
 }
-unsigned room_delay(const stereo_dsp *d) {
-    unsigned a = end_delay(d->room, d->feed.rate), b = end_delay(d->incoming, d->feed.rate);
+unsigned room_delay(const stereo_dsp *d, unsigned *tail) {
+    *tail = 0;
+    unsigned a = end_delay(d->room, d->feed.rate, tail);
+    unsigned b = end_delay(d->incoming, d->feed.rate, tail);
     return a > b ? a : b;
 }
 
 /* Poll once before choosing the input controls. Only hand them to the spatial renderer
  * when its filters are ready. A pending or failed load keeps the old path. */
-int room_controls(stereo_dsp *d, int on, float width, float dynamics) {
+int room_controls(stereo_dsp *d, int on, float width, int automatic, int dynamics) {
     select_room(d, on, d->feed.rate / 50);
     if (d->room && !d->started) {
         if (on)
@@ -1070,6 +1231,7 @@ int room_controls(stereo_dsp *d, int on, float width, float dynamics) {
     if (s->key != room_key(d->feed.rate, d->selection)) return 1;
     spatial *x = s->spatial;
     x->width = width;
+    x->automatic = automatic;
     x->dynamics = dynamics;
     x->response = d->contrast == SPECTRAL_FULL       ? x->contour
                   : d->contrast == SPECTRAL_PRESENCE ? x->presence
@@ -1106,7 +1268,15 @@ unsigned surround_run(stereo_dsp *d, float *a, unsigned frames, int level, stere
         if (n > frames) n = frames;
         if (!toward && n >= (unsigned)s->wet) n = s->wet - 1;
         int settled = toward && s->wet == fade;
+        /* Finish a plain width slide on both paths only if the room
+         * already heard it. Leave the dry frames after the switch to
+         * stereo_shape, which detects attacks before the matrix. */
+        d->shared_width = d->width.to || (d->shared_width && d->width.left);
+        if (d->shared_width) width_run(d, a, n);
         render(s, a, n, fade);
+        /* The renderer has taken its input. Only the dry side of the
+         * blend should hear the broadband Smart Width and Dynamics ramps. */
+        stereo_shape(d, a, n, out);
         unsigned i = 0;
         int batch = settled && active == 1 && !d->feed.on && !out->dry && !out->left;
         while (i < n) {
@@ -1116,11 +1286,12 @@ unsigned surround_run(stereo_dsp *d, float *a, unsigned frames, int level, stere
                 a += 2 * BATCH;
                 continue;
             }
-            float l = s->samples[2 * i], r = s->samples[2 * i + 1];
+            float *wet = s->samples + 2 * i;
             if (h) {
-                l += h->dry[2 * i];
-                r += h->dry[2 * i + 1];
+                wet[0] += h->dry[2 * i];
+                wet[1] += h->dry[2 * i + 1];
             }
+            float preview = anticipate(&s->detector, wet, fade, out->cut);
             float x = __builtin_fabsf(a[0]), y = __builtin_fabsf(a[1]);
             float dry = x > y ? x : y;
             /* Crossfade the two processed signals. Fading Crossfeed itself
@@ -1131,21 +1302,40 @@ unsigned surround_run(stereo_dsp *d, float *a, unsigned frames, int level, stere
                 d->feed.peak = peak;
             } else if (d->feed.on || (!on && level))
                 xfeed_run(&d->feed, a, 1, on ? d->feed.to : level, 0);
-            if (d->incoming || (toward && s->wet == fade)) {
-                if (d->incoming) --s->wet;
-                a[0] = l, a[1] = r;
-            } else {
+            float mix = 1;
+            if (d->incoming)
+                --s->wet;
+            else if (!toward || s->wet < fade) {
                 s->wet += toward ? 1 : -1;
-                float mix = s->wet > 0 ? (float)s->wet / fade : 0;
+                /* Keep bypass on the current frame. Blend once, after lookahead,
+                 * over the middle 10 ms to shorten any phase cancellation. */
+                mix = smooth_level(2.f * s->wet / fade - .5f);
+            }
+            if (mix == 1) {
+                a[0] = wet[0], a[1] = wet[1];
+            } else {
                 if (!__builtin_isfinite(a[0])) a[0] = 0;
                 if (!__builtin_isfinite(a[1])) a[1] = 0;
-                a[0] += (l - a[0]) * mix;
-                a[1] += (r - a[1]) * mix;
+                /* A recovered room takes full input while its delay fills.
+                 * Keep just the audible dry path at the fallback level. */
+                if (d->fallback.mix) {
+                    a[0] *= 1 - d->fallback.mix;
+                    a[1] *= 1 - d->fallback.mix;
+                }
+                a[0] += analysis_sample(wet[0] - a[0]) * mix;
+                a[1] += analysis_sample(wet[1] - a[1]) * mix;
+                preview *= mix;
             }
+            /* A warm-up can be cancelled on any frame. Until the room is
+             * audible, follow Crossfeed's own slide all the way to Off. */
+            active = d->feed.on ? d->feed.mix : mix;
+            /* Bring in the lower room ceiling with the room itself. Only
+             * the remaining dry signal may carry an existing overload. */
+            float bypass = (1 - mix) * (d->feed.on ? 1 - active : 1);
+            float ceiling = 1 + (x_ceiling - 1) * mix;
             int left = s->wet > d->feed.ramp ? s->wet : d->feed.ramp;
-            if (active != !!level) active += (!!level - active) / (1 + (on ? fade - s->wet : left));
-            float preview = anticipate(&s->detector, a, d->incoming ? fade : s->wet, fade);
-            stereo_limit(&d->feed, out, a, dry, 1 - active, level ? 0 : left, x_ceiling, preview);
+            if (d->feed.to || (on && s->wet > 0)) left = 0;
+            stereo_limit(&d->feed, out, a, dry, bypass, left, ceiling, preview);
             ++i;
             a += 2;
         }
@@ -1154,6 +1344,7 @@ unsigned surround_run(stereo_dsp *d, float *a, unsigned frames, int level, stere
         consume(s, n);
     }
     if (d->request && d->pending_frames < (unsigned)fade) d->pending_frames += used;
+    if (d->room && d->room->wet == fade && ramp_on(&d->fallback)) d->fallback = (stereo_ramp){ 0 };
     d->feed.mix = active;
     return used;
 }

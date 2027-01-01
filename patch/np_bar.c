@@ -491,7 +491,9 @@ void np_theme(void) {
     np_view_t v = np_view_local();
     np_view_theme(&v);
 #else
-    if (glyph) widget_set_opacity(glyph, card_rules_art_hidden() ? 0 : T->np_state_op);
+    if (glyph)
+        widget_set_opacity(glyph,
+                           card_rules_art_hidden() ? 0 : card_theme_state_op(T->np_state_op));
     if (np_centred() && card_theme_glass()) {
         if (st.np_elapsed) face_states(st.np_elapsed, "default", card_rule_px(st.np_elapsed, 16));
         if (st.np_remain) face_states(st.np_remain, "default", card_rule_px(st.np_remain, 16));

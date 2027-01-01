@@ -56,7 +56,7 @@ extern void coverflow_lost_touch(void), coverflow_wheel_land(void);
 extern int coverflow_wheel_on(widget_t *w);
 extern unsigned coverflow_scope(widget_t *page);
 extern void coverflow_home_clip(widget_t *w, canvas_t *canvas, int begin);
-extern int coverflow_home_back(widget_t *top), coverflow_home_owns(widget_t *w);
+extern int coverflow_home_back(widget_t *top);
 extern void coverflow_home_top(void);
 extern void coverflow_home_row(widget_t *surface, widget_t *row, int id, int painting);
 extern void lockscreen_paint(widget_t *w, canvas_t *canvas);
@@ -472,7 +472,7 @@ void prop(widget_t *w, const char *name, int value) {
 }
 
 /* The bump timer repaints at 120 ms; the second-detent arm survives independently. */
-static void fx_cancel(void) {
+void fx_cancel(void) {
     stop_timer(&st.fx_timer);
     st.fx_surface = (void *)0;
     st.bump_dir = 0;
@@ -486,7 +486,7 @@ static int fx_expire(const void *info) {
     st.fx_timer = 0;
     widget_t *w = surface((void *)0, (void *)0);
     st.bump_dir = 0;
-    if (w && fx_live(w)) widget_invalidate_force(w, (void *)0);
+    if (w && fx_live(w)) widget_invalidate_force(st.play_all ? window_of(w) : w, (void *)0);
     return 0;
 }
 
@@ -773,6 +773,7 @@ int load(menu_t *m, widget_t *w, int recall) {
     }
     if (st.fx_surface && (st.fx_surface != w || scope != m->scope || count != m->rows)) fx_cancel();
     if (count != m->rows) {
+        st.play_all = 0;
         if (st.wheel_surface == w) drop_wheel();
         int before = widget_get_prop_int(w, SEL, -1);
         prop(w, SEL, -1);
@@ -849,7 +850,7 @@ static int view_top(menu_t *m) {
  * a selected one's text would not show. */
 int sel_height(menu_t *m) {
     int y = 0, end = geom_val(V_LIST_END);
-    if (!end || m->kind == 3 || m->kind == 4) return m->height;
+    if (!end || m->kind == 3 || m->kind == 4 || glass_menu(m->w)) return m->height;
     widget_t *wm = window_manager();
     for (widget_t *p = m->w; p && P(p, W_PARENT) != wm; p = P(p, W_PARENT)) y += I(p, W_Y);
     return end - y < m->height ? end - y : m->height;
@@ -954,7 +955,9 @@ void reveal(menu_t *m, int id, int immediate) {
         }
     }
     /* A tall row cannot fit: show its title consistently instead of alternating edges. */
-    int height = sel_height(m), margin = clamp_step((height - h) / 2, SCROLL_MARGIN, 0);
+    int height = sel_height(m);
+    /* The inset viewport already supplies the margin. Scroll by whole rows there. */
+    int margin = glass_menu(m->w) ? 0 : clamp_step((height - h) / 2, SCROLL_MARGIN, 0);
     int want = h > height || y - top < margin  ? y - margin
                : y - top > height - h - margin ? y - (height - h - margin)
                                                : top;
@@ -972,7 +975,7 @@ void reveal(menu_t *m, int id, int immediate) {
                             : top;
     }
 #endif
-    want = clamp_step(want, scroll_end(m, sel_height(m)), 0);
+    want = clamp_step(want, scroll_end(m, height), 0);
     const theme_t *T = motion_theme();
     if (immediate || !T->recall_ms || pod_value(POD_REDUCE_MOTION)) {
         wheel_offset(m, want);
@@ -1094,11 +1097,12 @@ int reconcile(menu_t *m, int settle) {
 /* Resolve only live rows. Widget-owned tokens reject a recreated window/surface even when
  * the allocator reuses its address; text hashes reject a rebound item at the same index. */
 #define CONFIRM "_ringnav_confirm"
-static int pending_matches(widget_t *top, menu_t *m) {
+static widget_t *pending_target(widget_t *top, menu_t *m) {
     int id = m->kind == 3 ? slide_index(m->w) : widget_get_prop_int(m->w, SEL, -1);
     int i = index_of(m, id);
     if (top != st.center_top || m->w != st.center_surface || m->scope != st.center_scope ||
-        m->ctx != st.center_ctx || m->rows != st.center_rows || id != st.center_id || i < 0 ||
+        m->ctx != st.center_ctx || m->rows != st.center_rows || i < 0 ||
+        id != (st.center_id < 0 ? 0 : st.center_id) ||
         (unsigned)widget_get_prop_int(top, CONFIRM, 0) != st.center_token ||
         (unsigned)widget_get_prop_int(m->w, CONFIRM, 0) != st.center_token)
         return 0;
@@ -1107,7 +1111,8 @@ static int pending_matches(widget_t *top, menu_t *m) {
     if (m->kind != 2 && (unsigned)widget_get_prop_int(m->at[i], CONFIRM, 0) != st.center_token)
         return 0;
     row_id_t r = row_id(m->at[i]);
-    return r.one == st.center_hash && r.two == st.center_hash2;
+    if (r.one != st.center_hash || r.two != st.center_hash2) return 0;
+    return st.center_id < 0 ? play_all_target(top, m->w) : m->at[i];
 }
 
 static int confirm_center(const void *info) {
@@ -1118,19 +1123,19 @@ static int confirm_center(const void *info) {
     widget_t *top = window_manager_get_top_window(window_manager());
     int valid = w && !pointer_down() && !g_power_longkey && !g_ingore_bootkey_flag &&
                 !*(volatile unsigned char *)BOOT_KEY_GUARD && load_rows(&g_menu, w);
+    widget_t *target = 0;
     if (valid) {
         /* Validation must not recall/rebind a changed scope or consume its pending recall. */
         g_menu.ctx = context_now(&g_menu.scope);
-        valid = pending_matches(top, &g_menu);
+        target = pending_target(top, &g_menu);
     }
     cancel_center(); /* Clear before any app callback can destroy or navigate the page. */
-    if (valid) {
+    if (target) {
 #if !M1PLUS /* V2.3 has no wheel lockout */
         /* Stock's wheel lockout after the centre key (up to 800 ms) has guarded the press; the
          * page it opens scrolls at once. */
         *(volatile unsigned char *)KEY_LOCKOUT = 0;
 #endif
-        widget_t *target = g_menu.at[index_of(&g_menu, st.center_id)];
         char click[0x30];
         stock_dispatch_trampoline(target, pointer_event_init(click, EVT_CLICK, target, 0, 0));
     }
@@ -1665,7 +1670,7 @@ static void paint_chevrons(widget_t *w, canvas_t *canvas) {
                                                                    : HOME_CHEVRON_SHIFT)
                                      : 0);
             int cy = home ? st.sel_y : r.y + r.h / 2;
-            if (home && card_theme_raised() && ipod_home() != 1) cx -= 5;
+            if (home && card_theme_raised() && ipod_home() != 1 && !compact_glass()) cx -= 5;
             if (card_theme_glass())
                 glass_chevron(canvas, cx, cy, st.sel_w == w && i == st.sel_row, mc);
             else if (mc) {
@@ -2051,15 +2056,23 @@ static int quick_over(void *top) {
 }
 #endif
 static void paint_selection(widget_t *w, canvas_t *canvas) {
-    if (kind(w)) st.sel_w = st.sel_widget = st.sel_accent = (void *)0;
-    if (!w || !canvas || !kind(w)) return;
+    if (!w) return;
+    int action = w == st.play_all;
+    int pane = action || kind(w);
+    if (pane || w == st.sel_w) st.sel_w = st.sel_widget = st.sel_accent = (void *)0;
+    if (!pane || !canvas) return;
     widget_t *top = window_manager_get_top_window(window_manager());
     int i, shown = !st.touch_mode;
     widget_t *own = window_of(w);
+    widget_t *list = w;
+    if (action) {
+        list = play_all_paint(top, w);
+        if (!list) return;
+        i = 0;
 #if M1PLUS /* also under V2.3's pull-down, which covers only the screen's top (quick_over) */
-    if (own && own != top && (slides(top) || quick_over(top))) {
+    } else if (own && own != top && (slides(top) || quick_over(top))) {
 #else
-    if (own && own != top && slides(top)) {
+    } else if (own && own != top && slides(top)) {
 #endif
         /* The page under a sliding one, painted into the animator's snapshot: draw the row it
          * holds. Loading, recall and settling read the top page's state, so none of it runs.
@@ -2076,9 +2089,10 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
             return;
         }
         painted_rows = w;
-        if (st.center_timer && !pending_matches(top, &g_menu)) cancel_center();
+        if (st.center_timer && !pending_target(top, &g_menu)) cancel_center();
         if (g_menu.kind == 3) return; /* Home shows its selected card. */
         i = reconcile(&g_menu, !moving(&g_menu) && !pointer_down());
+        if (st.play_all && play_all_target(top, w)) return;
     }
     /* Touch hides the selection until the wheel or a button, except on Home (iPod's list) and a
      * pop-up's buttons, which open on their first (Cancel). */
@@ -2087,7 +2101,7 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
     if (i < 0 || (!shown && !home && g_menu.kind != 4)) return;
     rect_t r = bounds(&g_menu, i), old;
     /* A boundary detent nudges the selection against the end until it springs back. */
-    if (fx_live(w) && st.bump_dir && !pod_value(POD_REDUCE_MOTION))
+    if (fx_live(list) && st.bump_dir && !pod_value(POD_REDUCE_MOTION))
         r.y -= st.bump_dir * motion_theme()->bump_px;
     if (r.w < 5 || r.h < 5 || !P(canvas, CANVAS_LCD)) return;
     void *lcd = P(canvas, CANVAS_LCD);
@@ -2135,7 +2149,7 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
     int band = mark == HOME_MARK_PROMPT ||
                (painter != SEL_CARD && !(mark && theme_pictures_has_select(w)));
     /* Acknowledge Centre in the existing selection while its double press is undecided. */
-    int pressed = st.center_timer && st.center_surface == w && painter != SEL_STOPS;
+    int pressed = st.center_timer && st.center_surface == list && painter != SEL_STOPS;
     const scheme_t *S = scheme();
     st.sel_widget = band ? (void *)0 : home ? P(g_menu.at[i], W_PARENT) : g_menu.at[i];
     st.sel_home = home && !band;
@@ -2221,7 +2235,7 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
     st.sel_row = lit;
     st.sel_y = r.y + r.h / 2 + off;
     theme_motion_row(w, canvas, &r); /* theme_motion.c: the fade's and the blink's row */
-    marq_select(g_menu.at[i], g_menu.id[i]);
+    marq_select(action ? 0 : g_menu.at[i], g_menu.id[i]);
     /* a pop-up button's tile: framed white on any accent; Classic's band has its own top line and
      * edge, as an iPod's */
     if (g_menu.kind == 4 && r.w < I(g_menu.w, W_W) && painter != SEL_STOPS)
@@ -3128,8 +3142,12 @@ static int pressed_pill(widget_t *w, canvas_t *canvas) {
  * Their first child's height says they are done. */
 static void action_row(widget_t *view) {
     int h = geom_val(V_ACTION_ROW), n = widget_count_children(view);
-    if (n < 2 || I(widget_get_child(view, 0), W_H) == h) return;
-    widget_t *label = widget_get_child(view, 0), *play = widget_get_child(view, 1);
+    if (n < 2) return;
+    widget_t *label = widget_get_child(view, 0);
+    if (!label || I(label, W_H) == h) return;
+    widget_t *play = widget_get_child(view, 1), *sort = n < 3 ? 0 : widget_get_child(view, 2);
+    if (!play || (n >= 3 && !sort))
+        return; /* mid-refresh: leave the whole row for the next paint */
     int heading = card_theme_album_header() && I(view, W_Y) == ALBUM_HEADER_H;
     widget_move_resize(label, heading ? 30 : geom_val(V_TEXT_X), 0, 280, h);
     if (heading)
@@ -3138,8 +3156,7 @@ static void action_row(widget_t *view) {
         theme_font(label, ROLE_TITLE, FONT_ROW);
     widget_use_style(play, "default");
     widget_move_resize(play, 0, 0, 300, h);
-    if (n < 3) return; /* Recently Added and the like have no Sort */
-    widget_t *sort = widget_get_child(view, 2);
+    if (!sort) return; /* Recently Added and the like have no Sort */
     widget_use_style(sort, "default");
     image_base_set_image(sort, "classic_light_sort_bars");
     image_set_draw_type(sort, IMAGE_DRAW_CENTER);
@@ -3202,7 +3219,7 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
     if (w && w == st.lock_level) paint_lock_level(w, canvas);
     quick_battery(w, canvas);
 #endif
-    if (w && w == st.action_view && P(canvas, CANVAS_LCD)) { /* Play All's row: the same lines */
+    if (w && w == st.action_view && w != st.play_all && P(canvas, CANVAS_LCD)) {
         const stops_t *lines = &theme()->sep[ipod_light()];
         unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
         paint_stops(canvas, 0, I(w, W_H) - lines->n, I(w, W_W), lines->n, lines);
@@ -3258,6 +3275,7 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
         stock_canvas_set_fill_color(canvas, fill);
     }
     widget_t *top = window_manager_get_top_window(wm);
+    if (st.play_all && top != st.wheel_top) st.play_all = 0;
     /* Any painted window, not only the top one: Home slides back in from a snapshot. */
     coverflow_home_art(w == bar ? top : w);
     if (w == st.bc[2]) bc_fit(w);
@@ -3270,7 +3288,10 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
         bar_title_sync(top);
         bar_title(bar, top);
         if (w == bar && P(canvas, CANVAS_LCD)) bar_rate_paint(bar, canvas);
-        if (st.action_view) action_row(st.action_view);
+        if (st.action_view && top && top == st.title_win) {
+            st.action_view = widget_lookup(top, "view_navbar_allplay", 0);
+            if (st.action_view) action_row(st.action_view);
+        }
 #if M1PLUS
         np_sync(top); /* the M1 owns its Now Playing repaint and times */
 #else
@@ -3435,6 +3456,7 @@ int untouch(const void *info) {
 }
 
 static void hide_outline(void) {
+    st.play_all = 0;
     if (st.touch_mode && !st.untouch_timer) return; /* already hidden: each touch move comes here */
     stop_timer(&st.untouch_timer);
     st.touch_mode = 1;
@@ -3568,15 +3590,11 @@ int compact_now_playing(void) {
         if (top == kb_wheel_win) return kb_wheel_exit(), 0;
         /* Close the DSP Panel before routing the hold. Its destroy handler releases comparison. */
         if (sound_panel_page(top)) {
-            if (window_manager_close_window_force(wm, top)) return 0;
+            if (sound_panel_close(wm)) return 0;
             top = window_manager_get_top_window(wm);
             if (!top) return 0;
         }
         const char *name = widget_get_prop_str(top, "name", "");
-        if (!tk_strcmp(name, "statusbar_dialog")) {
-            if (!dialog_quit(top, 0)) st.qs_hold = (unsigned)time_now_ms(); /* not one refused */
-            return 0;
-        }
         /* A prompt (Shut Down? and ours) is usable, but Now Playing opened under its modal loop
          * and the prompt came back over it: a second Shut Down? (#303). The hold cancels it, as
          * the prompt's own Return does (dialog_quit 4, 0x499d5c). */
@@ -3584,12 +3602,14 @@ int compact_now_playing(void) {
             dialog_quit(top, 4);
             return 0;
         }
+        if (quick_hold(wm, top)) return 0;
         pod_settings();
         /* Classic's hold leaves a list open on Home for Home's main list */
         int classic = classic_pages();
         if (st.hold_home && classic && coverflow_home_back(top)) {
             /* a list open on Home: its main list */
         } else if (st.hold_home && tk_strcmp(name, "home_page")) {
+            if (sound_panel_close(wm)) return 0;
             st.np_origin = (void *)0;
             if (classic) coverflow_home_top();
             navigator_back_to_home();
@@ -3612,6 +3632,7 @@ int compact_now_playing(void) {
 #endif
         } else if (queue_loaded()) { /* nothing loaded: no Now Playing to look at */
             static const int context[4] = { 0, 0, 0xff, 2 };
+            if (sound_panel_close(wm)) return 0;
             st.np_origin = top;
             navigator_switch_to_with_context("playing_page", context, 0);
         }
@@ -3782,7 +3803,7 @@ static int home_hold(widget_t *top) {
     widget_t *row = cur >= 0 ? g_menu.at[cur] : 0;
     return row && home_hold_row(row);
 }
-/* The DSP Panel takes Centre on EQ and Smart Width. Other holds here are Play/Pause. On
+/* The DSP Panel takes Centre on EQ, Smart Width and DSE. Other holds here are Play/Pause. On
  * Home it opens Cover Flow's settings or Update Library, on a card app's row its hold op
  * (addon_hold: a Deezer list downloaded whole), in Quick Settings the wheel's brightness/volume
  * switch, on View Queue's shuffle list Play Next (un_hold), on a Ratings list's row Shuffle
@@ -3911,9 +3932,11 @@ int ringnav_keydown(void *ctx, event_t *event) {
     if (st.tone_key) g_keytone_flag = 0;
     int result = stock_keydown_trampoline(ctx, event);
     if (st.tone_key) g_keytone_flag = tone;
-    /* Coverflow moves on release; stop the press before it navigates the focused list below. */
+    /* Wheel Typing and Coverflow move on release. Stop the press before the focused edit
+     * takes it as Left or Right, or the list behind Coverflow navigates. */
     if (!result && (key == KEY_PREV || key == KEY_NEXT) && top &&
-        !tk_strcmp(widget_get_prop_str(top, "name", ""), "coverflow_page"))
+        ((top == kb_wheel_win && usable()) ||
+         !tk_strcmp(widget_get_prop_str(top, "name", ""), "coverflow_page")))
         return STOP;
     return result;
 }
@@ -4126,6 +4149,7 @@ static int filter_release(void *ctx, event_t *event, unsigned key, int *owned, i
 
 /* Stock has accepted the release. A new volume dialog or a page handling Return can take it. */
 static int page_release(unsigned key) {
+    if (key == KEY_RETURN) st.play_all = 0;
     /* A volume dialog just opened is the window in front but not yet the window manager's key
      * target: that comes with its open event, on the pass's idle or after its animation. A tick
      * dispatched before then went past it to on_wm_keyup_fun, which opened one more dialog over
@@ -4279,14 +4303,14 @@ static int center_row(widget_t *top, widget_t *w, int cur, unsigned now) {
     st.touch_mode = 0;
     select(&g_menu, g_menu.id[cur]);
     whole_row(&g_menu, cur);
-    widget_invalidate_force(w, (void *)0);
+    widget_invalidate_force(st.play_all ? top : w, (void *)0);
     st.last_center = now;
     st.center_top = top;
     st.center_surface = w;
     st.center_scope = g_menu.scope;
     st.center_ctx = g_menu.ctx;
     st.center_rows = g_menu.rows;
-    st.center_id = g_menu.id[cur];
+    st.center_id = st.play_all ? -1 : g_menu.id[cur]; /* Play All also guards song zero */
     row_id_t r = row_id(g_menu.at[cur]);
     st.center_hash = r.one;
     st.center_hash2 = r.two;
@@ -4302,8 +4326,8 @@ static int center_row(widget_t *top, widget_t *w, int cur, unsigned now) {
 }
 
 /* At a list end, only the detent after a pause can carry over to the opposite end. */
-static int wheel_wrap(widget_t *w, int id, int dir, unsigned now) {
-    if (ring_list(&g_menu) && id >= 0) {
+static int wheel_wrap(widget_t *w, int id, int dir, unsigned now, int extra) {
+    if ((extra || ring_list(&g_menu)) && id >= 0) {
         if (edge_wraps(&g_menu, id, dir, now)) {
             st.bump_dir = 0;
             return 1;
@@ -4314,7 +4338,7 @@ static int wheel_wrap(widget_t *w, int id, int dir, unsigned now) {
         fx_arm(w, dir);
     }
     stop_scroll(&g_menu);
-    widget_invalidate_force(w, (void *)0); /* a wheel wake still clears touch hiding */
+    widget_invalidate_force(st.play_all ? window_of(w) : w, (void *)0);
     return 0;
 }
 
@@ -4355,15 +4379,19 @@ static int wheel_move(widget_t *top, widget_t *w, int cur, int dir, unsigned now
          * already be the page a Return brings back. */
         if (step > 1 && !own_order(widget_get_prop_str(top, "name", "")))
             rearm(&st.letter_timer, letter_expire, LETTER_MS);
-        int next = clamp_step(id < 0 ? (cur >= 0 ? g_menu.id[cur] : 0) : id, g_menu.rows - 1,
+        widget_t *play = play_all_step(top, id, dir * step);
+        int extra = play != 0;
+        int pos = st.play_all ? 0 : id + extra, last = g_menu.rows - 1 + extra;
+        int next = clamp_step(id < 0 ? (cur >= 0 ? g_menu.id[cur] : 0) : pos, last,
                               id < 0 ? 0 : dir * step);
-        if (next == 0 || next == g_menu.rows - 1) drop_wheel();
-        if (next == id && !wheel_wrap(w, id, dir, now)) return STOP;
+        if (next == 0 || next == last) drop_wheel();
+        if (next == pos && !wheel_wrap(w, pos, dir, now, extra)) return STOP;
         if (owned && id >= 0) buzzeer_switch(1); /* one click per row or tab change, however far */
-        if (next == id) {
+        if (next == pos) {
             if (search_controls(top, dir > 0 ? KEY_NEXT : KEY_PREV)) return STOP;
-            next = dir > 0 ? 0 : g_menu.rows - 1;
+            next = dir > 0 ? 0 : last;
         }
+        if (play) next = play_all_select(top, w, play, next);
         st.edge_id = -1; /* left the end: the next boundary detent bumps again */
         select(&g_menu, next);
         /* Stop momentum even when the selected row already fits the viewport. */
@@ -4438,19 +4466,23 @@ int ringnav(void *ctx, event_t *event) {
     if (!dir) coverflow_wheel_land(); /* Centre opens the album the caption names */
     widget_t *w = surface_under(top, (void *)0, (void *)0, dir != 0);
     if (!is_home(top, w) || w != st.home_surface) st.home_surface = (void *)0;
+    if (st.play_all && top != st.wheel_top) st.play_all = 0;
+    int action = st.play_all != 0; /* reload may clear focus before this Centre lands */
     int loaded = w && load(&g_menu, w, 1);
     if ((!loaded || !g_menu.n) && search_controls(top, key)) return STOP;
     if (!loaded) {
+        st.play_all = 0;
         drop_input();
         return dir ? hold_wheel(ctx, event, dir) : result;
     }
-    if (st.center_timer && !pending_matches(top, &g_menu)) cancel_center();
+    if (st.center_timer && !pending_target(top, &g_menu)) cancel_center();
     int touch = widget_get_prop_int(w, TOUCH, 0);
     if (touch) {
         stop_scroll(&g_menu);
         prop(w, TOUCH, 0); /* Centre consumes the interrupted gesture too. */
     }
     int cur = reconcile(&g_menu, touch || !moving(&g_menu));
+    if (!dir && action && !play_all_target(top, w)) return STOP;
     unsigned now = (unsigned)time_now_ms();
     if (!dir) return center_row(top, w, cur, now);
     return wheel_move(top, w, cur, dir, now, owned);
