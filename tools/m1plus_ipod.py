@@ -278,6 +278,8 @@ def home_list(name, rows, extra=None):
         check(label[0] == 'hscroll_label', f'{name}: unexpected Home row')
         label[2]['style'] = HOME_LABEL_STYLE
         label[2]['text'] = HOME_TEXT[row]
+        if row in ('playing', 'folder'):
+            label[2]['tr_text'] = HOME_TEXT[row]
     return node
 
 
@@ -288,6 +290,8 @@ def home_card(row):
            'style:pressed:bg_image': f'home_card_{row}_down'}
     label = {'self_layout': 'default(x=0,y=232,w=100%,h=28)', 'name': 'label_' + row, 'style': CARD_LABEL_STYLE,
              'text': HOME_TEXT[row]}
+    if row in ('playing', 'folder'):
+        label['tr_text'] = HOME_TEXT[row]
     return ['view', [0, 0, 0, 0], {'name': 'btn_' + row}, [['image', [(CARD - CARD_ART) // 2, 23, CARD_ART, CARD_ART], art, []],
                                                             ['label', [0, 232, 0, 28], label, []]]]
 

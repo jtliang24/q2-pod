@@ -421,6 +421,10 @@ def test_home_page():
     card = m1plus_ipod.CARD
     assert menu[0] == 'slide_menu' and menu[1][1] * 2 + card == ipod.BOTTOM and menu[1][0] * 2 + menu[1][2] == ipod.UI_W
     assert names(menu[3]) == ['btn_' + r for r in m1plus_ipod.HOME_CARDS]  # no Pinned App card
+    for row in ('playing', 'folder'):
+        label = main[3][0][3][ipod.HOME_ROWS.index(row)][3][0]
+        caption = menu[3][m1plus_ipod.HOME_CARDS.index(row)][3][1]
+        assert label[2]['tr_text'] == caption[2]['tr_text'] == m1plus_ipod.HOME_TEXT[row]
     assert all(n[2]['visible'] == n[2]['sensitive'] == 'false' for n in (menu, left, right))
     assert (left[1][0], right[1][0] + right[1][2]) == (0, ipod.UI_W) and (left[2]['image'], right[2]['image']) == ('home_left', 'home_right')
     assert snerr == home()[3][1]
