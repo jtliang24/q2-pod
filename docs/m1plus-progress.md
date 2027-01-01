@@ -9128,3 +9128,23 @@ side, `media` failed on its Library Search picture, as for 2.1.4; it passes alon
 Still English under a pack: "Formatting Card", which V2.3 translates only into Chinese and the pack lacks, Composers, and the M1's own texts.
 The rest of the round (Full Keyboard and the extra layouts, Setup, Split Artists and Genres, Disc Headings, kept Search results and Tidal's login
 renewal) comes after the sync to 2.1.6.
+
+### Device pass: V0R2m, Dec 31
+
+Over q2remote, with the round's and 2.1.4's checks. No crash. Passed: Home's two holds; file names in View Queue; the keyboard in Search, New Playlist,
+Add Network and an EQ value, with Backspace held and the space bar's cursor; Languages installed, used in German, Finnish, Spanish, Chinese (pinyin
+types), Japanese and Arabic, and removed; Arabic titles, and Arabic, Hindi and Tamil lyrics; Import Playlists with a broken UTF-16 file; Export and
+Import Settings; Home's cover at a song's own end. Wi-Fi dropped four times with DLNA on: none of 90 knob turns took over a second to show, and the
+receiver listened again after. Mono Audio switched six times over a crossfade with EQ on: the output never stopped.
+
+| Finding | |
+|---|---|
+| A | A script only the pack draws, shown before Languages is installed, stays blank until a restart. Shared with the Q2: `pack_font` looks once a run |
+| B | Home's Now Playing and Folder rows stay English under a pack that has both words |
+| C | "Aceptar" runs over its key on the keyboard's symbols page, whose OK key is narrower than the other pages' |
+| D | In Search, typing leaves the right end of a history row's highlight behind |
+| E | The scan ring's "Library Updated" stays English under a pack |
+
+2.1.4's CUE change shows nothing on the M1: V2.3's `tools_parse_cue_file`, V1.39's twin, stores no track or disc number. An edited title is picked up.
+The pack's font has no Hebrew. Left by hand: EQ, Crossfade and Mono Audio by ear and over Bluetooth, DLNA from a phone, the last battery warning during
+a Tidal download, and Export Log's voltage.
