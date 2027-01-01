@@ -9152,3 +9152,12 @@ to it again after Wi-Fi returned. The last battery warning during a Tidal downlo
 
 On the Q2, stock V1.39's `on_wm_timer_networkstatus` calls `player_stop` at `0x4f5a04` when the link is down and a stream of type 2, 3, 0xf1 or 0xf2
 is still playing or paused. V2.3's timer at `0x4d009c` lacks that playback check. The worker in `netservice.c` stops the DLNA receiver on both players.
+
+### Round 6 fixes
+
+Home's list and cards use the pack's words for Now Playing and Folder (`c87b13955`). The symbols page's 61 px key draws a translated OK at
+20 px (`edf192fee`). With the default font, Aceptar takes 58 px, D'acord in both Catalan packs 57 and Tamam 56. The other pages have 77 px keys.
+
+On link loss (`8f4491da8`), `ringnav_dmr_poll` stops an active or paused DLNA stream once after stock clears the receiver flag. A retry of the
+worker's start only retries the join. The scan ring's caption has its own key, `scaning_finish`. The pack translates the count below it with
+`scan_updatefinish`.
