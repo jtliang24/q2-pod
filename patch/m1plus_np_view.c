@@ -24,9 +24,9 @@ void np_write(np_view_t *v, const np_src_t *s) {
     if (s->title) h = fnv(h, (const unsigned char *)s->title);
     if (s->artist) h = fnv(h, (const unsigned char *)s->artist);
     if (h != v->hash) {
-        char c[24] = "";
+        char c[48] = "";
         v->hash = h;
-        if (s->count) tk_snprintf(c, sizeof c, "%d of %d", s->index + 1, s->count);
+        if (s->count) tk_snprintf(c, sizeof c, tr("%d of %d"), s->index + 1, s->count);
         if (v->counter) widget_set_text_utf8(v->counter, st.private_session ? tr("Private") : c);
         np_text(v->title, s->title);
         np_text(v->artist, s->artist);

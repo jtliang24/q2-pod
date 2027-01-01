@@ -1359,6 +1359,9 @@ int confirm_over(const char *text, const char *verb, int tray);
 const char *tr(const char *en) __attribute__((format_arg(1)));
 /* language.c: a key's text, as a label's tr_text shows it */
 const char *tr_key(const char *key);
+#if M1PLUS
+const char *m1_update_name(void); /* m1plus_nav_library.c: the update row and its scan dialog */
+#endif
 #define N_(en) en
 void language_sync(void);
 int language_pack(const char *dir);

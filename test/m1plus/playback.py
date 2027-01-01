@@ -404,6 +404,23 @@ if 'ringnav_start_queue' in ps:
 else:  # M1 Plus: player_start_queue (V2.3's start_playqueue) isn't hooked: roadmap U3's batch
     print("NOT PORTED: View Queue's picks in a shuffle's play order (player_start_queue not hooked on M1 Plus)")
 
+if is_m1plus:
+    # View Queue's rows, V2.3's own (0x47a7ac). A song queued from Folders has no title, and glibc writes "(null)" for a
+    # NULL "%s" where the mock writes nothing: no print is given one, and the row takes the file's name, V2.3's way for an
+    # empty title. A titled song keeps its title.
+    class QueueRowMachine(PlaybackMachine):
+        nulls=0
+        def hook(self,u,address,size,unused):
+            if address==syms['tk_snprintf'] and self.text(u.reg_read(REGS[2]))=='%s' and not u.reg_read(REGS[3]): self.nulls+=1
+            return super().hook(u,address,size,unused)
+    for title,want in ((None,'01 Song.flac'),('','01 Song.flac'),('A Title','A Title')):
+        m=QueueRowMachine(); r=m.items(m.get(syms['mcl_pdeqplaylist']))[1]
+        for at,v in ((0x10,0 if title is None else m.string(title)),(8,m.string('01 Song.flac')),(0x48,0),(0x4c,0)): m.word(r+at,v)  # title, name, CUE times
+        label=m.node('hscroll_label','scrlabel_name'); row=m.node('list_item','row',[label])
+        m.call(address=0x47a7ac,args=(row,1,0,0),gap=0)
+        assert not m.nulls and m.nodes[label]['text']==want,(title,m.nulls,m.nodes[label].get('text'))
+        checks+=1
+
 # A hold on View Queue's shuffle list plays its track next (playback_move): not again at its old
 # place, the rest of the order as it was, the queue and its indices untouched; with a Play Next
 # pending the track goes ahead of it, and the pending list keeps its order behind.

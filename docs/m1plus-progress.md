@@ -9091,3 +9091,73 @@ To check on the device, with round 6's pass:
 4. A CUE sheet's changed track number shows after a scan.
 5. Export Settings, then Import Settings.
 6. Split Home's title changes with the song on a still screen.
+
+## The dev shell on LLVM 23 (Dec 30)
+
+- `ca2c8642`: `flake.nix` names `llvmPackages_23` for clang, lld and the LLVM tools, since clang 21 never finishes upstream's `surround.c`.
+  An update of `flake.lock` no longer changes the compiler's major version.
+- `a8fbe292`: nixpkgs from 2026-10-14 to 2026-12-29: LLVM 23.1.7, Python 3.14.11, fontTools 4.66.0, ImageMagick 7.1.2-38, FFmpeg 9.1.
+- FFmpeg 9.1 writes an M4A's last frame whole beside an edit list, where 9.0 wrote it short. Four `seam` cases break the edit list and take the end
+  from that short frame, so `test/m1plus/seam.py` puts it back. An ordinary M4A from 9.1 plays gapless as it is.
+
+**What it changes in the image:** the same source gives a payload of 1,134,100 B, from clang 21's 1,134,900 B. Between the two nixpkgs, with clang 23
+on both, only the build's number and five icons' PNG encoding differ, their pixels the same.
+
+**Gates:** V0QXm (`work/sync/r6-clang23/update.bin`, sha256 `e5df38d3…`), round 6 up to Languages, passes all of them, `seam` after its fix, and the Q2's
+`update.tar` is byte-identical to 2.1.4's. `q2compare` needs no other clang now. The third-party sources and the Python and CI pins are upstream's and stay as it has them.
+
+## Unported queue round 6: languages and the keyboard (Dec 30-31)
+
+| Item | Commits | What |
+|---|---|---|
+| Home's holds | `84d22efe9`, `7ecb1d10f` | Play/Pause held on Library opens Update Local Music, whose page V2.3 names `systemset/updatemusic_page`; on Cover Flow, whose row is `img_coverflow` on the M1, its settings |
+| View Queue | `85d66db18` | A song without a title shows its file's name (`QUEUE_TITLE`) |
+| DLNA | `c69d17b0e` | A lost network stops the receiver on a worker, not on the UI thread (`dmr_serverstart`, `DLNA_STOP`) |
+| Keyboard | `25df230e0` | One T9 keyboard for every text box, upstream's pages and rows at 320 px in V2.3's look (`t9_keyboard`) |
+| Languages | `061b358fb`, `21f4dee92`, `8b9287fdc`, `1349e5fa3` | A pack's font and words, the Language row and page, V2.3's own words where the pack has none, and a card app's font for missing CJK characters |
+| Left in English by a pack | `6a67b0978`, `7eb089cf2`, `81e4b9a7a` | The player's "n of m", the Library and Streaming pages, and the scan dialog's title |
+| A pack's OK | `e321f2110` | Drawn at 24 px on the enter key: "Aceptar" and "D'acord" are wider than its 77 px at V2.3's 28 |
+
+Three faults looked at with these are closed. A stale title after a skip: V2.3 reads the tags (`0x4ceb60`) before it sets the redraw flag (`0x4cec04`),
+on one thread. A blank cover after a skip: the old cover stays until the parser sets `parsecover_finishflag`. Search rows' labels: V2.3's listen on
+their direct parent alone and leave it as they are detached (`d219cc88a` pins it).
+
+**Gates:** V0R2m (`work/sync/r6/update.bin`, sha256 `a2acee45…`) passes all of them, and the Q2's `update.tar` is byte-identical to 2.1.4's. Run side by
+side, `media` failed on its Library Search picture, as for 2.1.4; it passes alone. The payload is 1,134,756 B, 44,892 B under `SCRATCH`.
+
+Still English under a pack: "Formatting Card", which V2.3 translates only into Chinese and the pack lacks, Composers, and the M1's own texts.
+The rest of the round (Full Keyboard and the extra layouts, Setup, Split Artists and Genres, Disc Headings, kept Search results and Tidal's login
+renewal) comes after the sync to 2.1.6.
+
+### Device pass: V0R2m, Dec 31
+
+Over q2remote, with the round's and 2.1.4's checks. No crash. Passed: Home's two holds; file names in View Queue; the keyboard in Search, New Playlist,
+Add Network and an EQ value, with Backspace held and the space bar's cursor; Languages installed, used in German, Finnish, Spanish, Chinese (pinyin
+types), Japanese and Arabic, and removed; Arabic titles, and Arabic, Hindi and Tamil lyrics; Import Playlists with a broken UTF-16 file; Export and
+Import Settings; Home's cover at a song's own end. Wi-Fi dropped four times with DLNA on: none of 90 knob turns took over a second to show, and the
+receiver listened again after. Mono Audio switched six times over a crossfade with EQ on: the output never stopped.
+
+| Finding | |
+|---|---|
+| A | A script only the pack draws, shown before Languages is installed, stays blank until a restart. Shared with the Q2: `pack_font` looks once a run |
+| B | Home's Now Playing and Folder rows stay English under a pack that has both words |
+| C | "Aceptar" runs over its key on the keyboard's symbols page, whose OK key is narrower than the other pages' |
+| D | In Search, typing leaves the right end of a history row's highlight behind |
+| E | The scan ring's "Library Updated" stays English under a pack |
+| F | During DLNA playback, losing Wi-Fi brings up a persistent "File Not Found" popup that makes navigation difficult |
+
+2.1.4's CUE change shows nothing on the M1: V2.3's `tools_parse_cue_file`, V1.39's twin, stores no track or disc number. An edited title is picked up.
+The pack's font has no Hebrew. By hand, EQ, Crossfade and Mono Audio passed on headphones and over Bluetooth. A phone found the player and played
+to it again after Wi-Fi returned. The last battery warning during a Tidal download and Export Log's voltage wait for a suitable battery level.
+
+On the Q2, stock V1.39's `on_wm_timer_networkstatus` calls `player_stop` at `0x4f5a04` when the link is down and a stream of type 2, 3, 0xf1 or 0xf2
+is still playing or paused. V2.3's timer at `0x4d009c` lacks that playback check. The worker in `netservice.c` stops the DLNA receiver on both players.
+
+### Round 6 fixes
+
+Home's list and cards use the pack's words for Now Playing and Folder (`c87b13955`). The symbols page's 61 px key draws a translated OK at
+20 px (`edf192fee`). With the default font, Aceptar takes 58 px, D'acord in both Catalan packs 57 and Tamam 56. The other pages have 77 px keys.
+
+On link loss (`8f4491da8`), `ringnav_dmr_poll` stops an active or paused DLNA stream once after stock clears the receiver flag. A retry of the
+worker's start only retries the join. The scan ring's caption has its own key, `scaning_finish`. The pack translates the count below it with
+`scan_updatefinish`.

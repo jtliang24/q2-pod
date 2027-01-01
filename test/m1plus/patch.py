@@ -36,7 +36,7 @@ if is_m1plus and 'GAP_RUN' not in globals() and pathlib.Path(__file__).name == '
     import gaprun, patch_gaps
     gaprun.run(__file__, globals(), sys._getframe().f_lineno, patch_gaps.GAPS)
     sys.exit(0)
-from m1plus import call_sites, call_site_words, M1PLUS_FUNCTIONS
+from m1plus import call_sites, call_site_words, M1PLUS_FUNCTIONS, M1_LABELS
 SITES = call_sites(is_m1plus)  # this model's call-site patches (m1plus.py CALL_SITES); a missing one is NOT PORTED
 def site_patched(name):
     """Each of name's words in the built demo is its replacement (test/m1plus/build.py checks every site too)."""
@@ -2380,20 +2380,20 @@ m = Machine(); w = m.node('dialog', SCAN_WINDOW)
 title = m.text(m.call(address=payload_syms['bar_title_of'], args=(w, m.alloc(4), 0, 0), gap=0))
 assert title == ('Update Local Music' if is_m1plus else 'Update Library'), title; passed()
 # A card input app's typing=1 (typing.c, caps word typing): with a keyboard open it listens on TYPING, a byte a datagram;
-# a character goes to the box, Backspace and Done click the open layout's own keys. V2.3's two keyboards name the pages
-# widget apart, kb_default_t9's kb_t9cn and kb_ascii_t9's pages, each its keyboard's first child.
+# a character goes to the box, Backspace and Done click the open layout's own keys, on every page of the built keyboard.
 if is_m1plus:
+    from ipod import decode
     class TypingMachine(Machine):
-        def __init__(self,kb,pages):
+        def __init__(self,page):
             super().__init__(); self.queue=[]; self.bound=[]
             for n in ('socket','bind','recv','unlink','close'):
                 self.handlers[next(a for s,a in syms.items() if s.split('@')[0]==n)]='t:'+n
             self.mock('input_method','input_method_commit_text','timer_modify','reset_poweroptions_timer','pointer_event_init','input_method_request')
             self.mock('edit_get_cursor','edit_set_cursor','edit_set_select','text_edit_set_caret_visible','widget_invalidate_force')
             self.record_syscalls(); self.byte(syms['g_backlight_status'],1)
-            self.views=[self.node('view',f'v{v}',[self.node('button','key:backspace'),self.node('button','action')]) for v in range(3)]
-            panel=self.node('pages',pages,self.views); self.nodes[panel]['active']=2
-            keyboard=self.node('keyboard',kb,[panel]); self.im=self.alloc(0x40); self.edit=self.node('edit','q2_edit',text='ab'); self.word(self.im+O['IM_WIDGET'],self.edit)
+            tree=lambda n: self.node(n[0],n[2].get('name',''),[tree(c) for c in n[3]])
+            keyboard=tree(decode((B/'ui/kb_default_t9.bin').read_bytes())); panel=named(self,keyboard,'panel'); self.nodes[panel]['active']=page
+            self.view=self.nodes[panel]['children'][page]; self.im=self.alloc(0x40); self.edit=self.node('edit','q2_edit',text='ab'); self.word(self.im+O['IM_WIDGET'],self.edit)
             self.nodes[self.wm]=dict(type='window_manager',name='',children=[keyboard],visible=1); self.top=keyboard
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,'')
@@ -2409,12 +2409,12 @@ if is_m1plus:
             self.queue.append(k); self.calls=[]
             self.call(address=payload_syms['typing_poll'],args=(1,0,0,0),gap=0,count=2_000_000,clear=False)
             return self.calls
-    for kb,pages in (('kb_default_t9','kb_t9cn'),('kb_ascii_t9','pages')):
-        t=TypingMachine(kb,pages); c=t.send(ord('A'))
+    for kb in range(5):  # lower, upper, symnum, symbol and chinese
+        t=TypingMachine(kb); c=t.send(ord('A'))
         assert t.bound==['/run/q2-typing'] and [t.text(x[2]) for x in c if x[0]=='input_method_commit_text']==['A'],(kb,t.bound,c)
-        for key,i in ((8,0),(13,1)):  # Backspace, Done: the key of the page shown
+        for key,name in ((8,'key:backspace'),(13,'action')):  # Backspace, Done: the key of the page shown
             c=t.send(key); clicked=[x[3] for x in c if x[0]=='pointer_event_init']
-            assert clicked==[t.nodes[t.views[2]]['children'][i]],(kb,key,c)
+            assert clicked==[named(t,t.view,name)]!=[0],(kb,key,c)
         c=t.send(5); assert [x[1:3] for x in c if x[0]=='edit_set_cursor']==[(t.edit,2)],(kb,c)  # Ctrl-E: the text's end
         c=t.send(27); assert [x[1:3] for x in c if x[0]=='input_method_request']==[(t.im,0)],(kb,c)  # Esc: the box left
         passed()
@@ -8712,6 +8712,11 @@ assert len(cards)==8 and cards[2]=='btn_coverflow', cards
 home_hook=HOOKS['home_page_init']
 assert struct.unpack_from('<I',demo,fileoff(demo,home_hook[0]))[0]==j(payload_syms['coverflow_home'])
 passed()
+def locale(m,table='en_US.bin'):
+    """m with V2.3's locale in use, its table the build's: a tr_text key has its text from here (language.c tr_key)."""
+    data=(B/table).read_bytes(); at=m.alloc(len(data)); m.u.mem_write(at,data)
+    info,held=m.alloc(0x40),m.alloc(0x40); m.word(info+0xc,held); m.word(held+0x2c,at)  # as locale_info_tr reads them (0x65cfe0)
+    m.info=info; m.call(address=HOOKS['locale_info_tr'][0],args=(info,m.string('gain_low'),0,0),gap=0); return m
 def asset_tree(m,path):
     """A built UI asset as mock widgets, the window's parent the window manager, with what the payload
     reads: type, name, visible, enable, geometry and, for a scroll view, its content height and the
@@ -9131,7 +9136,29 @@ for n,gap in ((40,141),(16,100)):
     m.paint(w,gap=0); assert not m.letters and not m.timers; passed()
 # Search history rebuilds rows under a live scroll view. Run stock's attach, detach and emitter
 # code. A blur after the old label's memory is reused must reach only the surviving label.
-if is_m1plus: not_ported("2.0.6 a rebuilt search row's old label off its parent's emitter (widget_vtable_on_detach_parent unported)")
+if is_m1plus:
+    # V2.3's label listens on its direct parent alone (its attach, 0x60d200), and its detach (0x60d1b0) takes both handlers off,
+    # so nothing of a rebuilt row's label stays on the list for its next blur to call, nor on the row.
+    m=Machine(); m.mock('tk_calloc','tk_free',prefix='alloc:'); m.mock('widget_set_need_relayout_children')
+    for name in ('widget_is_instance_of','hscroll_label_cast','widget_off_by_tag','widget_off_by_func'): m.handlers.pop(syms[name],None)
+    old,live=m.node('hscroll_label'),m.node('hscroll_label')
+    row,other=m.node('list_item',children=[old]),m.node('list_item',children=[live])
+    view=m.node('scroll_view',children=[row,other])
+    for parent,child in ((view,row),(view,other),(row,old),(other,live)): m.word(child+O['W_PARENT'],parent)
+    VTABLE,ATTACH,DETACH=0x70,0x8c,0x90  # the widget's vtable, and its on_attach_parent and on_detach_parent
+    for w in (view,row,other,old,live): m.word(w+VTABLE,syms['g_'+m.nodes[w]['type']+'_vtable'])
+    label=syms['g_hscroll_label_vtable']; assert (m.get(label+ATTACH),m.get(label+DETACH))==(0x60d200,0x60d1b0)
+    for title,item in ((old,row),(live,other)): assert m.call(address=0x60d200,args=(title,item),gap=0)==0
+    def listeners(w):
+        em=m.get(w+O['W_EMITTER']); it=em and m.get(em); found=[]
+        while it: found.append((m.get(it),m.get(it+O['EMIT_TYPE']))); it=m.get(it+O['EMIT_NEXT'])
+        return sorted(found)
+    def focus_pair(w): return [(w,O['EVT_FOCUS']),(w,O['EVT_BLUR'])]
+    assert not listeners(view) and listeners(row)==focus_pair(old) and listeners(other)==focus_pair(live)
+    for parent,child in ((view,row),(row,old)):  # the row leaves the list first, its label still in it, as a rebuild takes them
+        assert m.call(address=syms['widget_remove_child_prepare'],args=(parent,child),gap=0)==0
+        m.nodes[parent]['children'].remove(child)
+    assert not listeners(view) and not listeners(row) and listeners(other)==focus_pair(live); passed()
 else:
     for patched in (False,True):
         m=Machine(patched); m.mock('tk_calloc','tk_free',prefix='alloc:')
@@ -11904,6 +11931,20 @@ if is_m1plus:
     assert m.nodes[m.slider]['value']==105 and m.nodes[m.elapsed]['text']=='01:45' and m.timers and not m.starts
     assert not did(m,'show_player_face') and not did(m,'playing_timer_start')
     step(m,O['SCRUB_MS']+5000,wait=True); assert not m.starts; passed()
+def pack_in(m,lines):
+    """m with a German language pack in use, its lines lines (language.c): read_all's stdio on the copy; no other file opens."""
+    path='/mnt/data/q2-lang-de.tsv'; data=('# x\n'+lines).encode(); at=[0]; FILE=0x2000f00
+    m.config['LANG']='de'; m.present.add(path)
+    def stdio(u,address,size,name):
+        a,b,c,d=[u.reg_read(r) for r in REGS]
+        if name=='fopen': at[0]=0; ret=FILE if m.text(a)==path else 0
+        elif name=='fseek': assert a==FILE; at[0]=b+(len(data) if c==2 else 0); ret=0
+        elif name=='ftell': assert a==FILE; ret=at[0]
+        elif name=='fread': assert d==FILE; part=data[at[0]:at[0]+b*c]; u.mem_write(a,part); at[0]+=len(part); ret=len(part)//b
+        else: ret=0
+        m.returns(ret)
+    for n in ('fopen@GLIBC_2.2','fseek@GLIBC_2.0','ftell@GLIBC_2.0','fread@GLIBC_2.0','fclose@GLIBC_2.2'):
+        m.handlers.pop(syms[n],None); m.u.hook_add(UC_HOOK_CODE,stdio,n.split('@')[0],begin=syms[n],end=syms[n])
 # M1: a second Now Playing (Go to Artist, a song) closes over the first, which V2.3's own show_player_face, run for real
 # here, refreshes and the payload binds again: title, artist, album, "n of m", heart, time left and cover are the playing
 # song's, in either order of the closed page's EVT_DESTROY and the foreground (V2.3 frees it on an idle without a close
@@ -11928,7 +11969,7 @@ if is_m1plus:
     def np_shows(m,w):
         return [m.nodes[w[n]].get(k) for n,k in (('scrlabel_title','text'),('scrlabel_artist','text'),('label_ipod_album','text'),
                 ('label_ipod_pos','text'),('btn_fav','style'),('label_ipod_remain','text'),('img_playcover','image'))]
-    for destroy_first in (None,False,True):
+    def np_machine():
         m=QueueMachine(queue=3,pos=1); m.handlers[playing+12]='stock_playing'
         m.handlers.pop(syms['show_player_face'],None); m.mock('playing_timer_start'); m.playtime=100
         m.mock('widget_use_style','hscroll_label_stop','hscroll_label_start','hscroll_label_set_speed','widget_load_image',
@@ -11941,6 +11982,9 @@ if is_m1plus:
             m.u.mem_write(syms['g_lastcover_url'],f'/p/{title}\0'.encode())
             for n,v in (('song_name',title),('song_artist',artist)): m.u.mem_write(syms[n],v.encode()+b'\0')
         m.present|={'/tmp/coverpic.jpg','/tmp/externpic.jpg'}
+        return m,bar,playing_song
+    for destroy_first in (None,False,True):
+        m,bar,playing_song=np_machine()
         playing_song(1,'B','Artist B',2); first,w=np_open(m)
         assert not did(m,'show_player_face') and not [c for c in m.calls if c[0]=='hscroll_label_stop']  # open refreshes once
         if destroy_first is None:
@@ -12009,6 +12053,11 @@ if is_m1plus:
         # a dialog closing over it
         m.calls.clear(); foreground(m,first)
         assert not [c for c in m.calls if c[0] in ('hscroll_label_stop','playing_timer_start','widget_set_text_utf8')]; passed()
+    # "n of m" in a language pack's words (language.c tr), whole in a long one; a line whose conversions differ is dropped
+    for line,shows in ((None,'2 of 3'),('%d von %d','2 von 3'),('%d จาก ทั้งหมด %d','2 จาก ทั้งหมด 3'),('%s von %d','2 of 3'),('%d von','2 of 3')):
+        m,bar,playing_song=np_machine()
+        if line: pack_in(m,f'%d of %d\t%d of %d\t{line}\n')
+        playing_song(1,'B','Artist B',2); _,w=np_open(m); assert np_shows(m,w)[3]==shows,(line,np_shows(m,w)); passed()
 # A page under another window is left alone
 if is_m1plus:
     m=QueueMachine(queue=3,pos=1); m.handlers[playing+12]='stock_playing'
@@ -19350,7 +19399,7 @@ def m1_entry_pages():
     m.page=stream; stream_rows=m.nodes[m.find('scroll_view')]['children']
     assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in stream_rows]==['Tidal','Tidal Downloads','AirPlay','Configuration']
     assert m.handler(stream_rows[0],O['EVT_CLICK'])==(payload_syms['m1_tidal_row'],stream_rows[0]) and m.nodes[stream_rows[0]]['name']=='1'
-    assert m.text(m.get(0x980fd0+4))=='tidal'
+    assert m.text(m.get(0x980fd0+4))=='tidal' and 'Streaming' in m.texts()
     assert m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0)==0 and m.top==stream
     m=library(TOKEN='tok',**shown); m.card=[('Audiobooks',4),('Books',4)]  # Books is no media row (1.9.0)
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
@@ -19367,6 +19416,34 @@ def m1_entry_pages():
     m=library(TOKEN='tok',**{k:'1' for k in LIBRARY_HIDES}); m.card=[('Podcasts',4),('Audiobooks',4)]
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
     assert library_view(m)[2]==['Search','Shuffle','Artists','Albums','All Songs','Playlists','Composers','CD Ripper','Update Local Music']; passed()
+    # A language pack's words (language.c tr) on both pages' titles and rows, as upstream's by their English, the Update
+    # row's by stock's Update Library, which upstream's is. A word the pack has no line for stays English: V2.3's own
+    # Composers and CD Ripper in the real pack. Tidal and AirPlay are names, and stay whatever the pack says.
+    def worded(*words,own=()):
+        m=library(TOKEN='tok',**shown); m.card=[('Podcasts',4),('Audiobooks',4)]
+        pack_in(m,''.join(f'{w}\t{w}\t{w} (de)\n' for w in words)+''.join(f'{w}\t{w}\t{t}\n' for w,t in own))
+        m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0); view,rows,labels=library_view(m)
+        titles=m.texts(); m.top=m.node('window','home_page'); m.stack=[m.top]
+        m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0); m.page=m.top
+        streams=[m.nodes[m.nodes[r]['children'][1]]['text'] for r in m.nodes[m.find('scroll_view')]['children']]
+        return titles,labels,m.texts(),streams
+    THEIRS=['Library','Search','Shuffle','Artists','Albums','All Songs','Genres','Era','Playlists','Favourites','Ratings','Recently Added',
+            'Recently Played','Most Played','Hi-Res','Long Songs','Podcasts','Audiobooks','Apps','Games','App Store','Upload Scrobbles',
+            'Streaming','Tidal Downloads','Configuration']
+    titles,labels,stream_titles,streams=worded(*THEIRS,'Update Library','Tidal','AirPlay')
+    assert 'Library (de)' in titles and 'Streaming (de)' in stream_titles,(titles,stream_titles)
+    assert labels==[w+' (de)' for w in base[:]+['Podcasts','Audiobooks','Apps','Games','App Store']]+[
+        'Composers','Upload Scrobbles (de)','CD Ripper','Update Library (de)'],labels
+    assert streams==['Tidal','Tidal Downloads (de)','AirPlay','Configuration (de)'],streams; passed()
+    titles,labels,stream_titles,streams=worded('Library','Update Library',own=[('Update Local Music','Eigene'),('Composers','Komponisten'),('CD Ripper','CD')])
+    assert 'Library (de)' in titles and 'Streaming' in stream_titles and labels[:4]==['Search','Shuffle','Artists','Albums'],labels
+    assert labels[-4:]==['Komponisten','Upload Scrobbles','CD','Eigene'] and streams==['Tidal','Tidal Downloads','AirPlay','Configuration'],(labels,streams); passed()
+    titles,labels,*_=worded('Library'); assert labels[-1]=='Update Local Music' and 'Library (de)' in titles,labels; passed()
+    # The scan dialog that row opens has the row's name in the bar (status_bar.c bar_title_of)
+    for lines,title in (('Update Library\tUpdate Library\tAktualisieren\n','Aktualisieren'),('Library\tLibrary\tMediathek\n','Update Local Music')):
+        m=library(); pack_in(m,lines); w=m.node('dialog',SCAN_WINDOW)
+        assert (got:=m.text(m.call(address=payload_syms['bar_title_of'],args=(w,m.alloc(4),0,0),gap=0)))==title,(title,got)
+    passed()
 if is_m1plus: m1_entry_pages()
 def m1_hires():
     # M1 Plus: the Library's Hi-Res row opens the view saved as HIRESVIEW, Artists at first, with its filter up from the
@@ -19832,6 +19909,39 @@ def m1_home_modes():
     for i in range(1,7): assert m.call()==11 and m.selected(view)==i
     click_target(m,named(m,m.top,'img_settings'))  # Centre opens the chosen row's image: Settings
     assert m.confirm()==11 and m.dispatched()[-1][1]==named(m,m.top,'img_settings'); passed()
+    # Play/Pause held on Library opens Update Library, V2.3's systemset/updatemusic_page, and its release plays nothing:
+    # on the row in Split and Full, on the card in Carousel. addon.c's scanning looks the window up by the name
+    # the page's asset gives it, which is not its path.
+    for mode in (0,1,2):
+        m,view,w=home(mode,0); m.mock('widget_animator_start','widget_animator_pause')
+        if mode==2: m.call(O['KEY_NEXT']); m.advance(1000); assert m.get(w['slide_menu']+O['SLIDE_INDEX'])==1
+        else: m.paint(view); m.call(); assert m.selected(view)==1
+        m.press(100); m.calls=[]; assert m.hold()==11,mode
+        assert [ui_page(m.text(c[1])) for c in m.calls if c[0]=='navigator_to']==['systemset/updatemusic_page'],mode
+        assert m.release()==0 and not m.dispatched(),mode
+    assert decode((B/'ui/systemset/updatemusic_page.bin').read_bytes())[2]['name']=='updatemusic_page'
+    passed()
+    # On Cover Flow it opens Display's Cover Flow page, on the Shortcut its picker (shortcut_pick.c), on the row and on
+    # the card; on Pinned App, which has no card, its own picker. Any other row's hold opens nothing.
+    want={'coverflow':2,'rockbox':6,'pinned':14}  # DISPLAY_COVERFLOW, DISPLAY_SHORTCUT, DISPLAY_PINNED (navigation.h)
+    for mode in (0,1,2):
+        rows=[r for r in HOME_ROWS if mode!=2 or r!='pinned']
+        for i,row in enumerate(rows):
+            if row=='localmusic': continue
+            m,view,w=home(mode,0,PINNED_APP='rockbox'); m.mock('widget_animator_start','widget_animator_pause')
+            if mode==2:
+                for _ in range(i): m.call(O['KEY_NEXT']); m.advance(1000)
+                assert m.get(w['slide_menu']+O['SLIDE_INDEX'])==i,(mode,row)
+            else:
+                m.paint(view)
+                for _ in range(i): m.call()
+                assert m.selected(view)==i,(mode,row)
+            opened=[]; m.u.hook_add(UC_HOOK_CODE,lambda *_: opened.append((ui_page(m.text(m.calls[-1][1])),m.get(payload_syms['display_sub']))),
+                                    begin=syms['navigator_to'],end=syms['navigator_to'])
+            m.press(100); m.hold()
+            assert opened==([('systemset/display_page',want[row])] if row in want else []),(mode,row,opened)
+            if row in want: assert m.release()==0 and not m.dispatched(),(mode,row)
+    passed()
     # The knob walk scrolls by whole rows (aesthetics item 5): no reading margin, so no strip of the row above shows
     # under the art; the top is a multiple of HOME_ROW but at the list's end (seven rows less the list's height), down
     # and back up, in Split and Full, Minimal and Classic. Full scrolls only in Minimal (HOME_TOP), by its 6 px end.
@@ -23023,7 +23133,7 @@ if 'usbmode_page_init' in HOOKS:
     expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
               b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying library '
               b'sections art window field more fieldtext places typing covers coverat options playernow urls now wake fav')
-    expected+=b' bt secrets wifiplay wifihold'
+    expected+=b' bt secrets wifiplay wifihold cjkcustom'
     if not is_m1plus:
         expected+=b' sort'
     assert set(caps.split())==set(expected.split()),caps
@@ -26289,7 +26399,7 @@ if is_m1plus:
         m.handlers[O['LIST_VIEW_LAYOUT']]='stock_list_layout'; assert lay(m,view)==0
         return m,view
     def m1_page(hook,view_name,window,sub=0):
-        m=settings_page(hook,view_name,sub=sub,cls=RowMachine,mock=('widget_resize',),stock_rows=4 if hook=='display' else 2)[0]
+        m=locale(settings_page(hook,view_name,sub=sub,cls=RowMachine,mock=('widget_resize',),stock_rows=4 if hook=='display' else 2)[0])
         for r in m.nodes[m.settings_view]['children']: m.word(r+O['W_H'],0); m.word(r+O['W_W'],0)  # V2.3's are made 0x0
         return laid(m,m.settings_view,window)
     def m1_stock_list(window,texts,labelled=()):  # rows V2.3 built: a label at 12,20 each, their click V2.3's
@@ -27659,7 +27769,7 @@ class LevelMachine(QueueMachine):
     def poll(self): self.call(address=payload_syms['headset_eq_poll'],args=(0,0,0,0),gap=500); return self.level(FEED),self.level(LIFT)
 FEED,LIFT='/tmp/q2crossfeed','/tmp/q2nightlisten'
 def level_page(sub,config={}):
-    out=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15,cls=LevelMachine,sub=sub)
+    out=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15,cls=LevelMachine,sub=sub); locale(out[0])
     out[0].byte(syms['g_headset_output'],0); out[0].byte(syms['g_po_status'],1); return out  # 3.5 mm, its plug in
 if is_m1plus:
     for sub,title,key,names,icon,path in ((PLAY_CHANNELS,'Crossfeed','CROSSFEED',('Off','Low','Medium','High'),'pset_balance',FEED),
@@ -30941,7 +31051,55 @@ if is_m1plus:
       m.call(address=payload_syms['saved_rgb'],args=(m.call(address=payload_syms['theme'],args=(0,0,0,0),gap=0),0,0,0),gap=0)
       reads|={(s,k) for path,s,k,_ in m.config_reads if path==M1_CONFIG}
     unread={(s,k) for s,k,_ in M1_KEYS if s in ('Q2POD','IPOD')}-reads; assert not unread,unread; passed()
-if is_m1plus: not_ported('1.9.1 Languages: the Language row and page, a pack\'s texts (locale_info_tr, systemset_language_page_init)')
+# Every glyph drawn or measured comes through the payload (FONT_GLYPH_LEAF_M1PLUS, script.c), V2.3's own font code behind it
+# (glyphs.py). Each character of the shipped font, 42,951, has the glyph its get_glyph gives, all V2.3's font_get_glyph
+# asked: the same box, advance and pixels. The combining marks alone move, over their letter (mark_place).
+from glyphs import Glyphs, pack_ttf
+if is_m1plus:
+    m=Glyphs(B); shipped=set(TTFont(B/'default.ttf',lazy=True).getBestCmap()); assert len(shipped)==42951
+    other=[hex(c) for c in sorted(shipped) if not 0x300<=c<=0x36f and m.glyph(chr(c),direct=True)!=m.glyph(chr(c))]; assert not other,other[:9]; passed()
+if is_m1plus:
+    # A letter's mark, as a Mac names a file: its ink centred over the letter's, and clear of a capital's top
+    m=Glyphs(B)
+    for letter in 'eE':
+        (_,base,_),(_,mark,_)=m.glyph(letter),m.glyph('\u0301')
+        (x,y,w,_,adv),(mx,my,mw,mh)=struct.unpack_from('<hhHHH',base),struct.unpack_from('<hhHH',mark)
+        assert abs(2*(adv+mx)+mw-2*x-w)<=1 and my+mh<=y,(letter,base,mark)
+    passed()
+if is_m1plus:
+    # A pack's font draws Arabic, Hebrew and the shaped Tamil and Devanagari; with none on the player they stay V2.3's
+    # blank. A zero-width control, FriBidi's lam-alef filler too, takes no room.
+    PACK_CHARS='\u0628\ufefb\u05d0\ue7ff\ue950\U000f0001'; PACK_TTF=pack_ttf(PACK_CHARS); m=Glyphs(B)
+    packed=Glyphs(B,files={'/mnt/data/q2-font.ttf':PACK_TTF}); own=Glyphs(B); own.font=own.stb(PACK_TTF,'own')
+    for c in PACK_CHARS:
+        r,g,ink=packed.glyph(c); assert r==0 and ink and (g[:12],ink)==(own.glyph(c,direct=True)[1][:12],own.glyph(c,direct=True)[2]),hex(ord(c))
+        assert m.glyph(c)[::2]==m.glyph(c,direct=True)[::2] and not m.glyph(c)[2],hex(ord(c))
+    for c in '\u200b\u200d\u200f\u2067\ufeff': assert packed.glyph(c)==m.glyph(c)==(0,bytes(16),b''),hex(ord(c))
+    assert packed.glyph('A')[1][:12]==m.glyph('A')[1][:12]; passed()
+if is_m1plus:
+    for bad in (b'',PACK_TTF[:200],PACK_TTF[:-300],b'OTTO'+PACK_TTF[4:]):  # no whole font: as with none
+        assert not Glyphs(B,files={'/mnt/data/q2-font.ttf':bad}).glyph('\u0628')[2],len(bad)
+    passed()
+if is_m1plus:
+    # A card app's CJK font (cjkcustom): it draws the CJK characters V2.3's font lacks, U+9FA6 and U+20000 among them, and
+    # none the font has; a damaged file leaves V2.3's blank.
+    CJK_TTF=pack_ttf('\u9fa6\u3400\u4e2d\uac00\U00020000'); custom=Glyphs(B,files={'/mnt/data/q2-cjk-custom.ttf':CJK_TTF}); own=Glyphs(B); own.font=own.stb(CJK_TTF,'own')
+    m=Glyphs(B); lacks=[c for c in '\u9fa6\u3400\U00020000' if ord(c) not in shipped]; assert '\u9fa6' in lacks and '\U00020000' in lacks
+    for c in lacks:
+        g=custom.glyph(c); assert g[2] and (g[1][:12],g[2])==(own.glyph(c,direct=True)[1][:12],own.glyph(c,direct=True)[2]) and not m.glyph(c)[2],hex(ord(c))
+    for c in ('\u4e2d','\uac00','A'): assert custom.glyph(c)[2]==m.glyph(c)[2]!=b'' and custom.glyph(c)[1][:12]==m.glyph(c)[1][:12],c
+    for bad in (b'',CJK_TTF[:300]): assert not Glyphs(B,files={'/mnt/data/q2-cjk-custom.ttf':bad}).glyph('\u9fa6')[2],len(bad)
+    passed()
+if is_m1plus:
+    # A card mount copies a pack's font.ttf and never its cjk.ttf, every character of which V2.3's font has: a copy an
+    # earlier build made goes, and the App Store's Languages row then reads its fonts as there (keyboard_fonts).
+    CARD_PACK={'/mnt/mmc/.langs/q2app':b'name=Languages\nhidden=1\nlang=1\n','/mnt/mmc/.langs/lang/font.ttf':PACK_TTF,'/mnt/mmc/.langs/lang/cjk.ttf':PACK_TTF}
+    m=BootMachine({**CARD_PACK,'/mnt/data/q2-cjk.ttf':b'old','/mnt/data/q2-cjk.ttf.tmp':b'cut'}); m.scope_tree={'/mnt/mmc':[('.langs',4)]}
+    m.mock('fflush@GLIBC_2.0','fsync@GLIBC_2.0','fileno@GLIBC_2.0','unlink@GLIBC_2.0'); m.handlers[syms['memcmp@GLIBC_2.0']]='boot_memcmp'
+    m.call(address=payload_syms['language_sync'],args=(0,0,0,0),gap=0)
+    assert m.files=={**CARD_PACK,'/mnt/data/q2-font.ttf':PACK_TTF},sorted(m.files)
+    m.toasts=[]; m.call(address=payload_syms['keyboard_fonts'],args=(0,0,0,0),gap=0)
+    assert [m.text(c[2]+8) for c in m.calls if c[0]=='navigator_to_with_context']==['Language fonts installed'],m.calls; passed()
 # Q2 only: the wheel's centre press on Boot to.
 if not is_m1plus:
     # Wheel centre reaches Boot to through the existing selection/dispatch path.
@@ -30969,64 +31127,123 @@ if not is_m1plus:
             f,ctx=m.handler(b,O['EVT_CLICK']); assert m.nodes[m.nodes[b]['children'][1]]['text']==key and m.nodes[m.nodes[b]['children'][0]]['image']==key
             m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and m.opened[-1]==(page,None),key
         passed()
-    # Language: a card app whose q2app says lang=1 shows the row; its page lists English and each table by its own name, the
-    # one in use ticked; a pick copies the table to /mnt/data, names it in config.ini and restarts, and the next start's
-    # texts are its, by key and English, Q2 Pod's own by English alone.
-    LANG_COPY='/mnt/data/q2-lang-de.tsv'
-    LANG_CARD={'/mnt/mmc/.langs/q2app':b'name=Languages\nhidden=1\nlang=1\n',
-               '/mnt/mmc/.langs/lang/de.tsv':'# Deutsch\nmsg_saved\tSaved\tGespeichert\nRestart to apply?\tRestart to apply?\tNeu starten?\n'.encode()}
-    class LangMachine(BootMachine):
-        answer=10  # the confirm's OK
-        stock={'msg_saved':'Saved','msg_gone':'Gone'}  # stock's en_US table; any other key comes back as itself
-        def hook(self,u,address,size,unused):
-            if address==syms['navigator_to_with_context'] and self.text(u.reg_read(REGS[0]))=='dialog/confirminfo_dialog':
-                self.opened.append(('dialog/confirminfo_dialog',self.text(u.reg_read(REGS[1])+8))); self.returns(self.answer); return
-            if address==int(manifest['patch_symbols']['stock_locale_tr_trampoline'],16):
-                key=u.reg_read(REGS[1]); self.returns(self.string(self.stock[self.text(key)]) if self.text(key) in self.stock else key); return
-            return super().hook(u,address,size,unused)
-    def lang_machine(files=LANG_CARD,config={}):
-        m=LangMachine(dict(files)); m.config.update(config); m.restack=True
-        m.mock('fflush@GLIBC_2.0','fsync@GLIBC_2.0','fileno@GLIBC_2.0','unlink@GLIBC_2.0')
-        m.scope_tree={'/mnt/mmc':[('.langs',4),('.other',4)],'/mnt/mmc/.langs/lang':[('de.tsv',8),('notes.txt',8)]}
-        m.handlers[payload_syms['stock_reboot_trampoline']]='stock_reboot'  # past ringnav_reboot's save
-        for hook in ('systemset','language'):
-            m.handlers[int(manifest['patch_symbols'][f'stock_{hook}_trampoline'],16)]='stock_'+hook
-        return m
-    def lang_page(m):
-        stock=[m.entry(0) for _ in range(12)]
-        view=m.node('scroll_view','scroll_view_language',stock.copy())
-        m.top=m.node('window','language_page',[m.node('list_view','list_view_language',[view])])
-        assert m.call(address=HOOKS['systemset_language_page_init'][0],args=(m.top,5,0,0),gap=0)==0 and m.calls[0][:3]==('stock_language',m.top,5)
-        buttons=[m.nodes[r]['children'][0] for r in m.nodes[view]['children']]
-        assert not set(m.nodes[view]['children'])&set(stock)
-        return buttons,[(m.nodes[m.nodes[b]['children'][0]]['image'],m.nodes[m.nodes[b]['children'][1]]['text']) for b in buttons]
-    for files,shown in ((LANG_CARD,1),({k:v for k,v in LANG_CARD.items() if k.endswith('q2app')},0),({},0)):
-        m=lang_machine(files)
-        entries=[m.entry(0) for _ in range(10)]
-        view=m.node('scroll_view','scroll_view_sysset',entries.copy())
-        m.top=m.node('window','sysset_page',[m.node('list_view','list_view_sysset',[view])])
-        assert m.call(address=HOOKS['systemset_sysset_page_init'][0],args=(m.top,5,0,0),gap=0)==0
-        assert m.nodes[entries[0]]['visible']==shown,files; passed()
-    m=lang_machine(); buttons,rows=lang_page(m)
-    assert rows==[('select','English'),('unselect','Deutsch')],rows  # notes.txt no table, .other no q2app
-    f,ctx=m.handler(buttons[0],O['EVT_CLICK']); m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
-    assert not m.opened and not any(c[0]=='stock_reboot' for c in m.calls)  # English is in use: nothing
-    m.answer=0; f,ctx=m.handler(buttons[1],O['EVT_CLICK']); m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
-    assert m.opened==[('dialog/confirminfo_dialog','Restart to apply?')] and LANG_COPY not in m.files and 'LANG' not in m.config  # Cancel
-    m.answer=10; m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
-    assert m.files[LANG_COPY]==LANG_CARD['/mnt/mmc/.langs/lang/de.tsv'] and m.config['LANG']=='de' and any(c[0]=='stock_reboot' for c in m.calls)
-    assert LANG_COPY+'.new' not in m.files; passed()
-    # The next start, the card gone: stock's texts by key and English, Q2 Pod's by English; a text without a line, or
-    # whose English changed, stays English.
-    m=lang_machine({LANG_COPY:LANG_CARD['/mnt/mmc/.langs/lang/de.tsv']},{'LANG':'de'}); m.scope_tree={}
-    m.handlers[int(manifest['patch_symbols']['stock_locale_tr_trampoline'],16)]='stock_locale_tr'
-    stock_tr=lambda key: m.text(m.call(address=HOOKS['locale_info_tr'][0],args=(0x1234,m.string(key),0,0),gap=0))
-    assert [stock_tr(k) for k in ('msg_saved','msg_gone','asset English')]==['Gespeichert','Gone','asset English']
-    assert m.text(m.call(address=payload_syms['tr'],args=(m.string('Restart to apply?'),0,0,0),gap=0))=='Neu starten?'
-    other=m.string('Cancel'); assert m.call(address=payload_syms['tr'],args=(other,0,0,0),gap=0)==other  # the same pointer
-    m.stock={'msg_saved':'Saved!'}; assert stock_tr('msg_saved')=='Saved!'  # stock's English changed: its line no longer fits
-    buttons,rows=lang_page(m); assert rows==[('unselect','English')],rows; passed()  # no card, no row to reach it by
-    print('Languages: the row with a pack, the page, a pick, Cancel, the copy at the next start passed.')
+# Language: a card app whose q2app says lang=1 shows the row; its page lists English and each table by its own name, the
+# one in use ticked; a pick copies the table to /mnt/data, names it in config.ini and restarts, and the next start's
+# texts are its, by key and English, Q2 Pod's own by English alone.
+LANG_COPY='/mnt/data/q2-lang-de.tsv'
+LANG_CARD={'/mnt/mmc/.langs/q2app':b'name=Languages\nhidden=1\nlang=1\n',
+           '/mnt/mmc/.langs/lang/de.tsv':'# Deutsch\nmsg_saved\tSaved\tGespeichert\nRestart to apply?\tRestart to apply?\tNeu starten?\n'.encode()}
+class LangMachine(BootMachine):
+    answer=10  # the confirm's OK
+    stock={'msg_saved':'Saved','msg_gone':'Gone'}  # stock's en_US table; any other key comes back as itself
+    def hook(self,u,address,size,unused):
+        if address==syms['navigator_to_with_context'] and self.text(u.reg_read(REGS[0]))=='dialog/confirminfo_dialog':
+            self.opened.append(('dialog/confirminfo_dialog',self.text(u.reg_read(REGS[1])+8))); self.returns(self.answer); return
+        if self.stock is not None and address==int(manifest['patch_symbols']['stock_locale_tr_trampoline'],16):
+            key=u.reg_read(REGS[1]); self.returns(self.string(self.stock[self.text(key)]) if self.text(key) in self.stock else key); return
+        return super().hook(u,address,size,unused)
+def lang_machine(files=LANG_CARD,config={}):
+    m=LangMachine(dict(files)); m.config.update(config); m.restack=True
+    m.mock('fflush@GLIBC_2.0','fsync@GLIBC_2.0','fileno@GLIBC_2.0','unlink@GLIBC_2.0')
+    m.scope_tree={'/mnt/mmc':[('.langs',4),('.other',4)],'/mnt/mmc/.langs/lang':[('de.tsv',8),('notes.txt',8)]}
+    m.handlers[payload_syms['stock_reboot_trampoline']]='stock_reboot'  # past ringnav_reboot's save
+    for hook in ('systemset','language'):
+        m.handlers[int(manifest['patch_symbols'][f'stock_{hook}_trampoline'],16)]='stock_'+hook
+    return m
+def lang_page(m):
+    stock=[m.entry(0) for _ in range(12)]
+    view=m.node('scroll_view',NAMES['VIEW_LANGUAGE'],stock.copy())
+    m.top=m.node('window','language_page',[m.node('list_view','list_view_language',[view])])
+    assert m.call(address=HOOKS['systemset_language_page_init'][0],args=(m.top,5,0,0),gap=0)==0 and m.calls[0][:3]==('stock_language',m.top,5)
+    buttons=[r if is_m1plus else m.nodes[r]['children'][0] for r in m.nodes[view]['children']]  # V2.3's row is its own button
+    assert not set(m.nodes[view]['children'])&set(stock)
+    if is_m1plus:  # its label before its tick
+        def part(b,kind): return next(m.nodes[c] for c in m.nodes[b]['children'] if m.nodes[c]['type']==kind)
+        return buttons,[(part(b,'image')['image'].removesuffix('ed'),part(b,'hscroll_label')['text']) for b in buttons]
+    return buttons,[(m.nodes[m.nodes[b]['children'][0]]['image'],m.nodes[m.nodes[b]['children'][1]]['text']) for b in buttons]
+for files,shown in ((LANG_CARD,1),({k:v for k,v in LANG_CARD.items() if k.endswith('q2app')},0),({},0)):
+    m=lang_machine(files)
+    entries,kids=sysset_page(m)
+    assert m.nodes[entries[0]].get('visible',1)==shown,files
+    # M1 Plus: the row's place among those shown, after Date & Time as the Q2's, and no other row's place or show changed
+    if is_m1plus:
+        on=[SYSSET_V21[entries.index(k)] for k in kids if k in entries and m.nodes[k].get('visible',1)]
+        assert on==['sset_wifiset','sset_netservice','sset_display','sset_powermanager','system_time',*(['system_language']*shown),
+                    'system_scrotate','sset_theme','system_update','system_reset','system_formatcard','sset_prove','sset_about'],on
+    passed()
+m=lang_machine(); buttons,rows=lang_page(m)
+assert rows==[('select','English'),('unselect','Deutsch')],rows  # notes.txt no table, .other no q2app
+f,ctx=m.handler(buttons[0],O['EVT_CLICK']); m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+assert not m.opened and not any(c[0]=='stock_reboot' for c in m.calls)  # English is in use: nothing
+m.answer=0; f,ctx=m.handler(buttons[1],O['EVT_CLICK']); m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+assert m.opened==[('dialog/confirminfo_dialog','Restart to apply?')] and LANG_COPY not in m.files and 'LANG' not in m.config  # Cancel
+m.answer=10; m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+assert m.files[LANG_COPY]==LANG_CARD['/mnt/mmc/.langs/lang/de.tsv'] and m.config['LANG']=='de' and any(c[0]=='stock_reboot' for c in m.calls)
+assert LANG_COPY+'.new' not in m.files; passed()
+# The next start, the card gone: stock's texts by key and English, Q2 Pod's by English; a text without a line, or
+# whose English changed, stays English.
+m=lang_machine({LANG_COPY:LANG_CARD['/mnt/mmc/.langs/lang/de.tsv']},{'LANG':'de'}); m.scope_tree={}
+m.handlers[int(manifest['patch_symbols']['stock_locale_tr_trampoline'],16)]='stock_locale_tr'
+stock_tr=lambda key: m.text(m.call(address=HOOKS['locale_info_tr'][0],args=(0x1234,m.string(key),0,0),gap=0))
+assert [stock_tr(k) for k in ('msg_saved','msg_gone','asset English')]==['Gespeichert','Gone','asset English']
+assert m.text(m.call(address=payload_syms['tr'],args=(m.string('Restart to apply?'),0,0,0),gap=0))=='Neu starten?'
+other=m.string('Cancel'); assert m.call(address=payload_syms['tr'],args=(other,0,0,0),gap=0)==other  # the same pointer
+m.stock={'msg_saved':'Saved!'}; assert stock_tr('msg_saved')=='Saved!'  # stock's English changed: its line no longer fits
+buttons,rows=lang_page(m); assert rows==[('unselect','English')],rows; passed()  # no card, no row to reach it by
+# A pack written for the Q2 lacks some of V2.3's keys (language.c more_en, more_own). Their text is the pack's line for the
+# same English under another key, then V2.3's own table for the language, unless the build changed that key's English.
+if is_m1plus:
+    STRINGS='/release/assets/default/raw/strings/'
+    def strings(name): return subprocess.check_output(['unsquashfs','-cat',str(B/'rootfs.squashfs'),STRINGS[1:]+name+'.bin'])
+    def table(*rows):
+        """rows, sorted (key, text) pairs, as a strings/*.bin."""
+        at=4+8*len(rows); offs=[]; text=b''
+        for s in sum(rows,()): offs.append(at+len(text)); text+=s.encode()+b'\0'
+        return struct.pack(f'<HH{len(offs)}I',0,len(rows),*offs)+text
+    def words(code,*rows,own=None,raw=None):
+        """A machine on V2.3's locale with code's pack in use, rows its lines (or raw its bytes), own V2.3's table by its name."""
+        pack=raw if raw is not None else ('# x\n'+''.join('\t'.join(r)+'\n' for r in rows)).encode()
+        m=LangMachine({f'/mnt/data/q2-lang-{code}.tsv':pack,**{STRINGS+n+'.bin':d for n,d in (own or {}).items()}}); m.stock=None; m.config['LANG']=code
+        locale(m); m.said=lambda key: m.text(m.call(address=HOOKS['locale_info_tr'][0],args=(m.info,m.string(key),0,0),gap=0))
+        m.tr=lambda en: m.text(m.call(address=payload_syms['tr'],args=(m.string(en),0,0,0),gap=0)); return m
+    GERMAN={'ge_DE':strings('ge_DE')}; german=dict(read_table(GERMAN['ge_DE'])); english=dict(read_table((B/'en_US.bin').read_bytes()))
+    PACK=[('system_about','About','\u00dcber'),('local_genre','Genres','Genres (de)'),('Power','Power','Energie'),('zz','About','zuletzt')]
+    m=words('de',*PACK); assert [m.said('sset_about'),m.said('sset_powermanager'),m.tr('Genres')]==['\u00dcber','Energie','Genres (de)']; passed()
+if is_m1plus:
+    m=words('de',*PACK,own=GERMAN)
+    for key in ('pset_gain','gain_high','usb_connect','msg_saved'):
+        if key in english: assert german[key]!=english[key] and m.said(key)==german[key],key
+    assert m.said('sset_about')=='\u00dcber'!=german['sset_about'] and m.tr('nothing says this')=='nothing says this'  # the pack's line first
+    # A key the build relabelled keeps its English: V2.3's word is for another one (Idle, a Chinese name)
+    for key in ('hifimusic','home_sony','sset_prove','pset_bootvol'): assert german[key] and m.said(key)==english[key],key
+    # Every V2.3 key: the pack's, V2.3's own or English, never another text
+    told={k:m.said(k) for k in english}; lines={en:t for _,en,t in PACK[::-1]}
+    assert all(told[k]==lines.get(v,v if k in {l[0].decode() for l in M1_LABELS} else german[k]) for k,v in english.items()),told
+    passed()
+if is_m1plus:
+    # Each pack's code and its V2.3 table; one V2.3 has no table for reads none
+    for code,name in (('es','sp_ES'),('fr','fr_FR'),('it','it_IT'),('ja','ja_JP'),('ko','ko_KR'),('pl','po_PL'),('ru','ru_RU'),('th','th_TH'),('uk','uk_UK'),
+                      ('zh_CN','zh_CN'),('zh_HK','zh_HK'),('zh_TW','zh_HK'),('de_AT','ge_DE')):
+        m=words(code,*PACK,own={name:strings(name)}); assert m.said('pset_gain')==dict(read_table(strings(name)))['pset_gain'],code
+    for code in ('nl','ca_valencia','den'):
+        m=words(code,*PACK,own=GERMAN); assert m.said('pset_gain')==english['pset_gain'] and m.said('sset_about')=='\u00dcber',code
+    passed()
+if is_m1plus:
+    # A line or a table whose conversions differ from the English, or a damaged table or pack, shows English: nothing read past it
+    key,en=next((k,v) for k,v in english.items() if '%d' in v and k not in {l[0].decode() for l in M1_LABELS})
+    for text in (en.replace('%d','%s'),en+' %n',en.replace('%d','')): assert words('de',('a','a','b'),own={'ge_DE':table((key,text))}).said(key)==en,text
+    assert words('de',('a','a','b'),own={'ge_DE':table((key,'%d x'))}).said(key)=='%d x' if en.count('%')==1 else True
+    assert words('de',('a','a','b'),('other',en,en.replace('%d','%s'))).said(key)==en
+    whole=GERMAN['ge_DE']; count=struct.unpack_from('<H',whole,2)[0]
+    for bad in (b'',whole[:3],whole[:4],whole[:4+8*count-1],b'\0\0\xff\xff'+whole[4:],b'\0\0\x01\0'+struct.pack('<2I',0xfffffff0,0x7fffffff)+b'pset_gain\0',
+                table(('pset_gain','x'))[:8]+b'\xff\xff\xff\x7f'+table(('pset_gain','x'))[12:]):
+        m=words('de',*PACK,own={'ge_DE':bad}); assert m.said('pset_gain')==english['pset_gain'] and m.said('sset_about')=='\u00dcber',bad[:16]
+    m=words('de',*PACK,own={'ge_DE':whole[:4+8*count+900]}); assert all(m.said(k) in (v,german[k],*(t for *_,t in PACK)) for k,v in list(english.items())[::9])  # cut in its texts
+    for bad in (b'',b'\0'*64,b'# x\n',b'About\tAbout',b'About\n\tAbout\tx\n\t\t\n',b'\xff\t\xff\t',b'a\tAbout\t'+b'x'*(1<<20)):  # nothing, no line, past 1 MB
+        m=words('de',raw=bad,own=GERMAN); assert m.said('sset_about')=='About' and m.tr('About')=='About',bad[:16]
+    m=words('de',raw=b'a\tAbout\tx\nb\tPlayback\tyy'); assert m.said('sset_about')=='x' and m.tr('Playback')=='yy'  # no last line end
+    passed()
+print('Languages: the row with a pack, the page, a pick, Cancel, the copy at the next start passed.')
 print('Boot settings: conditional row/order, restart, card removal and failed atomic writes passed.')
 
 if 'AUDIO_EXTENSION_CALLS' in SITES:
@@ -32741,28 +32958,121 @@ assert m.call(address=peq_local['e3_touch'],args=(0,m.event,0,0),event_type=O['E
 assert m.get(e3_at+16)==E3_PRESETS and m.get(ui_at+76)==ADVANCED and m.get(ui_at+88)==1  # ui.tab, ui.from_simple (after 1.9.2's ui.channel)
 passed()
 
-# A Frequency or Q edit's keyboard opens on its digits (peq_ui.c numbers). V2.3's two keyboards have no "panel" or
-# "symnum": each one's pages widget is its first child, and the digits page is "number", which types every character
-# the fields take.
+# A Frequency or Q edit's keyboard opens on its digits (peq_ui.c numbers), which type every character the fields take.
 if is_m1plus:
-    def kb_text(n):
-        out=n[2].get('name','')[4:] if n[2].get('name','').startswith('opt:') else n[2].get('text','')
-        return out+''.join(kb_text(c) for c in n[3] if len(out)==0)
-    class DigitsMachine(Machine):
+    class DigitsMachine(LoadPlain):
         def hook(self,u,address,size,unused):
             if self.handlers.get(address)=='input_method': return self.returns(self.im)
             return super().hook(u,address,size,unused)
-    for kb,pages in (('kb_default_t9','kb_t9cn'),('kb_ascii_t9','pages')):
-        first=decode(subprocess.check_output(['unsquashfs','-cat',str(B/'rootfs.squashfs'),
-                                              f'release/assets/default/raw/ui/{kb}.bin']))[3][0]
-        number=[c for c in first[3] if c[2].get('name')=='number']
-        assert (first[0],first[2].get('name'))==('pages',pages) and len(number)==1,(kb,first[:3])
-        assert set('0123456789.-')<=set(''.join(kb_text(c) for c in number[0][3])),kb
-        m=DigitsMachine(); m.mock('input_method','pages_set_active_by_name','edit_set_select','text_edit_set_select','widget_get_text_utf8')
-        panel=m.node('pages',pages); root=m.node('keyboard',kb,[panel,m.node('candidates')])
-        m.im=m.alloc(0x40); edit=m.node('edit','q2_edit'); m.word(m.im+O['IM_WIDGET'],edit); m.word(m.im+O['IM_KEYBOARD'],root)
-        m.word(ui_at+8,edit); m.call(address=peq_local['numbers'],args=(0,0,0,0),gap=0)
-        assert [(c[1],m.text(c[2])) for c in m.calls if c[0]=='pages_set_active_by_name']==[(panel,'number')],(kb,m.calls)
+    m=DigitsMachine(); m.mock('input_method','pages_set_active_by_name','edit_set_select','text_edit_set_select','widget_get_text_utf8')
+    root=asset_tree(m,'kb_default_t9.bin'); panel=named(m,root,'panel')
+    assert set('0123456789.')<={m.nodes[k].get('name') for r in m.nodes[named(m,panel,'symnum')]['children'] for k in m.nodes[r]['children']}
+    m.im=m.alloc(0x40); edit=m.node('edit','q2_edit'); m.word(m.im+O['IM_WIDGET'],edit); m.word(m.im+O['IM_KEYBOARD'],root)
+    m.word(ui_at+8,edit); m.call(address=peq_local['numbers'],args=(0,0,0,0),gap=0)
+    assert [(c[1],m.text(c[2])) for c in m.calls if c[0]=='pages_set_active_by_name']==[(panel,'symnum')],m.calls
+    passed()
+
+# Every text box gets the one keyboard: V2.3's edits name kb_default_t9, or none, or kb_ascii_t9 (the password boxes, and
+# New Playlist's by the saved language), and the payload's name the first. Another window's name is left alone.
+if is_m1plus:
+    for name,want in (('kb_default_t9','kb_default_t9'),('kb_ascii_t9','kb_default_t9'),('search_page','search_page')):
+        m=LoadPlain(); ui_loaded(m,name,m.node('window','x',[]))
+        assert [m.text(c[1]) for c in m.calls if c[0]=='stock_ui_load']==[want],(name,m.calls)
+    ui='release/assets/default/raw/ui/'; boxes=set()
+    listed=subprocess.check_output(['unsquashfs','-l','-d','',str(B/'rootfs.squashfs'),ui],text=True)
+    for page in re.findall(r'^/'+ui+r'(.+\.bin)$',listed,re.M):
+        todo=[decode(subprocess.check_output(['unsquashfs','-cat',str(B/'rootfs.squashfs'),ui+page]))]
+        while todo:
+            n=todo.pop(); todo+=n[3]
+            if n[0]=='edit': boxes.add((n[2].get('keyboard'),n[2].get('input_type')))
+    assert {k for k,_ in boxes}=={None,'kb_default_t9','kb_ascii_t9'} and {t for _,t in boxes}=={None,'text','password'},boxes
+    passed()
+
+# The built keyboard under a language pack (language.c language_keyboard). A Chinese one's opens on its pinyin page for a
+# search or free text, V2.3's strip over the keys and every row under it on the panel, OK's too; a Japanese one's is the
+# same keyboard as without a pack, as kb_kana isn't built. A sign-in keeps the letters in any language: a password box
+# (input_type 1), Wi-Fi's Add Network, HiFi's account and a card app's field.
+if is_m1plus:
+    class LangKeyboard(UiLoad,LangMachine):
+        def hook(self,u,address,size,unused):
+            if self.handlers.get(address)=='input_method': return self.returns(self.im)
+            return super().hook(u,address,size,unused)
+    def lang_keyboard(code,window='search_page',**box):
+        """The keyboard a box in window opens with code's pack in use: (machine, its tree, the page it turned to, its lang)."""
+        m=LangKeyboard({} if not code else {f'/mnt/data/q2-lang-{code}.tsv':b'# x\nmsg_saved\tSaved\tx\n'}); m.config['LANG']=code
+        m.mock('input_method','pages_set_active_by_name','input_method_set_lang','widget_set_self_layout_params')
+        edit=m.node('edit','edit'); m.nodes[edit].update({'input_type':0,**box}); win=m.node('window',window,[edit]); m.word(edit+O['W_PARENT'],win); m.word(win+O['W_PARENT'],m.wm)
+        m.im=m.alloc(0x40); m.word(m.im+O['IM_WIDGET'],edit); root=asset_tree(m,'kb_default_t9.bin'); ui_loaded(m,'kb_default_t9',root)
+        assert [m.text(c[1]) for c in m.calls if c[0]=='stock_ui_load']==['kb_default_t9'],(code,m.calls)
+        return m,root,[m.text(c[2]) for c in m.calls if c[0]=='pages_set_active_by_name'],[m.text(c[2]) for c in m.calls if c[0]=='input_method_set_lang']
+    def keys_of(m,root):
+        """Each key's name, text and place, and the strip's show."""
+        panel=named(m,root,'panel')
+        return m.nodes[named(m,root,'candidates')]['visible'],[[(m.nodes[k]['name'],m.nodes[k].get('text') or m.nodes[k]['asset'].get('text')) for k in m.nodes[r]['children']]+[m.get(r+O['W_Y']),m.get(r+O['W_H'])]
+                for p in m.nodes[panel]['children'] for r in m.nodes[p]['children']]
+    plain=keys_of(*lang_keyboard('')[:2])
+    for code in ('','de','ja'):
+        m,root,page,lang=lang_keyboard(code); assert (page,lang)==([],[]) and keys_of(m,root)==plain,code
+    passed()
+if is_m1plus:
+    for code in ('zh_CN','ja','de'):
+        for window,box in (('kbpassword_dialog',{'input_type':1}),('kbaddnet_dialog',{}),('userlogin_page',{}),('search_page',{'_ringnav_letters':1})):
+            m,root,page,lang=lang_keyboard(code,window,**box); assert (page,lang)==([],[]) and keys_of(m,root)==plain,(code,window)
+    passed()
+if is_m1plus:
+    m,root,page,lang=lang_keyboard('zh_CN'); strip,rows=keys_of(m,root); panel=named(m,root,'panel')
+    assert (page,lang,strip)==(['chinese'],['zh_cn'],1) and [r[-2:] for r in rows]==[[y,50] for y in (4,58,112,166)]*5,rows
+    assert m.get(panel+O['W_Y'])==40 and m.get(panel+O['W_H'])==221==261-40 and 166+50<=221
+    turned=[(a,b) for r,q in zip(plain[1],rows) for a,b in zip(r[:-2],q[:-2]) if a!=b]
+    assert turned==[(('page:lower','abc'),('page:chinese','中'))],turned  # the capitals' case key, alone
+    passed()
+
+# A pack's OK goes on the enter keys (V2.3 sets it there), 77 px wide except on Symbols (61 px).
+# No other key's size changes, nor any without a pack.
+if is_m1plus:
+    def sizes(pack):
+        m=LangKeyboard({'/mnt/data/q2-lang-es.tsv':pack}); m.config['LANG']='es' if pack else ''; m.im=0; m.mock('input_method')
+        root=asset_tree(m,'kb_default_t9.bin'); ui_loaded(m,'kb_default_t9',root); panel=named(m,root,'panel')
+        keys=[m.nodes[k] for p in m.nodes[panel]['children'] for r in m.nodes[p]['children'] for k in m.nodes[r]['children']]
+        return [(k['name'], {v for x,v in k.items() if 'font_size' in str(x)}) for k in keys if any('font_size' in str(x) for x in k)]
+    assert sizes(b'')==sizes(b'# x\nPower\tPower\tEnergia\n')==sizes(b'# x\nOK\tOK\tOK\n')==[]
+    assert sizes(b'# x\nOK\tOK\tAceptar\n')==[('action',{px}) for px in (24,24,24,20,24)]
+    face=TTFont(B/'default.ttf',lazy=True); cmap=face.getBestCmap(); line=face['hhea'].ascent-face['hhea'].descent
+    def ok_width(text,px): return sum(int(face['hmtx'][cmap[ord(c)]][0]*px/line+.5) for c in text)
+    assert ok_width('Aceptar',28)>77-2>=ok_width('Aceptar',24)
+    for word in ('Aceptar',"D'acord",'Tamam'):
+        assert ok_width(word,24)>61-2>=ok_width(word,20)
+    passed()
+
+# The built keyboard's space, held 400 ms and slid, moves the text's cursor and types nothing (kb_cursor.c); a short press
+# is V2.3's own space. The key has no repeat, or V2.3's button would click at 300 ms, before the hold is one.
+if is_m1plus:
+    class TrackpadMachine(DigitsMachine):
+        def __init__(self):
+            super().__init__(); self.im=self.alloc(0x40); self.edit=self.node('edit','search_edit',text='Blue Train'); self.cursor=10; self.opacity=255; self.aborts=0
+            self.word(self.im+O['IM_WIDGET'],self.edit); self.word(self.edit+O['EDIT_MODEL'],self.alloc(16))
+            self.mock('input_method','text_edit_get_cursor','edit_set_cursor','text_edit_set_select','text_edit_set_caret_visible','widget_set_opacity','widget_dispatch_event_to_target_recursive')
+            self.kb=asset_tree(self,'kb_default_t9.bin'); ui_loaded(self,'kb_ascii_t9',self.kb)
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address); b=u.reg_read(REGS[1])
+            if name=='text_edit_get_cursor': return self.returns(self.cursor)
+            if name=='edit_set_cursor': self.cursor=b
+            if name=='widget_set_opacity' and self.nodes[u.reg_read(REGS[0])].get('name')=='panel': self.opacity=b
+            if name=='widget_dispatch_event_to_target_recursive': self.aborts+=self.get(b+O['EVENT_TYPE'])==O['EVT_POINTER_ABORT']
+            return super().hook(u,address,size,unused)
+        def send(self,w,kind,x):
+            assert O['EVENT_X']==O['EVENT_KEY']  # a pointer event's x is where call() writes a key's code
+            return [self.call(x,address=f,args=(ctx,self.event,0,0),event_type=kind,gap=0) for k,f,ctx in list(self.nodes[w].get('handlers',[])) if k==kind]
+    DOWN,MOVE,UP=(O[n] for n in ('EVT_POINTER_DOWN','EVT_POINTER_MOVE_BEFORE','EVT_POINTER_UP_BEFORE'))
+    for page in ('lower','upper','symnum','symbol','chinese'):
+        m=TrackpadMachine(); space=named(m,named(m,m.kb,page),'space')
+        assert 'repeat' not in m.nodes[space]['asset'],page
+        assert m.nodes[named(m,named(m,m.kb,page),'key:backspace')]['asset']['repeat']=='300',page
+        assert m.send(space,DOWN,240)==[0],page
+        m.advance(200); assert m.send(m.kb,MOVE,238)==[0] and m.send(m.kb,UP,238)==[0] and (m.cursor,m.opacity,m.aborts)==(10,255,0),page
+        m.send(space,DOWN,240); m.advance(500); assert m.opacity<128,page
+        assert m.send(m.kb,MOVE,210)==[11] and m.cursor==7 and m.send(m.kb,MOVE,230)==[11] and m.cursor==9,(page,m.cursor)
+        assert m.send(m.kb,UP,230)==[11] and (m.opacity,m.aborts)==(255,1),page  # the press ends as an abort: no space
     passed()
 
 # V2.3's edit sends EVT_VALUE_CHANGED at every blur, changed or not, and a tap on it ends in one; the Q2's sends it for
@@ -33854,9 +34164,7 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
                "held back from the M1's Modern, m1plus.py m1_themes)")
     not_ported('1.8.9 Classic Modern (scenarios/classic_modern.py; on Classic\'s sets, unported)')
     not_ported("1.8.9 the flush's word-a-pixel turn (scenarios/rotate.py; rotate_bgra8888_image is q2only: V2.3 turns 0 or 180)")
-    not_ported("2.0.6 a search row's label detached from its old parent (scenarios/label_detach.py; widget_vtable_on_detach_parent unported)")
     not_ported("2.0.8 V1.39's CUE, suffix and queue row speed-ups (LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, QUEUE_ROWS): unplanned, for a few small copies a file")
-    not_ported("2.0.8 DLNA's stop on a worker (dmr_mainscheduling unported)")
     # The DLNA receiver's start (DLNA_START, m1plus_dlna.c): V2.3's own scheduler and service wrappers, stopping at
     # libdmr_notqplay.so, which is startRenderer and the stop flag at their places in it. The stop flag a dead receiver
     # thread left is cleared before the next start, and a link without an address starts nothing.
@@ -33864,7 +34172,7 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     class Dlna(MsgMachine):
         def __init__(self,bound=True):
             super().__init__()
-            for n in ('dmrStartService','dmrStopService'): self.handlers.pop(syms[n],None)
+            for n in ('dmrStartService','dmrStopService','dlna_servicestop'): self.handlers.pop(syms[n],None)
             self.mock('startRenderer','stopRenderer','setDMRInfo','networkGetConnectStatus','networkGetIPAddr','dlnaRenderFetchMessage','mclGetDlnaStopFlag')
             for a in (RENDERER,STOP_FLAG): self.u.mem_map(a&~0xfff,0x1000)
             self.handlers[RENDERER]='startRenderer'
@@ -33881,11 +34189,48 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
         def poll(self,link):
             self.link=link; assert self.call(address=syms['dmr_serverstart'],gap=0)==0; return self.get(syms['dmr_serverflag'])
     m=Dlna(); assert m.poll(1)==1 and m.poll(1)==1 and m.starts==[('192.0.2.1',55588,0)]; passed()
-    m.byte(STOP_FLAG,1); assert m.poll(0)==0  # the lost link's stop, its thread ended already: the flag stays
+    m.byte(STOP_FLAG,1); assert m.poll(0)==0; m.counted()  # the lost link's stop, its thread ended already: the flag stays
     assert m.poll(1)==1 and m.starts[1:]==[('192.0.2.1',55588,0)]; passed()
     m=Dlna(); m.ip=b''; assert m.poll(1)==0 and not m.starts and m.poll(0)==0 and 'stopRenderer' not in [c[0] for c in m.calls]
     m.ip=b'192.0.2.2'; assert m.poll(1)==1 and m.starts==[('192.0.2.2',55588,0)]; passed()
     m=Dlna(bound=False); m.byte(STOP_FLAG,1); assert m.poll(1)==1 and m.starts==[('192.0.2.1',55588,1)]; passed()  # no library yet: nothing written
+    # A lost link's stop (DLNA_STOP, netservice.c): the scheduler, on the UI thread, clears its running flag and leaves the
+    # join, which can outlast the watchdog, to a worker. The network back before the join ends starts nothing; the first
+    # poll after it does.
+    stops=lambda m: [c[0] for c in m.calls].count('stopRenderer')
+    m=Dlna(); assert m.poll(1)==1
+    assert m.poll(0)==0 and not stops(m) and len(m.threads)==1
+    for link in (1,0,1): assert m.poll(link)==0 and not m.calls and len(m.starts)==1 and len(m.threads)==1
+    m.call(address=syms['dlna_servicestop'],gap=0); assert not stops(m)  # Standby doesn't stop it twice
+    m.counted(); assert stops(m)==1 and not m.threads
+    assert m.poll(1)==1 and len(m.starts)==2 and m.poll(1)==1 and len(m.starts)==2; passed()
+    # The DLNA switch turned off stops it in place, with the network up or gone, as V2.3 does.
+    for link in (1,0):
+        m=Dlna(); m.poll(1); m.byte(syms['dlnaflag'],0)
+        assert m.poll(link)==0 and stops(m)==1 and not m.threads
+        assert m.poll(link)==0 and not stops(m) and len(m.starts)==1  # once
+        m.byte(syms['dlnaflag'],1); assert m.poll(1)==1 and len(m.starts)==2
+    passed()
+    # No worker: the stop waits for the next poll, and nothing starts before it, the network back or not.
+    m=Dlna(); m.poll(1); m.thread_fails=True
+    assert m.poll(0)==0 and not stops(m) and not m.threads
+    assert m.poll(1)==0 and [c[0] for c in m.calls]==['pthread_create'] and len(m.starts)==1
+    m.thread_fails=False; m.thread_first=True  # the worker can end before pthread_create returns
+    assert m.poll(1)==0 and stops(m)==1 and m.poll(1)==1 and len(m.starts)==2; passed()
+    # Switched off during the join: no second stop, and no start.
+    m=Dlna(); m.poll(1); m.poll(0); m.byte(syms['dlnaflag'],0)
+    assert m.poll(1)==0 and not m.calls; m.counted(); assert stops(m)==1
+    assert m.poll(1)==0 and not m.calls and len(m.starts)==1; passed()
+    # Only a lost link during DLNA playback stops the player, once, even if the receiver's join needs a retry.
+    for kind,status,enabled,expected in ((2,2,1,1),(3,3,1,1),(2,1,1,0),(1,2,1,0),(0xf1,2,1,0),(2,2,0,0)):
+        m=Dlna(); m.poll(1); m.mock('player_stop')
+        for name in ('mclGetPlayType','mclGetPlayStatus'): m.handlers.pop(syms[name],None)
+        m.word(O['MCL_TYPE'],kind); m.word(PLAY_STATUS,status)
+        m.byte(syms['dlnaflag'],enabled); m.thread_fails=True
+        assert m.poll(0)==0
+        assert [c[0] for c in m.calls].count('player_stop')==expected,(kind,status,enabled,m.calls)
+        m.thread_fails=False; assert m.poll(0)==0 and 'player_stop' not in [c[0] for c in m.calls]
+    passed()
     not_ported("2.0.8 Keyboard's settings and layouts, Realistic Surround (2.1.4's DSE page, rooms and Spectral Contrast), DAC Boost, and Show Both Ends (their settings rows unported)")
 if is_m1plus:
     # V2.3's lock window (0x541120), and lock_titles over it. A paused song a restart brought back has had no tags read, as V2.3

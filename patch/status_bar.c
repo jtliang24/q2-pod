@@ -557,7 +557,7 @@ const char *bar_title_of(widget_t *win, widget_t **label) {
     if (!tk_strcmp(name, "search_dialog")) return tr("Search"); /* stock's toolbar has no label */
     if (!tk_strcmp(name, SCAN_DIALOG))
 #if M1PLUS
-        return tr("Update Local Music"); /* the row that opens it */
+        return m1_update_name(); /* the row that opens it */
 #else
         return tr("Update Library"); /* the row that opens it */
 #endif

@@ -512,6 +512,12 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('lib_search_back', CHEVRON, 4, ('as', 'lib')),
               # Its first row (2.1.1) opens the same search.
               ('lib_search_row', page_row(0), 4, ('as', 'lib_search')),
+              # Its keyboard: four rows from y 219, still all there after the first row's first letter, where V2.3
+              # shows its candidates strip again. The symbols, and back to the letters.
+              ('search_kb', tap(160, 60), 4, ('not', 'lib_search')),
+              ('search_kb_typed', tap(120, 253) + ['wait 1000'], 4, ('as', 'search_kb', (219, 480), (STATUS_H, 84))),
+              ('search_kb_sym', tap(40, 445), 4, ('not', 'search_kb_typed')),
+              ('search_kb_abc', tap(40, 445), 4, ('not', 'search_kb_sym')),
               ('lib_search_row_back', CHEVRON, 4, ('as', 'lib')),
               ('shuffle', page_row(1), 4, ('not', 'lib')),
               ('shuffle_back', CHEVRON, 4, ('as', 'lib')),

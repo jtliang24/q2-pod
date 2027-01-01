@@ -136,6 +136,85 @@ static const char *find(const char *key, const char *en) {
     return 0;
 }
 
+#if M1PLUS
+/* A pack written for the Q2 lacks some of V2.3's keys. Their texts: the pack's line for the same
+ * English under another key, then V2.3's own table for the language, read with the pack. */
+static struct {
+    lang_line_t *line; /* lg's, by their English */
+    char *raw;         /* V2.3's table: a u16 0, a u16 count, then offsets to each key and text */
+    unsigned size, n;
+} more;
+
+static int by_en_sort(const void *a, const void *b) {
+    const lang_line_t *x = a, *y = b;
+    int c = strcmp(x->en, y->en);
+    return c ? c : strcmp(x->key, y->key);
+}
+
+static void more_load(const char *code) {
+    static const char tables[][6] = { "de", "ge_DE", "es", "sp_ES", "fr", "fr_FR", "it", "it_IT",
+                                      "ja", "ja_JP", "ko", "ko_KR", "pl", "po_PL", "ru", "ru_RU",
+                                      "th", "th_TH", "uk", "uk_UK", "zh", "zh_CN" };
+    lang_line_t *line = calloc(lg.n, sizeof *line);
+    if (line) {
+        memcpy(line, lg.line, lg.n * sizeof *line);
+        qsort(line, lg.n, sizeof *line, by_en_sort);
+        more.line = line; /* sorted: a text can be asked for off the UI thread */
+    }
+    const char *table = 0;
+    for (unsigned i = 0; i < sizeof tables / sizeof *tables; i += 2)
+        if (!strncmp(code, tables[i], 2) && (!code[2] || code[2] == '_')) table = tables[i + 1];
+    if (!table) return;
+    if (!strcmp(code, "zh_HK") || !strcmp(code, "zh_TW")) table = "zh_HK";
+    char path[80];
+    tk_snprintf(path, sizeof path, PEQ_ROOT "/release/assets/default/raw/strings/%s.bin", table);
+    more.raw = read_all(path, LANG_BYTES, &more.size);
+    unsigned n = more.size >= 4 ? *(unsigned short *)(void *)(more.raw + 2) : 0;
+    more.n = 4 + 8 * n <= more.size ? n : 0;
+}
+
+/* The pack's line for en under any key (the first by name), or 0. */
+static const char *more_en(const char *en) {
+    unsigned lo = 0, hi = more.line ? lg.n : 0, end = hi;
+    while (lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        if (strcmp(more.line[mid].en, en) < 0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return *en && lo < end && !strcmp(more.line[lo].en, en) ? more.line[lo].text : 0;
+}
+
+/* The i-th string of V2.3's table, its keys and texts in turn; an offset past the file is "". */
+static const char *more_str(unsigned i) {
+    unsigned at = ((unsigned *)(void *)(more.raw + 4))[i];
+    return at < more.size ? more.raw + at : "";
+}
+
+/* V2.3's own text for key, whose English is en, or 0: none for a key whose English the build
+ * changed, or with other conversions. */
+static const char *more_own(const char *key, const char *en) {
+    static const char *const relabelled[] = STOCK_RELABELLED;
+    unsigned lo = 0, hi = more.n;
+    while (lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        int c = strcmp(more_str(2 * mid), key);
+        if (!c) {
+            const char *t = more_str(2 * mid + 1);
+            for (unsigned i = 0; i < sizeof relabelled / sizeof *relabelled; ++i)
+                if (!strcmp(relabelled[i], key)) return 0;
+            return *t && same_conversions(en, t) ? t : 0;
+        }
+        if (c < 0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return 0;
+}
+#endif
+
 /* The copy read once, on the first text asked for (the UI thread's, as stock builds Home). A line
  * without three fields, a key or a text, or with other conversions than its English, is skipped.
  * ponytail: the whole file stays in RAM, LANG_BYTES at most. */
@@ -174,6 +253,9 @@ static void lang_load(void) {
     lg.raw = raw, lg.line = line, lg.n = m;
     lg.zh = code[0] == 'z' && code[1] == 'h';
     lg.ja = code[0] == 'j' && code[1] == 'a';
+#if M1PLUS
+    more_load(code);
+#endif
 }
 
 /* Whether the language in use is Chinese, as lang_load last read it: a flag alone, safe off the UI
@@ -243,7 +325,7 @@ int keyboard_available(int i) {
 }
 
 int keyboard_fonts(void *ctx, event_t *event) {
-    toast(!access(LANG_FONT, 0) && !access(LANG_CJK, 0)
+    toast(!access(LANG_FONT, 0) && (M1PLUS || !access(LANG_CJK, 0))
               ? tr("Language fonts installed")
               : tr("Install Languages from the App Store"));
     return 0;
@@ -268,6 +350,7 @@ void keyboard_rows(widget_t *view, int (*pick)(void *, event_t *)) {
 
 /* Each asset has the same root name, kb_default_t9. Only the selected pair is loaded. */
 const char *keyboard_name(void) {
+    if (M1PLUS) return "kb_default_t9"; /* the one it builds */
     int full = pod_value(POD_KB_FULL), i = keyboard_layout();
     if (!i) {
         if (language_ja()) return full ? "kb_full_kana" : "kb_kana";
@@ -282,6 +365,9 @@ const char *keyboard_name(void) {
 const char *tr(const char *en) {
     if (!lg.loaded) lang_load();
     const char *t = en && lg.n ? find(en, en) : 0;
+#if M1PLUS
+    if (!t && en && lg.n) t = more_en(en);
+#endif
     return t ? t : en;
 }
 
@@ -292,6 +378,10 @@ const char *ringnav_locale_tr(void *info, const char *key) {
     const char *en = stock_locale_tr_trampoline(info, key);
     if (!lg.loaded) lang_load();
     const char *t = key && en && lg.n ? find(key, en) : 0;
+#if M1PLUS
+    if (!t && key && en && lg.n) t = more_en(en);
+    if (!t && key && en && en != key && lg.n) t = more_own(key, en);
+#endif
     return t ? t : en;
 }
 
@@ -317,6 +407,24 @@ static void t9_strip(widget_t *kb, widget_t *panel) {
  * last used; before any, stock answers the key itself. */
 const char *tr_key(const char *key) { return ringnav_locale_tr(lg.locale, key); }
 
+#if M1PLUS
+/* The enter keys' OK in a pack's word, at 24 px for V2.3's 28: "Aceptar" and "D'acord" are wider
+ * than the 77 px key at that. Symbols has only 61 px, enough at 20. */
+static void ok_fit(widget_t *kb) {
+    widget_t *panel = tk_strcmp(tr("OK"), "OK") ? widget_lookup(kb, "panel", 1) : (void *)0;
+    char style[STYLE_KEY];
+    for (unsigned p = 0; panel && p < widget_count_children(panel); ++p) {
+        widget_t *page = widget_get_child(panel, p);
+        for (unsigned r = 0; r < widget_count_children(page); ++r) {
+            widget_t *key = widget_lookup(widget_get_child(page, r), "action", 0);
+            for (unsigned i = 0; key && i < INK_BUTTON; ++i)
+                widget_set_prop_int(key, style_key(style, ink_state[i], "font_size"),
+                                    I(key, W_W) < 77 ? 20 : 24);
+        }
+    }
+}
+#endif
+
 /* Stock's T9 keyboard as it loads (ringnav_ui_load), built afresh at each open. With a Chinese
  * pack it starts on stock's pinyin page, by the two calls stock's own key to it makes (0x5f49e8,
  * 0x5f4a78: the page, then its lang), and the capitals' case key leads there, so one key takes
@@ -329,13 +437,17 @@ const char *tr_key(const char *key) { return ringnav_locale_tr(lg.locale, key); 
  * free text starts there: a text box (input_type 0, as stock reads it at 0x6a372c). A sign-in
  * keeps the letters: a password box (kbwifipass_dialog and searchbox_dialog name kb_default_t9
  * for theirs), Wi-Fi's editwifi_dialog, whose one text box takes a network's name or its
- * password, and a card app's field (addon.c marks it _ringnav_letters).
+ * password (V2.3's: kbaddnet_dialog, a box each, and HiFi's userlogin_page), and a card app's
+ * field (addon.c marks it _ringnav_letters).
  * ponytail: stock's engine has Simplified pinyin alone (0x6b5010: zh_cn or en_us), so a
  * Traditional pack gets Simplified candidates. Japanese has kana and no kanji. Korean is an
  * explicit layout with its own composer. A box is a sign-in only by those marks: q2app has
  * no password field, so a card app's field rows all keep the letters, a Chinese user name too. */
 void language_keyboard(widget_t *kb) {
     if (tk_strcmp(widget_get_prop_str(kb, "name", ""), "kb_default_t9")) return;
+#if M1PLUS
+    ok_fit(kb);
+#endif
     /* The explicit layout always starts with English, including card app fields.
      * The user can open pinyin with ZH. The candidate strip is separate from the keys. */
     int layout = keyboard_layout();
@@ -349,11 +461,12 @@ void language_keyboard(widget_t *kb) {
     input_method_t *im = input_method();
     widget_t *box = im ? P(im, IM_WIDGET) : (void *)0; /* set before it loads (0x6a36e4) */
     if (!box || widget_get_prop_int(box, "input_type", -1) ||
-        widget_get_prop_int(box, "_ringnav_letters", 0) ||
-        !tk_strcmp(widget_get_prop_str(window_of(box), "name", ""), "editwifi_dialog"))
+        widget_get_prop_int(box, "_ringnav_letters", 0))
         return;
+    const char *window = widget_get_prop_str(window_of(box), "name", "");
+    if (!tk_strcmp(window, SIGN_IN) || (M1PLUS && !tk_strcmp(window, "userlogin_page"))) return;
     if (!lg.loaded) lang_load();
-    widget_t *panel = lg.zh || lg.ja ? widget_lookup(kb, VIEW_KB_PAGES, 1) : 0,
+    widget_t *panel = lg.zh || (lg.ja && !M1PLUS) ? widget_lookup(kb, "panel", 1) : 0,
              *upper = panel ? widget_lookup(kb, "upper", 1) : 0,
              *key = upper ? widget_lookup(upper, "page:lower", 1) : 0; /* the arrow */
     if (!key) return;
@@ -515,7 +628,7 @@ static void page_row(widget_t *view, int i, const char *name, int on) {
  * card's, the one in use ticked, as Theme's rows are. */
 int ringnav_language(widget_t *win, void *ctx) {
     int result = stock_language_trampoline(win, ctx);
-    widget_t *view = win ? widget_lookup(win, "scroll_view_language", 1) : (void *)0;
+    widget_t *view = win ? widget_lookup(win, VIEW_LANGUAGE, 1) : (void *)0;
     if (!view) return result;
     language_offered();
     widget_destroy_children(view);
@@ -546,6 +659,14 @@ static void refresh(lang_find_t *f, const char *dst, unsigned max) {
     free(card);
 }
 
+#if M1PLUS
+/* V2.3's default.ttf is whole, with every character of a pack's cjk.ttf: none is copied, and one an
+ * earlier build copied goes. */
+static void cjk_sync(void) {
+    unlink(LANG_CJK ".tmp");
+    unlink(LANG_CJK);
+}
+#else
 /* path's size, or -1 when it can't be read, and its sfnt header and table directory (12 bytes, then
  * 16 a table) into head, *n its length; a directory past 64 tables reads as -1. */
 static long cjk_head(const char *path, unsigned char *head, unsigned *n) {
@@ -601,6 +722,7 @@ static void cjk_sync(void) {
     }
     unlink(tmp);
 }
+#endif
 
 /* language_sync's and language_removed's: the logo thread's sync and the App Store worker's can
  * run at once, and they write and delete the same copies and .tmp. Never the UI thread's: a sync

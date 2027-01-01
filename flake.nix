@@ -30,9 +30,10 @@
                 python3Packages.unicorn
                 python3Packages.fonttools
                 unicorn
-                llvmPackages.clang-unwrapped
-                lld
-                llvm
+                # one LLVM release, named, so that an update of flake.lock doesn't change the compiler's major version
+                llvmPackages_23.clang-unwrapped
+                llvmPackages_23.lld
+                llvmPackages_23.llvm
                 binutils
                 squashfsTools
                 openssl

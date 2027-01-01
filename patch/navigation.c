@@ -2945,6 +2945,9 @@ widget_t *ringnav_ui_load(const char *name, widget_t *parent) {
     }
     int np = name && !tk_strcmp(name, "playing_page");
     if (np) name = np_page();
+#if M1PLUS /* V2.3's other keyboard: the password boxes', and New Playlist's in some languages */
+    if (name && !tk_strcmp(name, "kb_ascii_t9")) name = "kb_default_t9";
+#endif
     if (name && !tk_strcmp(name, "kb_default_t9")) name = keyboard_name();
     widget_t *root = stock_ui_load_trampoline(ui_redirect(name, path), parent);
     if (name && !tk_strcmp(name, "dialog/confirminfo_dialog")) {

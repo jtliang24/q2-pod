@@ -11,9 +11,9 @@ from build import (BTCTL_SHA, ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECOR
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, patch_bt_receive, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, TAGLIB, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover, patch_id3_frames,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
-                   APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
+                   APP_UID, GLYPH_FALLBACK_MACRO, cjk_drop_bits, cjk_drop_macro, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
                    PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, WIFI_RESCAN, CJK, ENGLISH, ENGLISH_IN,
-                   LABELS, relabel, PIXEL_LEAVES, check_words, got, patch_pinyin, patch_sort_digits, CUE_SORT_PATHS, SORT_DIGITS, j, jal)
+                   T9_H, T9_PAGES, T9_ROWS, LABELS, relabel, PIXEL_LEAVES, check_words, got, patch_pinyin, patch_sort_digits, CUE_SORT_PATHS, SORT_DIGITS, j, jal)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = 'eddbec78d1994e64973461fe46ebcfad5022a448bde529fd0cbadbf6e183aef4'
@@ -119,6 +119,8 @@ WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x67bd44, 'ringnav_wm_paint', (0
 # STYLE_COLOR_GRADIENT_RET (offsets.inc), which the payload's leaf tells apart.
 GRADIENT_LEAF_M1PLUS = ('style_get_gradient', 0x65e19c, 'ringnav_style_gradient', (0x10800009, 0, 0x8c820000))
 QUEUE_LEAF_M1PLUS = ('main_loop_queue_event', 0x65d118, 'ringnav_queue_event', (0x10800008, 0, 0x8c990018))
+# font_get_glyph is the Q2's leaf again (build.py FONT_GLYPH_LEAF), replaced whole: a language pack's font (script.c)
+FONT_GLYPH_LEAF_M1PLUS = ('font_get_glyph', 0x654ab0, 'ringnav_font_glyph', (0x10800008, 0, 0x8c990024))
 # Hooked bodies whose whole code is checked first: words and their SHA-256. lcd_mem_draw_glyph (raster.c) has no symbol in
 # V2.3; CALL_SITES' GLYPH_DRAW pins the store that puts it in the screen's lcd. The kana loop is V1.39's (build.py check_kana).
 BODIES_M1PLUS = {
@@ -426,6 +428,13 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'DLNA_START': ((0x508b5c, 0x8f99bd78, 0x1040ffc7), (0x508b60, 0x0411a28b, 0),
                        (0x508b64, 0x02002025, 'ringnav_dlna_start'), (0x508b68, 0x24020001, 0x02002025),
                        (0x508b48, 0x8f99ae90, None), (0x508b70, 0xae220000, None)),
+        # Its one stop of the receiver, for the DLNA switch off and a lost link alike (V1.39 has one for each): a lost
+        # link's goes to a worker (ringnav_dlna_stop). The lw $t9 dmrStopService before it is pinned.
+        'DLNA_STOP': ((0x508a70, 0x0411a2d4, 'ringnav_dlna_stop'), (0x508a6c, 0x8f99bd5c, None)),
+        # View Queue's rows (0x47a7ac): their title's tk_snprintf "%s", ipod.json's stock_row_title_calls, its lw $t9
+        # and the title's load pinned.
+        'QUEUE_TITLE': ((0x47a960, 0x0320f809, 'stock_row_title'), (0x47a950, 0x8f99a860, None),
+                        (0x47a958, 0x8e470010, None)),
         # V2.3's CUE parser has seven bal conversions plus a shared jalr for track titles.
         # The jalr can call toolsIconvConvert or toolsIconvConvertNew (UTF-8 <- GBK).
         'CUE_TEXT': ((0x5eafb8, 0x0411f140, 'ringnav_cue_text'),
@@ -937,6 +946,8 @@ CALL_SITE_PURPOSES = {
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'M3U_NAME_CALL': "an exported playlist's file name is one FAT takes",
     'DLNA_START': 'the DLNA receiver starts with an address and no stale stop',
+    'DLNA_STOP': "a lost link's DLNA stop waits for the receiver on a worker",
+    'QUEUE_TITLE': 'an untitled song in View Queue is named by its file',
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
     'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
@@ -986,16 +997,13 @@ def call_site_words(m1plus, ps):
 # docs/m1plus-ipod-ui.md item that ports it. A sync adds a row for each
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
-    'dmr_mainscheduling': ('unported', "2.0.8: the DLNA receiver's stop on a lost link, on a worker (netservice.c); V2.3 "
-                                       "has no such symbol, and its dmrStopService is at 0x4f15c4. The same commit's start "
-                                       'only with an address is ported (DLNA_START)'),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
     'playing_page_resume_timer': ('ported', "V2.3's playing_page has no foreground handler: ringnav_playing binds its "
                                             'own (now_playing.c np_front_m1), which shows a paused seek\'s target again '
                                             '(2.0.6) and refreshes a page that another Now Playing covered'),
-    'widget_vtable_on_detach_parent': ('unported', "2.0.6: a Search row's scrolling labels off the list's focus "
-                                                   'handlers as it leaves; V2.3 has no such symbol, and whether it '
-                                                   'needs this is to be reproduced'),
+    'widget_vtable_on_detach_parent': ('native', "2.0.6: not needed. V2.3's scrolling labels listen on their direct parent "
+                                                 'alone (0x60d200) and leave it as they are detached (0x60d1b0), so '
+                                                 "nothing of a Search row's stays on the list"),
     'GENRE_ALBUMS': ('unported', "2.0.4: a genre's albums before its songs; V2.3's genre page navigation is not "
                                  'mapped'),
     'get_mountdev': ('unported', "2.0.2: USB Storage exports the card's largest partition (system.c "
@@ -1085,12 +1093,6 @@ M1PLUS_PORTS = {
                                         '0 or 180 only (tk_set_lcd_orientation from main, awtk_configinit and the '
                                         'screen-rotate page), so ringnav_rotate would always fall through to stock'),
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.3 has none"),
-    # 1.9.1
-    'locale_info_tr': ('unported', "1.9.1's Languages (language.c): a card language pack's translation of every "
-                                   "stock text; V2.3's is at 0x65cfb4"),
-    'systemset_language_page_init': ('unported', "1.9.1's Languages: the Language page's rows of the card's packs; "
-                                                 "V2.3's page is its own (0x4a8b10), and the M1's System Setting hides "
-                                                 'Language (1.8.4)'),
     # 2.0.0
     'systemset_datetime_page_init': ('native', "2.0.0's 295a38e1 Date & Time 24-Hour row: V2.3's page keeps its own "
                                                '(datetime_24h, TIME24H)'),
@@ -1126,12 +1128,10 @@ M1PLUS_PORTS = {
 #   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
 #     the flat look is held back from its Modern (m1_themes);
 #   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
-# 1.9.1's (locale_info_tr and systemset_language_page_init are unported above; CARD_UMOUNTS and card apps
+# 1.9.1's (CARD_UMOUNTS and card apps
 # without root, CARD_MOUNT_M1PLUS below, are ported; BT_SERVICE, BT_SINK_DEFAULT in patch_bluealsa and
 # BT_KEEPALIVE's BTRECEIVE test follow the Receive Audio row):
 #   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000 (V2.3 nothing past 0xa15738);
-#   FONT_GLYPH_LEAF: Languages' glyph fallback (script.c ringnav_font_glyph); V2.3's font_get_glyph (0x654ab0) is the
-#     same leaf, left unhooked with Languages;
 #   STOCK_BY_ADDRESS and the stock_call_ stubs (99d35f4f, cf1e0a9c): the M1's stock calls stay direct casts
 #     (compile_common), with about 158 KB of room under SCRATCH;
 #   zero_pdr on stock's other executables and libraries, bluealsa, bluetoothd and libtag_c (2eb4894b): the M1 zeroes
@@ -1163,7 +1163,7 @@ M1PLUS_PORTS = {
 #   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): it patches bluetoothd, V2.3's
 #     the same file as V1.39's;
 #   rewrite_pseudo, pseudo_inodes and pdr_span: build.py's own repack of root.pseudo; m1plus.build has its own.
-# 2.0.8's (dmr_mainscheduling is unported above; CARD_UMOUNTS' second call is ported; link.ld's SCRATCH move to 0xc10000 follows, V2.3 mapping nothing past 0xa15738):
+# 2.0.8's (dmr_mainscheduling is dmr_serverstart; CARD_UMOUNTS' second call is ported; link.ld's SCRATCH move to 0xc10000 follows, V2.3 mapping nothing past 0xa15738):
 #   LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, IMAGE_SUFFIX and QUEUE_ROWS' push: V1.39's listing and queue speed-ups again,
 #     unplanned;
 #   DAC_HOOK and dac_no_boost (DAC Boost), KEYBOARDS (the extra layouts, Full Keyboard and Wheel Typing), assets/surround (Realistic Surround):
@@ -1564,6 +1564,9 @@ M1PLUS_HOOKS = {
     # other than 1 (0x4cdce4), as it does the buttons
     'main_loop_post_key_event': (0x697f9c, 'ringnav_post_key', 'post_key'),
     'systemset_sysset_page_init': (0x4ae4d8, 'ringnav_systemset', 'systemset'),
+    # Languages (language.c): the Language page's rows of the card's packs, and a pack's line for each of V2.3's texts
+    'systemset_language_page_init': (0x4a8b10, 'ringnav_language', 'language'),
+    'locale_info_tr': (0x65cfb4, 'ringnav_locale_tr', 'locale_tr'),
     # Update Local Music's page: Full scan (library_scan.c)
     'systemset_updatemusic_page_init': (0x4afcbc, 'ringnav_updatemusic', 'updatemusic'),
     'systemset_display_page_init': (0x4a6918, 'ringnav_display', 'display'),
@@ -1581,6 +1584,9 @@ M1PLUS_HOOKS = {
     # (FWUPDATE_ONLINE), which ringnav_fwupdate takes off for Network Update's own (netupdate.c)
     'systemset_fwupdate_page_init': (0x4a7e70, 'ringnav_fwupdate', 'fwupdate'),
     'mclLoadPlayList': (0x5d4798, 'ringnav_load', 'load'),
+    # The DLNA receiver's scheduler, on the UI thread (on_wm_timer_networkstatus): V1.39's dmr_mainscheduling. With
+    # DLNA_STOP, a lost link's stop runs on a worker (netservice.c)
+    'dmr_serverstart': (0x508a24, 'ringnav_dmr_poll', 'dmr_poll'),
     'mclNextSong': (0x5d7e40, 'ringnav_next', 'next'),
     'mclPrevSong': (0x5d7d1c, 'ringnav_prev', 'prev'),
     'mclSetPlayMode': (0x5d5150, 'ringnav_mode', 'mode'),
@@ -2483,7 +2489,7 @@ def compile_payload(out):  # pragma: no mutate block
     run('clang',*flags,'-c',out/'trampoline.S','-o',out/'trampoline.o')
     leaf_paint = WM_PAINT_LEAF_M1PLUS
     undefined = [f'--undefined={name}' for _, name, _ in active_hooks.values()]
-    undefined += [f'--undefined={leaf_paint[2]}', f'--undefined={GRADIENT_LEAF_M1PLUS[2]}', f'--undefined={QUEUE_LEAF_M1PLUS[2]}',
+    undefined += [f'--undefined={leaf_paint[2]}', f'--undefined={GRADIENT_LEAF_M1PLUS[2]}', f'--undefined={QUEUE_LEAF_M1PLUS[2]}', f'--undefined={FONT_GLYPH_LEAF_M1PLUS[2]}',
                   '--undefined=ringnav_audio_extension', '--undefined=ringnav_bootmode', '--undefined=playback_set',
                   '--undefined=ringnav_boot', '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy', '--undefined=ringnav_sort_file']
     # every call site's payload routine: a jal from stock code is no reference the linker sees
@@ -2513,8 +2519,7 @@ def compile_helper(out, cat, src, name, rels):
 
 # V2.3's UI pages in English as the Q2's are (build.py english_ui, with tr_text so a language pack reaches them): the
 # texts build.py's tables lack, each in V2.3's own en_US.bin words for the row where it has them (upstream's LABELS
-# rename where the key is the Q2's too), else plain English. V2.3's two T9 keyboards take the Q2's renames (M1_KEYS): 中
-# is the case toggle, so the pinyin page is never reached, 英 reads abc, and the full-width punctuation keys type ASCII.
+# rename where the key is the Q2's too), else plain English. V2.3's two T9 keyboards are rebuilt (t9_keyboard).
 M1_ENGLISH = {
     **ENGLISH, '这是我的歌曲': 'Title', '添加到播放列表': 'Add to Playlist', '添加到我的最爱': 'Add To Favorites',
     '自动关机': 'Shutdown', '下一曲键退出': 'Press Next to exit', 'USB DAC供电开关': 'USB DAC Charging',
@@ -2542,9 +2547,7 @@ M1_ENGLISH = {
     'USB已连接': 'USB Connected',
     # V2.3's playlist sort dialog, in its en_US.bin words (title_sort, sort_alphabet, playlist_sort_time)
     '排序方式': 'List sort order', '首字母排序': 'Alphabetical', '添加时间排序': 'Time added'}
-M1_ENGLISH_IN = {**ENGLISH_IN, 'systemset/lighttime_page.bin': {'常亮': 'Off'},  # Screen Off: never (powerm_lighton)
-                 'kb_default_t9.bin': {'中': 'abc', '《》': '«»', '英': 'abc', '，': ',', '。？！': '.?!'},
-                 'kb_ascii_t9.bin': {'《》': '«»'}}
+M1_ENGLISH_IN = {**ENGLISH_IN, 'systemset/lighttime_page.bin': {'常亮': 'Off'}}  # Screen Off: never (powerm_lighton)
 # V2.3's Wi-Fi File Transfer page: its title label shows the whole title (V2.3's length cuts it at 17 characters),
 # and its instruction scrolls when a language's line is wider than the screen, as the Q2's (wifits_info1) does.
 def wifitransport_page(data):
@@ -2598,6 +2601,53 @@ def tidal_playingmore_dialog(data):
         row.update({f'style:{state}:bg_color': '#00000000' for state in ('normal', 'over', 'disable', 'focused')})
     return encode(root)
 
+# V2.3's T9 keyboard rebuilt with upstream's pages, names and four rows (build.py T9_PAGES), so the shared code
+# (kb_cursor.c, language.c, typing.c, peq_ui.c) finds its widgets: the strip is candidates, hidden, the pages panel, over
+# the whole window. The strip comes first and in the window's grey, as upstream's: V2.3 shows it again at each letter
+# (0x6024dc), under the keys then. A key is upstream's in V2.3's own look (kb_ascii_t9's two styles, texts for the page
+# keys and OK, pictures for delete and space), a page's first row setting its columns and a shorter last row's space
+# filling them. Space has no repeat: held, it is the trackpad (kb_cursor.c). ringnav_ui_load opens this one for
+# kb_ascii_t9 too, whose file is the same.
+M1_T9, M1_T9_W, M1_T9_GAP = ('kb_default_t9.bin', 'kb_ascii_t9.bin'), 320, 2
+M1_T9_KEYS = {'keyboard_del': ('key:backspace', ''), 'keyboard_space': ('space', ''), 'keyboard_enter': ('action', 'OK'),
+              'keyboard_lower': ('page:upper', 'ABC'), 'keyboard_upper': ('page:lower', 'abc')}
+M1_T9_IMAGES = {'key:backspace': 'kb_del', 'space': 'kb_space'}
+
+
+def t9_keyboard(data):
+    from ipod import decode, encode
+    root = decode(data)
+    check(encode(root) == data and root[1] == [0, 219, 100, 261] and [n[2].get('name') for n in root[3]] ==
+          ['kb_t9cn', 'can_didates'] and [n[2].get('name') for n in root[3][0][3]] ==
+          ['number', 'symbols', 'lower', 'upper', 'chinese'], 'Unexpected T9 keyboard')
+    panel, strip = root[3]
+    lang = {page[2]['name']: page[2]['lang'] for page in panel[3] if 'lang' in page[2]}
+
+    def key(spec, w):
+        name, text = M1_T9_KEYS.get(spec) or (spec if isinstance(spec, tuple) else (spec, spec.removeprefix('opt:')))
+        props = {'name': name, 'style': 'kb_btn1_style' if name == 'action' or name.startswith('page:') else 'kb_btn2_style'}
+        if text: props['text'] = text
+        if name == 'key:backspace': props['repeat'] = '300'
+        image = [['image', [0, 0, 100, 100], {'self_layout': 'default(x=center,y=middle,w=100%,h=100%)', 'draw_type': 'icon',
+                                              'image': M1_T9_IMAGES[name]}, []]] if name in M1_T9_IMAGES else []
+        return ['button', [0, 0, w, 0], props, image]
+
+    def row(y, keys, columns):
+        each, left = divmod(M1_T9_W - M1_T9_GAP * (columns + 1), columns)
+        widths = [each + (i < left) for i in range(columns)]
+        widths[len(keys) - 1:] = [sum(widths[len(keys) - 1:]) + M1_T9_GAP * (columns - len(keys))]
+        return ['view', [0, y, M1_T9_W, T9_H], {'children_layout': f'default(r=1,c=0,xm={M1_T9_GAP},s={M1_T9_GAP})'},
+                [key(k, w) for k, w in zip(keys, widths)]]
+
+    panel[3] = [['view', [0, 0, 100, 100], {'self_layout': 'default(x=0,y=0,w=100%,h=100%)', 'name': name,
+                                            **({'lang': lang[name]} if name in lang else {})},
+                 [row(y, keys, len(rows[0])) for y, keys in zip(T9_ROWS, rows)]] for name, rows in T9_PAGES.items()]
+    panel[1] = [0, 0, 100, 261]
+    panel[2].update(name='panel', active='0', value='0', self_layout='default(x=0,y=0,w=100%,h=261)')
+    strip[2].update({'name': 'candidates', 'visible': 'false', 'style:normal:bg_color': root[2]['style:normal:bg_color']})
+    root[3] = [strip, panel]
+    return encode(root)
+
 M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page,  # V2.3 page -> its edit, before english_ui
             'dialog/playlist_sort_dialog.bin': playlist_sort_dialog,
             'dialog/playmore_dialog.bin': lambda data: clear_rows(data, 'listitem', '#000000', 29),
@@ -2605,24 +2655,19 @@ M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page,  # V2.3 page
             'systemset/rippingset_page.bin': lambda data: clear_rows(data, ('listitem0', 'item_timeask'), '#000000', 10),
             'dialog/playqueue_dialog.bin': lambda data: clear_rows(data, 'btn_table_row', '#141414', 4),
             'tidal/tidal_playingmore_dialog.bin': tidal_playingmore_dialog,
-            'hifi/userlogin_page.bin': userlogin_page}
-M1_KEYS = {'kb_default_t9.bin': {'opt:《》': 'opt:«»', '，': ',', 'opt:。？！': 'opt:.?!'},
-           'kb_ascii_t9.bin': {'opt:《》': 'opt:«»'}}
+            'hifi/userlogin_page.bin': userlogin_page, **dict.fromkeys(M1_T9, t9_keyboard)}
 
 
-def m1_english_ui(rel, data, english=M1_ENGLISH, english_in=M1_ENGLISH_IN, keys=M1_KEYS):
-    """build.py english_ui as it was before 2.0.0's keyboard (unported on the M1): rel's widgets' Chinese text in
-    English, and on a keyboard of keys its EN key a case key and its keys renamed with their text."""
+M1_ENGLISH_KEYS = {'Add To Favorites': 'batch_addfav'}  # its V2.3 key, of the same English
+
+
+def m1_english_ui(rel, data, english=M1_ENGLISH, english_in=M1_ENGLISH_IN):
+    """build.py english_ui without the keyboards, which t9_keyboard rebuilds: rel's widgets' Chinese text in English."""
     from ipod import decode, encode, walk
     root = decode(data)
     check(encode(root) == data, f'{rel}: UI round trip differs')
-    upper = {id(n) for page in walk(root) if page[2].get('name') == 'upper' for n in walk(page)}
     for n in walk(root):
         props = n[2]
-        if rel in keys and props.get('name') == 'page:chinese':  # EN: the case toggle
-            props['name'], props['text'] = ('page:lower', 'abc') if id(n) in upper else ('page:upper', 'ABC')
-        if rel in keys and props.get('name') in keys[rel]:
-            props['name'] = keys[rel][props['name']]
         text = props.get('text', '')
         if not CJK.search(text):
             continue
@@ -2630,8 +2675,8 @@ def m1_english_ui(rel, data, english=M1_ENGLISH, english_in=M1_ENGLISH_IN, keys=
             props['text'] = text.replace('，', ', ')
         else:
             props['text'] = english_in.get(rel, {}).get(text) or english[text]
-            if rel not in keys:  # a language pack's line for it (language.c); the keyboard's keys stay
-                props['tr_text'] = props['text']
+            # a language pack's line for it, or V2.3's own word (language.c)
+            props['tr_text'] = M1_ENGLISH_KEYS.get(props['text'], props['text'])
     check(not any(CJK.search(n[2].get('text', '')) for n in walk(root)), f'Chinese left in {rel}')
     return encode(root)
 # V2.3's strings/en_US.bin relabelled as the Q2's is (build.py relabel): upstream's LABELS rows whose key and old value
@@ -2765,10 +2810,16 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     header.append(f'#define SETTINGS_ICON_NAMES "{names}"')
     header.append(f'#define TAKEOVER_FLAG "{TAKEOVER_FLAG}"')  # a takeover app's id, for S90play
     header.append(f'#define APP_UID {APP_UID}')  # card apps' uid (app_user.c), the card's at each mount (CARD_MOUNT_M1PLUS)
-    # script.c's fallback ranges: ringnav_font_glyph is unhooked on the M1 (Languages, FONT_GLYPH_LEAF unported)
+    # script.c's fallback ranges: the characters a language pack's font draws
     header.append(GLYPH_FALLBACK_MACRO)
-    # script.c's CJK cut (2.0.0's build.py cjk_fonts): the M1 keeps V2.3's whole default.ttf, so no character is dropped
-    header += ['#define CJK_DROPPED {{0}}', '#define CJK_PAGES {0}']
+    # language.c: the keys whose English isn't V2.3's any more, so V2.3's other tables don't translate it
+    header.append('#define STOCK_RELABELLED {' + ','.join(f'"{key.decode()}"' for key, _, _ in M1_LABELS) + '}')
+    # script.c's cjk_dropped: V2.3's default.ttf is kept whole, so these are the CJK characters it never had, which a card
+    # app's font draws (cjkcustom)
+    from fontTools.ttLib import TTFont
+    cmap = TTFont(io.BytesIO(cat(FONT)), lazy=True).getBestCmap()
+    check(max(cmap) < 0x10000, "V2.3's default.ttf has a character above U+FFFF")  # cjk_dropped's range test
+    header.append(cjk_drop_macro(cjk_drop_bits(lambda c: c not in cmap)))
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
     release = m1_release[0] if m1_release else VERSION
     header += [f'#define STOCK_VERSION "{stock_version}"', f'#define Q2POD_VERSION "{release}{f" dev {dev_count}" if dev else ""}"',
@@ -2806,7 +2857,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         check(syms[name] == address, f'{name}: callback address mismatch')
         check(pic_gp(patched, address) == M1PLUS_GP, f'{name}: unexpected PIC prologue or GOT base')
         jump(fileoff(patched, address), replacement)
-    for name, address, replacement, words in [WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS]:
+    for name, address, replacement, words in [WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS, FONT_GLYPH_LEAF_M1PLUS]:
         off = fileoff(patched, address)
         check(syms[name] == address and struct.unpack_from('<III', patched, off) == words, f'{name}: unexpected code')
         jump(off, replacement)
@@ -3107,7 +3158,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         path = 'release/assets/default/raw/ui/' + rel
         original = cat(path)
         data = (m1plus_ipod.patch_asset(rel, original) if rel in m1plus_ipod.UI_ASSETS else
-                M1_PAGES[rel](original) if rel in M1_PAGES else original)
+                M1_PAGES[rel](cat('release/assets/default/raw/ui/' + M1_T9[0]) if rel in M1_T9 else original)
+                if rel in M1_PAGES else original)
         if rel in chinese:
             data = m1_english_ui(rel, data)
         if data == original:
