@@ -19,6 +19,7 @@ from test_theme_pictures import picked
 
 GLASS = (b'controls raised', b'material glass', b'corners 13 6 1', b'accent #3988FF',
          b'accent #3988FF Blue', b'color bg #090B10', b'color text #F7F9FF')
+NO_GLASS = tuple(line for line in GLASS if line != b'material glass')
 
 
 @pytest.mark.parametrize('motion', [False, True])
@@ -267,15 +268,87 @@ def test_cover_flow_keeps_the_theme_inks_through_the_style_hook(fw, card, st, pa
             assert ui[label].props['_final_n'] == 1
 
 
+@pytest.mark.parametrize('glass, blurred', [(True, False), (True, True), (False, True)])
+def test_only_a_glass_track_panel_keeps_the_shelfs_blur_in_the_gap_and_behind_its_card(fw, card, glass, blurred):
+    from test_nav_loop import Flip
+    picked(fw, card, {}, lines=(GLASS if glass else NO_GLASS) + (b'coverflow popup',))
+    fw.fn('cf_restyle', None)()
+    c, fl, fx = cover.cf(fw), fw.var('fl', Flip), fw.var('fx', cover.Fx)
+    c.covers, fl.panel, fl.sheet, fl.card = 11, 12, 13, 202
+    fx.frame, fx.blur, fx.blurred = 14, 15, blurred
+    kept = glass and blurred
+    paint = fw.fn('coverflow_render__flip_paint', C.c_int, C.c_void_p, C.c_void_p)
+    canvas = cover.Canvas(fw)
+    assert paint(c.covers, canvas.p) == 1
+    h = canvas.images[0][1][3]
+    gap = (cover.CX - 24, 0, 48, h)
+    assert canvas.images[:2] == [(fx.frame, (24, 0, 163, h), (0, 0, 163, h)),
+                                (fx.frame, (187, 0, 164, h), (211, 0, 164, h))]
+    assert canvas.images[2:] == ([(fx.frame, gap, gap)] if kept else [])
+    assert (gap in [r[1:] for r in canvas.rects]) == (not kept)
+    assert canvas.fills[-1] == 0x12345678
+    canvas.images.clear()
+    assert paint(fl.sheet, canvas.p) == 0
+    y = 320 - fw.fn('client_h', C.c_int)() + 9
+    sample = (fx.blur, (40, y, 294, 208 - y), (0, 0, 294, 208 - y))
+    assert canvas.images == ([sample] if kept else [])
+    assert paint(fl.panel, canvas.p) == 0 and canvas.images == ([sample] if kept else [])
+
+
+@pytest.mark.parametrize('glass, blurred', [(True, False), (True, True), (False, True)])
+def test_the_edge_on_turn_parts_the_covers_and_only_glass_keeps_a_blur_in_the_gap(fw, card, glass, blurred):
+    picked(fw, card, {}, lines=GLASS if glass else NO_GLASS)
+    fw.fn('cf_restyle', None)()
+    fw.var('fx', cover.Fx).blurred = blurred
+    width, height, pitch = cover.VIEW_W, cover.FLIP_H, cover.VIEW_W + 1
+    row = [0xff100000 | x for x in range(width)]
+    shelf = (C.c_uint * (width * height))(*(row * height))
+    tex = (C.c_void_p * 3)(C.addressof(shelf), None, None)
+    frame = (C.c_uint * (pitch * height))()
+    render = fw.fn('coverflow_flip_render', None, C.c_void_p, C.c_int, C.c_int, C.c_void_p)
+    render(frame, pitch, cover.ONE // 2, tex)
+    paper = frame[(height - 1) * pitch]
+    left, right = cover.CX - 12, cover.CX + 12
+    gap = row[left:right] if glass and blurred else [paper] * 24
+    assert frame[:width] == row[12:cover.CX] + gap + row[cover.CX:-12]
+    assert frame[-pitch:-1] == [paper] * width and paper not in row
+    assert not any(frame[width::pitch])  # never into the stride's padding
+
+
+def test_a_glass_track_panel_opened_before_the_shelf_settles_samples_the_cover_it_turns(fw, card):
+    from test_nav_loop import Flip
+    picked(fw, card, {}, lines=GLASS + (b'coverflow blur on',))
+    cover.Shelf(fw, n=1, index=0, scoped=0)
+    c = cover.cf(fw)
+    c.page, c.albums = 0x7000, 0x5000
+    rec = cover.Rec('One', artist='Band')
+    cover.deque_of(fw, [rec])
+    path = cover.art(fw.fn('album_key', C.c_uint, C.c_void_p)(rec.p))
+    card.files.update({path: b'cover', '/proc/meminfo': b'MemAvailable: 64000 kB\n'})
+    images = cover.Bitmaps(fw, {'file://' + path: (16, 16, cover.rgba(16, 16, lambda x, y: (0, 64, 230, 255)))})
+    fw.fn('cf_restyle', None)()
+    assert fw.fn('fx_open', C.c_int)()
+    fx = fw.var('fx', cover.Fx)
+    fw.var('fl', Flip).panel = 0x6000  # the track panel stands
+    assert not fx.blurred
+    fw.fn('flip_sides', None)()
+    assert fx.blurred == 1  # cf.album (0) + 1
+    bar = 320 - fw.fn('client_h', C.c_int)()
+    blur, rows = cover.pixels_of(images, fx.blur), cover.pixels_of(images, fx.frame)
+    for y in (0, 4, 8):  # above the covers
+        assert rows[y] == blur[y + bar] != [0xff090b10] * cover.VIEW_W  # the blur, not the page's paper
+    fw.fn('fx_close', None)()
+
+
 @pytest.mark.parametrize('borrow', [False, True])
 @pytest.mark.parametrize('light', [0, 1])
-@pytest.mark.parametrize('reduced', [0, 1])
+@pytest.mark.parametrize('motion', ['turn', 'reduced', 'no frame'])
 @pytest.mark.parametrize('playlist', [False, True])
-def test_the_classic_modern_panel_on_its_own_base_and_on_glass(fw, card, borrow, light, reduced, playlist):
+def test_the_classic_modern_panel_on_its_own_base_and_on_glass(fw, card, borrow, light, motion, playlist):
     from test_nav_library_pages import Songs, Ui as PageUi
     from test_nav_loop import Flip
     ui, song = PageUi(fw), Songs()
-    config = dict(LIGHT=light, REDUCEMOTION=reduced)
+    config = dict(LIGHT=light, REDUCEMOTION=int(motion == 'reduced'))
     if borrow:
         lines = GLASS + (b'transitions classic', b'coverflow popup')
         if light:
@@ -285,7 +358,7 @@ def test_the_classic_modern_panel_on_its_own_base_and_on_glass(fw, card, borrow,
         cover.themed(fw, INDEX['classic-modern'], **config)
     bitmap, latin = C.create_string_buffer(0x48), C.create_unicode_buffer('Album')
     fw.mock('widget_get_text', lambda *_: C.addressof(latin))
-    fw.mock('bitmap_create_ex', lambda *_: C.addressof(bitmap))
+    fw.mock('bitmap_create_ex', lambda *_: 0 if motion == 'no frame' else C.addressof(bitmap))
     now = 0
     fw.mock('time_now_ms', lambda *_: now)
     c, fl = cover.cf(fw), fw.var('fl', Flip)
@@ -297,7 +370,11 @@ def test_the_classic_modern_panel_on_its_own_base_and_on_glass(fw, card, borrow,
     album = song(title=b'Mix', album=b'Album', artist=b'Artist')
     c.albums = ui.deques.new([album])
     c.tracks = ui.deques.new([song(title=b'Song', artist=b'Artist') for _ in range(8)])
-    assert fw.fn('coverflow__flip_open', C.c_int, C.c_void_p, C.c_int)(album, 8)
+    opened = fw.fn('coverflow__flip_open', C.c_int, C.c_void_p, C.c_int)(album, 8)
+    if motion == 'no frame' and not borrow:
+        assert not opened and not fl.panel and not fl.frame and not fl.timer
+        return
+    assert opened
     row, rows = (45, 4) if playlist else (32, 6)
     assert fl.card == 56 + rows * row + 10 and cover.rect(fl.panel)[:3] == (40, 9, 294)
     view = ui.view(fl.panel)
@@ -313,7 +390,7 @@ def test_the_classic_modern_panel_on_its_own_base_and_on_glass(fw, card, borrow,
 
     def turn(direction):
         nonlocal now
-        if not reduced:
+        if motion == 'turn':
             assert fl.dir == direction and fl.panel in ui.hidden
             assert ui.pending('coverflow__flip_tick') == [(fl.timer, 16)]
             now += 269
@@ -327,7 +404,7 @@ def test_the_classic_modern_panel_on_its_own_base_and_on_glass(fw, card, borrow,
     fw.fn('coverflow__flip_close', C.c_int, C.c_void_p)(None)
     turn(-1)
     assert not fl.panel
-    if reduced:
+    if motion == 'reduced':
         assert not fw.calls('bitmap_create_ex')
 
 
@@ -335,6 +412,118 @@ def bounds(canvas):
     """Outside bounds of the visible paint calls, independent of the corner implementation."""
     rects = [(x, y, x + w, y + h) for x, y, w, h, c in canvas.fills if c >> 24]
     return tuple(f(col) for f, col in zip((min, min, max, max), zip(*rects)))
+
+
+def inside_bezel(rects, top=0):
+    """Even the furthest corner of each painted span clears the Q2's 92 px bezel."""
+    for x, y, w, h in rects:
+        dx = max(0, 92 - x, x + w - (375 - 92))
+        dy = max(0, 92 - (top + y), top + y + h - (320 - 92))
+        assert dx * dx + dy * dy <= 92 * 92, (x, top + y, w, h)
+
+
+@pytest.mark.parametrize('full', [0, 1])
+def test_compact_glass_home_insets_the_menu_and_keeps_the_art_in_place(fw, card, st, full):
+    from test_nav_painters import SETS
+    picked(fw, card, {}, lines=GLASS + (b'home mark chevron',), HOME=full, ROUNDED=1)
+    st('geom').value = next(i for i, s in enumerate(SETS) if s.name == 'compact')
+    ui = cover.Ui(fw)
+    h = cover.Homes(ui)
+    ui[h.view].name = 'scroll_view_home'
+    ui.box(h.main, 0, 0, 375, 256)
+    ui.box(h.view, 0, 0, 375, 256)
+    for i, row in enumerate(h.rows.values()):
+        ui.box(row, 0, 32 * i, 375, 32)
+    label = ui.make(h.rows['img_library'], 'hscroll_label', 20, 0, 120, 32)
+    h.open(fw)
+    width = 375 if full else O['HOME_SPLIT_W']
+    assert ui.at(h.main) == (0, 10, width, 256)
+    assert ui.at(h.sets)[1] == 10 and ui.at(label)[0] == (36 if full else 34)
+    assert ui.at(h.art) == (187, 0, 188, 294)
+    canvas = Canvas(fw)
+    box = (C.c_int * 4)(6, 1, width - 12, 30)
+    fw.fn('glass_selection', None, C.c_void_p, C.c_void_p, C.c_void_p, C.c_int, C.c_int)(
+        h.view, canvas.p, box, 13, 0)
+    assert bounds(canvas) == (24, 1, 351 if full else 181, 31)
+    inside_bezel((r[:4] for r in canvas.fills), top=36)
+
+
+@pytest.mark.parametrize('mark', [b'', b'home mark chevron', b'home mark none', b'home mark dot', b'home mark prompt'])
+def test_split_glass_home_fits_now_playing_before_the_chevron(fw, card, mcl, st, mark):
+    from fontTools.ttLib import TTFont
+    from conftest import ROOT, Deques
+    from test_nav_painters import Canvas as RowCanvas, Ui as Menu
+    card.files[PAIR] = theme_file(b'name Day', b'base compact', b'pair pictures', b'color bg #ffffff',
+                                 b'home mark chevron')
+    picked(fw, card, {}, lines=GLASS + (mark, b'pair day', b'page home_page', b'font btn_playing 23'), HOME=0, LIGHT=0)
+    fw.var('fw_ctx_mcl_pdeqplaylist', C.c_void_p).value = Deques(fw).new([1])
+    ui = Menu(fw)
+    win = ui.window('home_page', (0, 26, 375, 294))
+    menu = ui.add('list_view', win, (0, 0, 375, 256), 'list_view_home')
+    view = ui.add('scroll_view', menu, (0, 0, 375, 256), 'scroll_view_home')
+    view.byte_at(O['VIEW_VERTICAL']).value = 1
+    row = ui.add('view', view, (0, 0, 375, 32), 'btn_playing')
+    label = ui.add('hscroll_label', row, (39, 0, 303, 32), 'label_playing')
+    ui.set_text(label, 'Now Playing')
+    tap = ui.add('image', row, row.box, 'img_playing').clickable()
+    home = fw.var('coverflow_home__home', cover.Home)
+    home.win, home.list, home.view, home.art = win.addr, menu.addr, view.addr, ui.add('image', win).addr
+    fw.fn('coverflow_home_layout', None)()
+    assert row.visible and tap.box == (0, 0, 187, 32) and ui.text(label) == 'Now Playing'
+    assert label.props['style:normal:font_name'] == 'bold' and label.props['style:normal:font_size'] == 23
+    # AWTK rounds each glyph advance separately and keeps 2 px on each side of an hscroll_label.
+    with TTFont(ROOT/'assets/fonts/LiberationSans-Bold.ttf') as face:
+        scale = 23 / (face['hhea'].ascent - face['hhea'].descent)
+        cmap = face.getBestCmap()
+        advance = sum(int(face['hmtx'][cmap[c]][0] * scale + .5) for c in label.text)
+    x, _, width, _ = label.box
+    left, right = x + 2, x + width - 2
+    assert left == 36 and advance <= right - left
+    # A light palette can switch to a chevron without laying out the labels again.
+    st('light').value = 1
+    fw.fn('card_theme_light', None)()
+    canvas = RowCanvas(fw)
+    canvas.art['list_into'] = (50, 50)
+    st('sel_w', C.c_void_p).value, st('sel_y').value = view.addr, 16
+    fw.fn('navigation__paint_chevrons', None, C.c_void_p, C.c_void_p)(view.addr, canvas.addr)
+    assert right + 4 <= min(px for px, _ in canvas.px)
+    assert max(px for px, _ in canvas.px) < 181  # inside the highlight
+
+
+@pytest.mark.parametrize('width, height, radius, right', [(301, 48, 13, 295), (300, 48, 13, 300),
+                                                       (301, 47, 13, 301), (301, 48, 0, 301)])
+def test_rounded_album_rows_keep_the_scroll_indicator_clear(fw, card, world, width, height, radius, right):
+    picked(fw, card, {}, lines=GLASS, REDUCEMOTION=1)
+    view = world.add(world.window('album_page'), 'scroll_view_album', 'scroll_view')
+    canvas = Canvas(fw)
+    box = (C.c_int * 4)(0, 0, width, height)
+    fw.fn('glass_selection', None, C.c_void_p, C.c_void_p, C.c_void_p, C.c_int, C.c_int)(view, canvas.p, box, radius, 0)
+    assert bounds(canvas) == (0, 0, right, height)
+
+
+def test_quick_settings_paints_the_page_behind_all_four_glass_corners(fw, card, world):
+    from test_nav_paint import quick_page
+    card.files[DST] = theme_file(*GLASS, b'panel modern')
+    _, _, canvas = quick_page(fw, world, {}, number='4')
+    assert [r[:4] for r in canvas.fills[:4]] == [
+        (0, 0, 375, 82), (0, 82, 9, 156), (366, 82, 9, 156), (0, 238, 375, 82)]
+    panel = [r[:4] for r in canvas.fills[4:]]
+    assert (75, 16, 225, 1) in panel and (75, 303, 225, 1) in panel
+    inside_bezel(panel)
+
+
+@pytest.mark.parametrize('under', ['home_page', 'saverscreen_page'])
+def test_both_glass_volume_panels_clear_the_lower_corners(fw, card, world, st, under):
+    from test_nav_paint import vol_paint, volume
+    picked(fw, card, {}, lines=GLASS)
+    dialog, slider, _ = volume(fw, world, st, level=68, under=under)
+    canvas = vol_paint(fw, dialog)
+    assert world.at(slider) == (28, 256, 319, 48)
+    assert bounds(canvas) == (28, 256, 347, 304)
+    assert bool(canvas.texts) == (under == 'saverscreen_page')
+    panel = [r[:4] for r in canvas.fills]
+    assert (52, 303, 271, 1) in panel
+    inside_bezel(panel)
 
 
 @pytest.mark.parametrize('glass', [False, True])
@@ -423,6 +612,40 @@ def test_quick_tiles_keep_their_bounds_and_use_the_selected_ink_only_while_on(fw
         assert rgb_of(on) == fw.fn('card_theme_lit', C.c_uint, C.c_uint)(fw.fn('flat_on', C.c_uint)())
         assert rgb_of(rest) == rgb_of(disabled) != rgb_of(on)
         assert 0 < disabled >> 24 < rest >> 24 < on >> 24
+
+
+def test_a_glass_quick_press_repaints_the_whole_tile_on_its_parent(fw, st):
+    from test_nav_painters import MODERN, Quick
+    fw.mock('stock_quicksettings_trampoline', lambda *_: 0)
+    fw.mock('stock_dispatch_trampoline', lambda *_: 0)
+    quick = Quick(fw, st, MODERN)
+    assert parse(fw, theme_file(b'material glass'))
+    invalid = []
+    fw.mock('widget_invalidate_force', lambda w, r, *_: invalid.append((w, struct.unpack('4i', C.string_at(r, 16)) if r else None)))
+    quick.press('img_gain')
+    quick.dispatch('img_gain', O['EVT_POINTER_UP_BEFORE'])
+    x, y = quick.icons['img_gain'].box[:2]
+    assert invalid == [(quick.menu.addr, (x - 4, y - 1, 62, 56))] * 2
+
+
+def test_a_raised_quick_tile_extends_past_its_icon(fw, card, world):
+    from test_nav_paint import quick_page
+    card.files[DST] = theme_file(b'controls raised', b'panel modern')
+    _, icons, canvas = quick_page(fw, world, {'img_gain': 'drop_highgain'}, number='4', size=54)
+    x, y, w, h = world.at(icons['img_gain'])
+    assert (w, h) == (54, 54)
+    spans = [(l, l + width) for l, t, width, height, c in canvas.fills if t <= y + 27 < t + height and width == 62]
+    assert (x - 4, x + 58) in spans
+
+
+def test_glass_search_keeps_the_short_hint_in_the_field(fw, card, world, st):
+    from test_nav_paint import named, search_window, ui_load
+    picked(fw, card, {}, lines=GLASS)
+    win = search_window(world)
+    ui_load(fw, st, b'search_dialog', win)
+    fw.mock('stock_search_init_trampoline', lambda *_: 9)
+    assert fw.fn('ringnav_search_init', C.c_int, C.c_void_p, C.c_void_p)(win, 77) == 9
+    assert world[named(world, win, 'search_edit')].props['tips'] == 'Search'
 
 
 def cell_ink(canvas, x, y):
@@ -554,6 +777,48 @@ def highlight(rows, at):
     return bounds(rows.canvas)
 
 
+def test_a_glass_lists_chevron_uses_its_quiet_ink_over_its_paper(fw, card, bitmaps):
+    picked(fw, card, {}, lines=GLASS + (b'color muted #B7CAD8',))
+    bm = bitmaps(fw, [[px(0xffffff), px(0xffffff, 83)]])
+    image_add(fw, b'list_into', bm)
+    mark = mix(0x090b10, 0xb7cad8, 7, 10)
+    assert bm.rows() == [[px(mark), px(mark, 83)]]
+
+
+@pytest.mark.parametrize('rounded', [0, 1])
+def test_a_pressed_glass_tile_draws_only_inside_the_tile(fw, card, world, rounded):
+    from test_nav_paint import press_row
+    picked(fw, card, {}, lines=GLASS, ROUNDED=rounded, REDUCEMOTION=1)
+    row, tile = press_row(world, tile=True)
+    canvas = Canvas(fw)
+    paint_bg(fw, row, canvas)
+    assert not bounds(canvas)
+    assert paint_bg(fw, tile, canvas, stock=5) == 0
+    x, y, r, b = bounds(canvas)
+    assert 0 < x < 62 < r < 125 and 0 < y < 26 < b < 52
+    world.set(tile, 'state_for_style', 'normal')
+    canvas.fills.clear()
+    assert paint_bg(fw, tile, canvas, stock=5) == 5 and not bounds(canvas)
+
+
+@pytest.mark.parametrize('rounded', [0, 1])
+def test_the_glass_selection_on_a_grid_follows_one_tile(fw, card, st, rounded):
+    from test_nav_painters import grid
+    rows = Rows(fw, card, st, GLASS, ROUNDED=rounded, REDUCEMOTION=1)
+    grid(rows)
+    rows.view.props['_ringnav_count'] = 12
+    left = highlight(rows, 3)
+    assert 0 < left[0] < 62 < left[2] < 125 and 48 <= left[1] < 72 < left[3] <= 96
+    assert highlight(rows, 4) == (left[0] + 125, left[1], left[2] + 125, left[3])
+
+
+def test_a_raised_selection_draws_its_lip_face_and_shadow_in_order(fw, card, st):
+    rows = Rows(fw, card, st, (b'controls raised', b'accent #3988ff'), ROUNDED=1)
+    assert bounds(rows.canvas) == (6, 48, 369, 97)
+    assert [cell_ink(rows.canvas, 180, y) for y in (48, 72, 95, 96)] == [
+        0x38ffffff, rgba(0x3988ff), 0x36000000, 0x58000000]
+
+
 def test_selected_chevron_leaves_the_glass_visible_in_light_mode(fw, card, st):
     card.files[DST] = theme_file(b'material glass', b'accent #163867')
     mark = Mark(fw, st, INDEX['modern'], 'list_into', LIGHT=b'1')
@@ -682,7 +947,7 @@ def test_press_compresses_the_surface_and_clears_the_whole_row_on_release(fw, ca
 @pytest.mark.parametrize('name, label, icon', [
     ('key:backspace', None, 'keyboard_del'), ('space', None, 'keyboard_space'),
     ('action', 'Done', 'keyboard_enter'), ('page:lower_full', None, 'keyboard_upper'),
-    ('page:upper', None, 'keyboard_lower'), ('page:lower', 'abc', None), ('opt:abc', 'abc', None)])
+    ('page:upper', None, 'keyboard_lower'), ('page:lower', 'abc', None), ('opt:abc', 'abc', None), ('unused', None, None)])
 def test_wheel_key_keeps_the_glyph_over_the_tint(fw, card, world, name, label, icon):
     picked(fw, card, {}, lines=GLASS)
     win = world.window('keyboard')
@@ -800,6 +1065,33 @@ def test_a_thin_glass_track_does_not_grow_into_its_touch_area(fw, card, st, worl
     assert bounds(np.canvas) == (0, 20, 309, 24) and not np.timers()
 
 
+@pytest.mark.parametrize('ends', [0, 1])
+def test_glass_previews_only_now_playings_own_stationary_metadata(fw, card, st, ends):
+    from test_nav_lists import Ui as ListUi, draw_title
+    picked(fw, card, {}, lines=GLASS, TITLEENDS=ends)
+    ui = ListUi(fw)
+    page = ui.widget('window', ui.wm)
+    other = ui.widget('window', ui.wm)
+    title = ui.widget('hscroll_label', page)
+    album = ui.widget('hscroll_label', page)
+    artist = ui.widget('hscroll_label', page, name='scrlabel_artist')
+    foreign = ui.widget('hscroll_label', other, name='scrlabel_artist')
+    detail = ui.widget('hscroll_label', page, name='scrlabel_detail')
+    for key, w in [('np_win', page), ('np_title', title), ('np_album', album)]:
+        st(key, C.c_void_p).value = w.at
+    text = 'Song from the concert in London Live'
+    preview = ('Song…Live', 0, O['ALIGN_H_LEFT']) if ends else (text, 1, 1)
+    for label in (title, album, artist, foreign, detail):
+        label.int(O['HSCROLL_TEXT_W'], len(text) * 10)
+        expected = preview if label in (title, album, artist) else (text, 0, 1)
+        assert draw_title(fw, label, text, 90, 0) == expected
+        label.int(O['HSCROLL_XOFFSET'], 1)
+        assert draw_title(fw, label, text, 90, 0) == (text, 0, 1)
+    st('np_win', C.c_void_p).value = None
+    artist.int(O['HSCROLL_XOFFSET'], 0)
+    assert draw_title(fw, artist, text, 90, 0) == (text, 0, 1)
+
+
 @pytest.mark.parametrize('centred', [0, 1])
 @pytest.mark.parametrize('status', [2, PAUSED])
 def test_glass_keeps_the_wheel_seek_and_the_native_slider(fw, card, mcl, scratch, centred, status):
@@ -839,11 +1131,14 @@ def test_glass_panel_caches_only_its_own_area_or_uses_opaque_paper(fw, card, cas
     panel = fw.fn('glass_panel', None, C.c_void_p, C.c_void_p, C.c_void_p, C.c_int)
     box = (C.c_int * 4)(9, 16, 357, 288)
     for _ in range(2):
-        panel(1, canvas.p, box, 21)
+        panel(1, canvas.p, box, 66)
     assert not any(fb)
-    paper = (9, 37, 357, 246, rgba(0x141923))
+    paper = (9, 82, 357, 156, rgba(0x141923))
+    inside_bezel(r[:4] for r in canvas.fills)
     if case == 'cached':
         assert paper not in canvas.fills and canvas.arts
+        assert (None, paper[:4]) in canvas.arts
+        inside_bezel(dst for _, dst in canvas.arts)
         assert len(bitmaps.made) == 1 and tuple(bitmaps.made[0][0][:3]) == (357, 288, 357 * 4)
         fw.fn('cover_blur__panel_gone', C.c_int, C.c_void_p, C.c_void_p)(1, None)
         assert len(fw.calls('bitmap_destroy')) == 1
@@ -892,3 +1187,75 @@ def test_home_draws_its_ground_once_with_the_menus_side(fw, card, mcl):
     clip(s.h.win, canvas.p, 1)
     clip(s.h.art, canvas.p, 0)
     assert canvas.images == [(s.home.blur, (0, 320 - h, 375, h), (0, 0, 375, h))]
+
+
+@pytest.mark.parametrize('visible', [True, False])
+def test_centred_return_follows_its_glyph_and_disabled_more_is_muted(fw, card, st, world, visible):
+    np = Np(fw, card, st, world, GLASS + (b'playing lock centred',), files={}, first=False)
+    view = world.add(np.win, 'view_buttons')
+    back = world.add(view, 'img_return', 'image', (0, 0, 60, 60))
+    world[back].visible = visible
+    more = world.add(view, 'img_more', 'image', (315, 0, 60, 50), enable=0)
+    fw.fn('np_centred_open', None, C.c_void_p)(np.win)
+    fw.fn('np_marks_page', None, C.c_void_p)(np.win)
+    for state in ('normal', 'pressed'):
+        assert world[back].props[f'style:{state}:x_offset'] == 6
+    canvas = Canvas(fw)
+    paint_bg(fw, view, canvas)
+    assert bounds(canvas) == (9 if visible else 324, 10, 366, 40)
+    assert cell_ink(canvas, 345, 25) == rgba(0x2c2c2e, 0x58)
+    assert canvas.fill == 0xff123456 and world.at(more) == (315, 0, 60, 50)
+
+
+@pytest.mark.parametrize('change', ['x', 'y', 'page', 'dark', 'lock', 'slide', 'reduce'])
+def test_a_press_that_moved_or_lost_its_page_does_not_animate_on_release(fw, card, st, change):
+    rows = Rows(fw, card, st, GLASS)
+    surface = rows.rows[1].addr
+    box = (C.c_int * 4)(0, 48, 375, 48)
+    pressure = fw.fn('glass_pressure', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p, C.c_int)
+    contact = fw.fn('glass_contact', C.c_int, C.c_void_p)
+    assert pressure(surface, rows.canvas.p, box, 1) == 256 and contact(surface)
+    if change in ('x', 'y'):
+        box[change == 'y'] += 1
+    elif change == 'page':
+        rows.page('another')
+    elif change == 'slide':
+        fw.mock('window_manager_is_animating', lambda *_: 1)
+    elif change == 'reduce':
+        switch(fw, 1)
+    else:
+        g(fw, 'g_backlight_status' if change == 'dark' else 'g_lockscreen_pageflag', change == 'lock')
+    assert pressure(surface, rows.canvas.p, box, 0) == 0
+    assert not contact(surface) and not rows.ours()
+
+
+def test_glass_volume_replaces_only_quick_settings_brightness_card(fw, card, st, world):
+    from test_nav_paint import volume, vol_paint
+    picked(fw, card, {}, lines=GLASS + (b'panel modern',))
+    dialog, vol, label = volume(fw, world, st, 50, under='statusbar_dialog')
+    canvas = vol_paint(fw, dialog)
+    assert world.at(vol) == (18, 226, 339, 62) and not world[vol].visible and not world[label].visible
+    assert bounds(canvas) == (18, 226, 357, 288)
+    assert [name for name, _ in canvas.arts][0] == 'flat_spk_quiet'
+    assert not canvas.texts and canvas.fill == 0xff123456
+
+
+@pytest.mark.parametrize('home', [True, False])
+def test_glass_chevrons_follow_the_lit_row_and_return_the_canvas(fw, card, st, home):
+    import test_nav_lists as lists
+    picked(fw, card, {}, lines=GLASS + (b'color select #151719', b'color select-text #f3efe6'), HOME=1)
+    page = lists.Page(lists.Ui(fw), lists.titles(3), name='home_page' if home else 'playlist_page')
+    st('sel_w', C.c_void_p).value = page.view.at
+    st('sel_row').value, st('sel_y').value = 1, 77
+    canvas = lists.Canvas(fw)
+    assert not lists.chevrons(fw, page, canvas)  # no stock icons
+    strokes = [(y, c) for c, _, y, w, _ in canvas.fills if w == 2]
+    centres = [77] if home else [lists.ROW_H * i + lists.ROW_H // 2 for i in range(3)]
+    assert [y for y, _ in strokes] == [y for mid in centres for y in range(mid - 6, mid + 7)]
+    ink = dict(strokes)
+    selected = 77 if home else centres[1]
+    for mid in centres:
+        alpha = 255 if mid == selected else 177
+        assert ink[mid] >> 24 == alpha and ink[mid - 6] >> 24 == alpha // 2
+    assert ink[selected] == rgba(0xf3efe6)
+    assert canvas.fill == lists.LCD_FILL and canvas.clips[-1] == canvas.clip

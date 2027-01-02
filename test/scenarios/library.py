@@ -123,6 +123,45 @@ for genre in ('Rock',None):
     assert m.call(address=syms['load_album_detaillist'],args=(0xff03,m.row(1),0,0),gap=0)==1
     assert m.query==('getMusicByAlbumAndGenre','Blue',genre,0)
     passed()
+# Stock's Genres page stays on its own rows during the slide and returns to the same table.
+def genres_return():
+    m=ClassMachine(page='localclass_page',cls=0xf006,rows=6)
+    m.nodes[m.wm]={'children':[m.top]}
+    m.mock('get_albumcover_listsize','navbar_show_playgif','table_client_reload','widget_focused_widget_in_window',
+           'widget_get_prop','value_uint32','check_focus_first_by_key','read_artistype_value')
+    m.handlers[syms['getAlbumByGenre']]='q:getAlbumByGenre'
+    m.categories_found=[m.song(name,4) for name in ('Blues','Dub','Folk','Jazz','Pop','Rock')]
+    for r in m.categories_found: m.word(r+O['REC_GENRE'],m.get(r+O['REC_NAME']))
+    assert m.call(address=syms['localmusic_localclass_page_init'],args=(m.top,0xf006,0,0),gap=0)==0
+    shown=m.get(syms['p_deque_showlist']); rows=list(m.items(shown))
+    m.nodes[m.surface].update(name='table_client',_ringnav_index=4)
+    m.word(m.surface+O['TABLE_TOP'],144)
+    m.found=[m.song('Album',4)]
+    assert m.call(address=syms['load_album_list'],args=(0xf006,m.row(4),0,0),gap=0)==1
+    assert m.query[:2]==('getAlbumByGenre','Pop')
+    m.word(syms['g_class_type'],0xff03)
+    albums=m.get(syms['p_deque_showlist'])
+    for i in (0,1):  # late refresh, at the only album and one past it
+        m.call(address=syms['localmusic_localclass_row_bind'],args=(m.surface,i,m.node('table_row'),0),gap=0)
+        assert not any(c[0] in ('deque_at','widget_lookup') for c in m.calls)
+    front=next(f for evt,f,_ in m.nodes[m.top]['handlers'] if evt==O['EVT_WINDOW_FOREGROUND'])
+    assert m.call(address=front,args=(m.top,m.event,0,0),gap=0)==0
+    assert m.get(syms['g_class_type'])==0xf006 and m.get(syms['p_deque_showlist'])==shown and m.items(shown)==rows
+    assert albums not in m.deqs and m.selected(m.surface)==4 and m.get(m.surface+O['TABLE_TOP'])==144
+    assert [c[0] for c in m.calls].count('music_nagvation_title')==1
+    assert 'table_client_reload' in [c[0] for c in m.calls]
+    assert not any(c[0] in ('getAllGenre','widget_destroy_children') for c in m.calls)
+    # A library write while the album page is open still brings back fresh rows.
+    assert m.call(address=syms['load_album_list'],args=(0xf006,m.row(4),0,0),gap=0)==1
+    m.word(syms['g_class_type'],0xff03)
+    m.word(payload_syms['library_gen'],m.get(payload_syms['library_gen'])+2)
+    r=m.song('Soul',4); m.word(r+O['REC_GENRE'],m.get(r+O['REC_NAME'])); m.categories_found.append(r)
+    m.mock('table_client_set_on_prepare_row','table_client_set_on_load_data','table_client_set_on_create_row',
+           'table_client_ensure_children','table_client_set_rows','table_client_set_yoffset')
+    assert m.call(address=front,args=(m.top,m.event,0,0),gap=0)==0
+    assert 'getAllGenre' in [c[0] for c in m.calls] and m.names(m.get(syms['p_deque_showlist']))[-1]=='Soul'
+    passed()
+genres_return()
 # Unknown rows (docs/internals.md#unknown-rows): stock's list (here the showlist as built, its size
 # returned) keeps its trailing Unknown row (id -1) only when the query its press runs finds a song;
 # the staging deque is left cleared. Other rows and classes stay stock.
@@ -366,6 +405,7 @@ class LibraryRowMachine(Machine):
 
     def read(self, callback, values, fail_column=None, artist=None):
         self.reset_rows()
+        self.calls.clear()
         # A preceding call can leave any bytes in the stack row, including the flag's padding.
         self.u.mem_write(0x7000f000 - 136, b'\xa5' * 136)
         args = self.alloc(4 * len(values))
@@ -423,12 +463,19 @@ for callback, values in ((0x509ed8, song), (0x509ed8, song[:3] + [None, '', None
     original = stock_rows.read(callback, values)
     current = new_rows.read(callback, values)
     assert current and current == original, hex(callback)
+    assert sum(c[0] == 'atoi@GLIBC_2.0' for c in stock_rows.calls) == (9 if len(values) == 18 else 1)
+    assert not any(c[0] == 'atoi@GLIBC_2.0' for c in new_rows.calls)
     assert stock_rows.frees == len(stock_rows.live) and new_rows.frees == 0, hex(callback)
     assert new_rows.duplicates == len(new_rows.live)
     assert not any(c[0] == 'memset' and c[3] == O['REC_SIZE'] for c in new_rows.calls)
     assert new_rows.read(callback, values[:-1]) is None
     if len(values) != 18:
         for empty in ('', None): assert new_rows.read(callback, [values[0], empty, *values[2:]]) is None
+# Keep libc's conversion for signed, mixed and potentially overflowing fields.
+mixed = ['-1', *song[1:9], '2000', '07/10', '+2', '0', '00041', '2147483648', '0', '280', '44100']
+assert new_rows.read(0x509ed8, mixed) == stock_rows.read(0x509ed8, mixed)
+assert sum(c[0] == 'atoi@GLIBC_2.0' for c in new_rows.calls) == 4
+assert new_rows.read(0x509ed8, song[:9] + [None]*9) == stock_rows.read(0x509ed8, song[:9] + ['0']*9)
 # Album and title share one column and artist and composer another. A failed strdup
 # leaves only its fields empty, and the other copies survive SQLite reusing the columns.
 album_values = ['24', 'Album', 'Singer', '/path']

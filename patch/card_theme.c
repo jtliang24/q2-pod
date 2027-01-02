@@ -29,7 +29,7 @@ static struct card_theme {
     int battery, store, caps, home_mark, listed, raw;
     char name[CT_NAME], names[CT_ACCENTS][CT_ACCENT_NAME];
     unsigned char round[3], stock_switch, no_arrows, album_px, menu_backdrop, keep_icons, bar_lock,
-        glass, raised, album_header, transitions, popup;
+        state_lock, glass, raised, album_header, transitions, popup, blur_dim;
     int panel_style; /* 1 + PAGES_*, 0 follows the base */
     int playing;     /* 1 + NP_* for a fixed layout, 0 follows Appearance */
     const char *note;
@@ -243,6 +243,13 @@ static int card_theme_parse(char *text, unsigned n) {
         if (line(q, "controls raised")) ct.raised = 1;
         if (line(q, "transitions classic")) ct.transitions = 1;
         if (line(q, "coverflow popup")) ct.popup = 1;
+        if (!strncmp(q, "blur dim ", 9)) {
+            const char *s = q + 9;
+            unsigned len = (unsigned)(next - s) - 1 - (next[-2] == '\r');
+            int dim;
+            if (len <= 3 && *s != '-' && card_whole(s, len, &dim) && dim <= 90)
+                ct.blur_dim = (unsigned char)(1 + dim);
+        }
         if (!strncmp(q, "panel ", 6)) {
             if (line(q, "panel minimal"))
                 ct.panel_style = 1 + PAGES_STOCK;
@@ -262,6 +269,10 @@ static int card_theme_parse(char *text, unsigned n) {
             ct.bar_lock = NP_LEFT_FULL;
         else if (line(q, "playing bar on"))
             ct.bar_lock = NP_CENTRED_BAR;
+        else if (line(q, "playing state off"))
+            ct.state_lock = 1;
+        else if (line(q, "playing state on"))
+            ct.state_lock = 2;
         else
             card_rule_line(q);
     }
@@ -273,7 +284,7 @@ static void drop(int all) {
     ct.accent = ct.bg = ct.caps = ct.icon_tint = ct.home_mark_color = ct.sel_text = ct.raw = 0;
     ct.base = 0; /* rebuild the cached row even when the base scheme stays the same */
     ct.home_mark = ct.listed = ct.stock_switch = ct.no_arrows = ct.album_px = ct.menu_backdrop = 0;
-    ct.panel_style = ct.playing = ct.keep_icons = ct.bar_lock = 0;
+    ct.panel_style = ct.playing = ct.keep_icons = ct.bar_lock = ct.state_lock = ct.blur_dim = 0;
     memset(ct.round, 0, sizeof ct.round);
     memset(ct.col, 0, sizeof ct.col);
     memset(ct.panel_col, 0, sizeof ct.panel_col);
@@ -483,7 +494,8 @@ static int panel_used(void) {
  * ponytail: a lone fade line shows and isn't seen here; it needs a test in theme_motion.c. */
 static int look_used(void) {
     return (ct.accent | ct.bg | ct.caps | ct.icon_tint | ct.home_mark | ct.playing | ct.bar_lock |
-            ct.no_arrows | ct.album_px | ct.round[0] | panel_used()) != 0;
+            ct.state_lock | ct.no_arrows | ct.album_px | ct.round[0] | ct.blur_dim |
+            panel_used()) != 0;
 }
 /* settings_read, once, before the first frame: the /mnt/data copy (the card may mount later), the
  * pick's while THEME_ID names one and its base is the theme (else it goes: a Reset, a cut pick,
@@ -751,6 +763,10 @@ int card_playing_layout(void) {
 }
 int card_theme_keep_icons(void) { return ct.keep_icons; }
 int card_theme_bar_locked(void) { return ct.bar_lock != 0; }
+int card_theme_state_op(int base) {
+    return ct.state_lock == 1 ? 0 : ct.state_lock == 2 ? 255 : base;
+}
+int card_theme_blur_dim(void) { return ct.blur_dim - 1; }
 
 /* The card theme sets Accent while it supplies one, but a list of its own, which Accent picks
  * among, and Light Mode for a single fixed page.
@@ -848,9 +864,11 @@ int card_theme_words(const char *text, const char *key, char *to, unsigned max) 
         /* Layout rules can follow the first-pick preset. */
         if (!strcmp(key, "playing ") &&
             (!strncmp(q + k, "lock ", 5) || !strncmp(q + k, "icons ", 6) ||
-             !strncmp(q + k, "bar ", 4) || !strncmp(q + k, "slide ", 6)))
+             !strncmp(q + k, "bar ", 4) || !strncmp(q + k, "slide ", 6) ||
+             !strncmp(q + k, "state ", 6) || line(q + k, "state")))
             continue;
         if (!strcmp(key, "home ") && !strncmp(q + k, "mark ", 5)) continue;
+        if (!strcmp(key, "blur ") && (!strncmp(q + k, "dim ", 4) || line(q + k, "dim"))) continue;
         unsigned n = (unsigned)(e - q) - k - (e[-1] == '\r');
         ok = n < max && card_words(to, q + k, n);
         if (!ok) *to = 0;

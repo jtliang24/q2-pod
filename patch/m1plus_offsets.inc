@@ -868,6 +868,9 @@ static inline int arc_out(int r, int y) {
 #define TOO_LONG_CHAPTERS "Too long to read chapters on the M1 Plus"
 #define FORCE_REFRESH 0xa0a183 /* force_refreshflag: the stock queue row click sets it after start_playqueue (0x47a704) */
 #define SCREENSAVER_REFRESH 0xa0a180 /* screensaver_refresh: the lock window's timer redraws its track on it; next_quick_click sets it with FORCE_REFRESH */
+/* V2.3 has its own Play All in the album list, outside the Q2's action bar. */
+#define ALBUM_PLAY_ALL M1_UNPORTED
+#define SONGS_PLAY_ALL M1_UNPORTED
 /* The albums row the album page opened: its init's context >> 16, which it keeps */
 #define ALBUMINFO_ROW 0xa0adf0  /* albuminfo_page_init (0x5283d8) */
 /* albumcover_finishflag: the cover thread raises it as a task ends (set_albumcover_flag); the album page's cover

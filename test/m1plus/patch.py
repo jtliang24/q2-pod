@@ -2781,6 +2781,7 @@ if not is_m1plus:
         assert not [c for c in m.calls if c[0]=='search:close']; passed()
 else:
     not_ported('Return closes the search keyboard first (search_key: the M1 has no Return key)')
+    not_ported("2.1.6 wheel typing and visual caret (V2.3 measures the caret inline)")
 
 # iPod: a confirm dialog's buttons are its rows (contexts.inc BUTTONS). The wheel moves between the
 # side-by-side buttons without scrolling anything, the bar is the button's own tile, the ends are
@@ -8067,6 +8068,8 @@ if is_m1plus:
             m.nodes[m.page]['name']='localclass_page'; m.word(syms['g_class_type'],0xf004); m.hires(on); m.paint(m.surface); return m.nodes[m.surface]['_ringnav_scope']
         m=HiresAlbums(); assert artists(m,0)!=(hr:=artists(m,1)) and artists(m,1)==hr; passed()
     hires_albums()
+if is_m1plus:
+    not_ported("2.1.6 Genres row refresh and return from albums (Split Genres hooks)")
 if 'search_dialog_on_foreground' in HOOKS:
     # Search's rows stay while a new query would list the same records (library_lists.c search_kept). Stock's foreground
     # handler (0x49faa4), through the build's hook, with stock's builders and search_load_results running for real over the
@@ -25800,8 +25803,8 @@ if 'usbmode_page_init' in HOOKS:
             def hook(self,u,address,size,unused):  # each transfer's URL as it goes: 1.8.9's fetch_on sets it on tls_easy's handle again
                 if self.handlers.get(address,'')=='r:curl_easy_perform': self.urls.append(self.opts.get(10002))
                 return super().hook(u,address,size,unused)
-        APPS=['Ambient', 'Attune', 'Bandcamp', 'Books', 'Deck', 'Deezer', 'Devices', 'Ear Lab', 'EQ Studio', 'File Browser', 'Groovebox', 'Home Tunnel', 'Internet Radio', 'Jellyfin', 'Languages', 'Listen Together', 'Live Music Archive', 'Manga', 'Mixtape', 'Music Sync', 'Photos', 'Plex', 'Pocket', 'Podcasts', 'Recap', 'Snapify', 'Soloify', 'SomaFM', 'Soulseek', 'Spotify', 'Subsonic', 'Tailscale', 'Toolbox', 'Upcoming', 'Utilities', 'Vault', 'Videos', 'Yandex Music', 'YouTube']  # the Apps tab, by name
-        GAMES=['2048', 'Airhead!', 'Arcade Games', 'Artemis', 'Buddy', 'Cave Story', 'Chess & Checkers', 'ClassiCube', 'Connect Four', 'Daily Red', 'Dino Runner', 'Doom', 'Emu Hub', 'Fishing', 'Flappy Bird', 'Infernal Rhythms', 'iPod Classic: Collection', 'Latte Problems', 'Magic 8 Ball', 'Marble Mayhem', 'Music Quiz', 'Poker', 'Q2 Hero', 'Q2 Pinball', 'Q2A Miami', 'Six Track', 'Surfadelic', 'Tic-Tac-Toe', 'Wings', 'Wordle', 'Yoink-o-Tron 9000']
+        APPS=['Ambient', 'Attune', 'Audiobookshelf', 'Bandcamp', 'Books', 'Calories', 'Deck', 'Deezer', 'Devices', 'Ear Lab', 'EQ Studio', 'File Browser', 'Groovebox', 'Home Tunnel', 'Internet Radio', 'Jellyfin', 'Languages', 'Listen Together', 'Live Music Archive', 'Manga', 'Mixtape', 'Music Sync', 'Photos', 'Plex', 'Pocket', 'Podcasts', 'Recap', 'Snapify', 'Soloify', 'SomaFM', 'Soulseek', 'Spotify', 'Subsonic', 'Tailscale', 'Toolbox', 'Upcoming', 'Utilities', 'Vault', 'Videos', 'Yandex Music', 'YouTube', 'YouTube Music']  # the Apps tab, by name
+        GAMES=['2048', 'Airhead!', 'Arcade Games', 'Artemis', 'Buddy', 'Cave Story', 'Charades', 'Chess & Checkers', 'ClassiCube', 'Connect Four', 'Daily Red', 'Dino Runner', 'Doom', 'Emu Hub', 'Fishing', 'Flappy Bird', 'Infernal Rhythms', 'iPod Classic: Collection', 'Latte Problems', 'Magic 8 Ball', 'Marble Mayhem', 'Music Quiz', 'Poker', 'Q2 Hero', 'Q2 Pinball', 'Q2A Miami', 'Six Track', 'Surfadelic', 'Tic-Tac-Toe', 'Wings', 'Wordle', 'Yoink-o-Tron 9000']
         def store(installed=()): return [s for n in APPS for s in (n,'Installed' if n in installed else 'Install')]
         m=M1ShelfMachine({SOURCES_LIST:bytearray((ROOT/'sources.list').read_bytes()),SPOT_TAG:bytearray(b'q2-v1.8'),SPOT_FILES:bytearray(b'.librespot/run\n.librespot/q2-librespot\n'),
                           '/mnt/mmc/.librespot/run':bytearray(b'sh'),'/mnt/mmc/.librespot/q2-librespot':bytearray(b'ELF')})
@@ -25911,12 +25914,12 @@ if 'usbmode_page_init' in HOOKS:
                         '/proc/mounts':bytearray(b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')})  # the card, for card_mounted before a remove
         m.rockbox_mode=0; m.wifi=-1; apps_open(m)
         BLANK=m.labels()[2]; assert BLANK in ('',' ')  # Check for Updates' blank detail: ' ' under a theme's separators
-        assert m.labels()==['App Store','Check for Updates',BLANK,'AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Manga','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Install','RockWheel','Install','Snapify','Install','Soloify','Install','SomaFM','Install','Soulseek','Install','Spotify','Installed','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install','YouTube','Install'] and not m.threads; passed()  # the Apps tab: no themes without Rockbox
+        assert m.labels()==['App Store','Check for Updates',BLANK,'AirPlay','Install','Ambient','Install','Attune','Install','Audiobookshelf','Install','Bandcamp','Install','Books','Install','Calories','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Manga','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Install','RockWheel','Install','Snapify','Install','Soloify','Install','SomaFM','Install','Soulseek','Install','Spotify','Installed','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install','YouTube','Install','YouTube Music','Install'] and not m.threads; passed()  # the Apps tab: no themes without Rockbox
         tab=lambda key: m.call(address=payload_syms['store_tabs_key'],args=(m.page,O[key],0,0),gap=0,count=5_000_000)
-        assert tab('KEY_FWD_BTN')==1 and m.labels()==['App Store','Check for Updates',BLANK,'2048','Install','Airhead!','Install','Arcade Games','Install','Artemis','Install','Buddy','Install','Cave Story','Install','Chess & Checkers','Install','ClassiCube','Install','Connect Four','Install','Daily Red','Install','Dino Runner','Install','Doom','Install','Emu Hub','Install','Fishing','Install','Flappy Bird','Install','Infernal Rhythms','Install','iPod Classic: Collection','Install','Latte Problems','Install','Magic 8 Ball','Install','Marble Mayhem','Install','Music Quiz','Install','Poker','Install','Q2 Hero','Install','Q2 Pinball','Install','Q2A Miami','Install','Six Track','Install','Surfadelic','Install','Tic-Tac-Toe','Install','Wings','Install','Wordle','Install','Yoink-o-Tron 9000','Install']
+        assert tab('KEY_FWD_BTN')==1 and m.labels()==['App Store','Check for Updates',BLANK,'2048','Install','Airhead!','Install','Arcade Games','Install','Artemis','Install','Buddy','Install','Cave Story','Install','Charades','Install','Chess & Checkers','Install','ClassiCube','Install','Connect Four','Install','Daily Red','Install','Dino Runner','Install','Doom','Install','Emu Hub','Install','Fishing','Install','Flappy Bird','Install','Infernal Rhythms','Install','iPod Classic: Collection','Install','Latte Problems','Install','Magic 8 Ball','Install','Marble Mayhem','Install','Music Quiz','Install','Poker','Install','Q2 Hero','Install','Q2 Pinball','Install','Q2A Miami','Install','Six Track','Install','Surfadelic','Install','Tic-Tac-Toe','Install','Wings','Install','Wordle','Install','Yoink-o-Tron 9000','Install']
         assert tab('KEY_BACK_BTN')==1 and m.labels()[3:5]==['AirPlay','Install'] and tab('KEY_CENTER')==0; passed()  # Next opens Games, Previous Apps
         m.close(); m.wifi=3; m.rockbox_mode=0o100755; m.dirs['/mnt/mmc/.librespot']=[]; apps_open(m)
-        assert m.labels()==['App Store','Check for Updates','Checking…','Update All','1 update','AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Manga','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Update','Rockbox Themes','Install','RockWheel','Install','Snapify','Install','Soloify','Install','SomaFM','Install','Soulseek','Install','Spotify','Installed','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install','YouTube','Install']
+        assert m.labels()==['App Store','Check for Updates','Checking…','Update All','1 update','AirPlay','Install','Ambient','Install','Attune','Install','Audiobookshelf','Install','Bandcamp','Install','Books','Install','Calories','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Manga','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Update','Rockbox Themes','Install','RockWheel','Install','Snapify','Install','Soloify','Install','SomaFM','Install','Soulseek','Install','Spotify','Installed','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install','YouTube','Install','YouTube Music','Install']
         SP=m.labels().index('Spotify')  # its name's label, its state's next; its row SP//2, the rows by name under Update All
         m.reply=(ROOT/'test/shelf/q2-librespot.json').read_bytes(); shelf_job(m)
         assert m.opts[10002]=='https://github.com/DiamondBond/q2-librespot/releases/latest' and m.opts[10018]=='Q2Pod' and m.opts[44]==1  # only the app with a tag: its redirect, headers only, no API request
@@ -25942,7 +25945,7 @@ if 'usbmode_page_init' in HOOKS:
         m.row(3); assert m.toasts[-1][3]=='Stopped checking for updates'; shelf_job(m); assert len(m.threads)==5 and m.toasts[-1][3]=='Stopped checking for updates'; passed()
         m.close(); m.rockbox_mode=0; m.reply=(ROOT/'test/shelf/q2-rockbox.json').read_bytes()
         toasts=len(m.toasts); apps_open(m); shelf_job(m); assert len(m.toasts)==toasts  # the opening check: nothing to update, nothing said
-        assert m.labels()==['App Store','Check for Updates','Checked just now','AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Manga','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Install','RockWheel','Install','Snapify','Install','Soloify','Install','SomaFM','Install','Soulseek','Install','Spotify','Install','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install','YouTube','Install']  # not stopped: checked again
+        assert m.labels()==['App Store','Check for Updates','Checked just now','AirPlay','Install','Ambient','Install','Attune','Install','Audiobookshelf','Install','Bandcamp','Install','Books','Install','Calories','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Manga','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Install','RockWheel','Install','Snapify','Install','Soloify','Install','SomaFM','Install','Soulseek','Install','Spotify','Install','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install','YouTube','Install','YouTube Music','Install']  # not stopped: checked again
         RB=m.labels().index('Rockbox')  # its name's label; its row RB//2, the rows by name
         assert len(m.threads)==6
         m.row(RB//2); assert len(m.threads)==7 and m.labels()[RB+1]=='Checking…'; m.row(RB//2); shelf_job(m); assert m.toasts[-1][3]=='Download cancelled'
@@ -25960,7 +25963,7 @@ if 'usbmode_page_init' in HOOKS:
         assert m.files['/mnt/mmc/.rockbox/rockbox']==b'ELF3.2' and m.files['/mnt/mmc/.rockbox/fonts/a b.fnt']==b'f'
         assert m.files['/mnt/mmc/.q2/store/apps/rockbox.files']==b'.rockbox/rockbox\n.rockbox/codecs/flac.codec\n.rockbox/fonts/a b.fnt\n'
         assert not [f for f in m.files if '.q2/store/staging' in f] and 'sync' in m.systems; passed()
-        assert m.labels()==['App Store','Check for Updates','Checked just now','AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Manga','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Installed','Rockbox Themes','Install','RockWheel','Install','Snapify','Install','Soloify','Install','SomaFM','Install','Soulseek','Install','Spotify','Install','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install','YouTube','Install']; passed()  # the rows built again
+        assert m.labels()==['App Store','Check for Updates','Checked just now','AirPlay','Install','Ambient','Install','Attune','Install','Audiobookshelf','Install','Bandcamp','Install','Books','Install','Calories','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Manga','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Installed','Rockbox Themes','Install','RockWheel','Install','Snapify','Install','Soloify','Install','SomaFM','Install','Soulseek','Install','Spotify','Install','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install','YouTube','Install','YouTube Music','Install']; passed()  # the rows built again
         m.listing='        1  10-06-2026 13:18   .rockbox/../../x\n'; m.files.pop('/mnt/mmc/.q2/store/apps/rockbox.tag'); m.row(RB//2); shelf_job(m)
         assert m.toasts[-1][3]=='The download is not a usable app' and m.files['/mnt/mmc/.rockbox/rockbox']==b'ELF3.2'; passed()
         m.close(); passed()
@@ -26019,7 +26022,7 @@ class ResumeMachine(QueueMachine):
         elif name=='ftell': ret=self.open[a][2]
         elif name=='fclose':
             path,mode,_,data=self.open.pop(a)
-            if mode in ('wb','ab'): self.files[path]=data
+            if mode in ('wb','ab','a+b'): self.files[path]=data
         elif name=='access': ret=0 if self.text(a) in self.files else -1
         elif name=='time': ret=self.epoch
         elif name=='rename': self.renames+=self.text(b)!=RECORD; self.files[self.text(b)]=self.files.pop(self.text(a))
@@ -26318,7 +26321,7 @@ PSET_ICONS=('pset_gain','pset_filter','pset_eq','pset_playmode','pset_maxvol','p
 PLAYBACK_PAGES=(('pset_playmode','pset_eq','pset_gapless','Crossfade: Off','Resume & Skip','Volume','Channels','Audio Output','Library & Folders'),
                 ('pset_memplay','Resume Songs: 30 min','pset_jumpfolder','Album Skip'),
                 ('pset_maxvol','pset_bootvol','pset_gain','pset_replaygain','Night Listening: Off'),
-                ('pset_balance','Mono Audio: Off','Crossfeed: Off','Stereo Width: 100%','Smart Width','Dynamics: Off','Swap L/R'),
+                ('pset_balance','Mono Audio: Off','Crossfeed: Off','Stereo Width: 100%','Smart Width: Off','Dynamics: Off','Swap L/R'),
                 ('pset_filter','pset_dsdoutput','pset_usbaudiovol','pset_digital','MQA'),
                 ('Artist View: Cover Flow','Playlist View: Cover Flow','Recently Added: Songs','Show in Library','Tags & Sorting','Folder Root: Card','playset_foldercover'))
 # Sub-pages of V2.3's display_page (navigation.h) and playset_page (settings.c)
@@ -26532,7 +26535,7 @@ if is_m1plus:
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_LIBRARY,'Playlist View: Cover Flow',0),
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Crossfeed: Medium',2),
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Stereo Width: 100%',0),
-            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Dynamics: High',2),
+            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Dynamics: High',3),
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_VOLUME,'Night Listening: High',2),
             ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'Standby Limit: Standby Off',0),
             ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'USB DAC Charging: Never',2)):  # Off, On, Never
@@ -27673,12 +27676,12 @@ else:
 # hciplayer and q2video map (MONO_FILE) set live. No file until it is first turned on.
 class MonoMachine(QueueMachine):
     def __init__(self):
-        super().__init__(); self.flag=self.alloc(4); self.word(syms['g_equalizer_flag'],1)  # the filter is in
+        super().__init__(); self.flag=self.alloc(8); self.word(syms['g_equalizer_flag'],1)  # the filter is in
         for n in ('open','write','rename','mmap','close'): self.handlers[syms[n+'@GLIBC_2.0']]='mono:'+n
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')
         if not name.startswith('mono:'): return super().hook(u,address,size,unused)
-        self.calls.append((name,)); self.returns(self.flag if name=='mono:mmap' else 3 if name=='mono:open' else 4 if name=='mono:write' else 0)
+        self.calls.append((name,)); self.returns(self.flag if name=='mono:mmap' else 3 if name=='mono:open' else u.reg_read(UC_MIPS_REG_A2) if name=='mono:write' else 0)
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15,cls=MonoMachine,sub=PLAY_CHANNELS)
 assert not [c for c in m.calls if c[0]=='mono:open']
 for mode in (1,2,3,0):
@@ -27759,8 +27762,8 @@ class LevelMachine(QueueMachine):
         if not name.startswith('lv:'): return super().hook(u,address,size,unused)
         ret=0
         if name=='lv:open': self.opened_at=self.text(a); ret=3
-        elif name=='lv:write': ret=4
-        elif name=='lv:mmap': ret=self.alloc(4); self.shared[self.opened_at]=ret; self.word(ret,0)
+        elif name=='lv:write': ret=u.reg_read(UC_MIPS_REG_A2)
+        elif name=='lv:mmap': ret=self.alloc(u.reg_read(UC_MIPS_REG_A1)); self.shared[self.opened_at]=ret; self.word(ret,0)
         elif name=='lv:rename': self.shared[self.text(u.reg_read(REGS[1]))]=self.shared.pop(self.text(a))
         elif name=='lv:access': ret=0 if self.text(a) in (*self.shared,'/mnt/data/config.ini') else -1
         elif name=='lv:way': ret=self.way
@@ -27803,21 +27806,21 @@ if is_m1plus:
         m.way=1; m.word(syms['bt_a2dp_direction'],1); m.byte(syms['bt__recv_pageflag'],0); m.word(payload_syms['receive_phone'],0)
         assert m.poll()==(2,1); m.way=2; assert m.poll()==(0,1),case  # headphones, then the USB DAC
     passed()
-    # Smart Width and Dynamics step as Crossfeed does, and play on every output, in its file's word: the width's ID + 1 in
-    # bits 3-7 (none at 100%), Smart Width in 8, only over 100%, and Dynamics in 9-10 (hciplayer's stereo.c reads it).
-    for title,key,names,icon,config,word in (('Smart Width','WIDTHMODE',('Off','On'),'pset_balance',{'STEREOWIDTH':'6'},lambda v:7<<3|v<<8),
-                                             ('Dynamics','DYNAMICS',('Off','Low','High'),'pset_replaygain',{},lambda v:v<<9)):
-        m,rows,texts,icons,click=level_page(PLAY_CHANNELS,config); toggle=key=='WIDTHMODE'  # Smart Width is a switch (2.1.4)
-        at=texts().index(title if toggle else title+': Off'); assert icons[at]==icon
-        def reads(v): return texts()[at]==title and switch_image(m,rows[at])==('switch_off','switch_on')[v] if toggle else texts()[at]==f'{title}: {names[v]}'
+    # Auto width uses ID 31 and the Smart bit. Dynamics keeps the old Low and High IDs.
+    for title,key,names,icon,config,word in (('Smart Width','WIDTHMODE',('Off','On','Auto'),'pset_balance',{'STEREOWIDTH':'6'},lambda v:31<<3|1<<8 if v==2 else 7<<3|v<<8),
+                                             ('Dynamics','DYNAMICS',('Off','Low','High','Auto'),'pset_replaygain',{},lambda v:v<<9)):
+        m,rows,texts,icons,click=level_page(PLAY_CHANNELS,config)
+        at=texts().index(title+': Off'); assert icons[at]==icon
+        def reads(v): return texts()[at]==f'{title}: {names[v]}'
+        steps=(1,2,0) if key=='WIDTHMODE' else (3,1,2,0)
         for way in 0,1,2:
             m.way=way
-            for v in (*range(1,len(names)),0):
+            for v in steps:
                 m.word(payload_syms['mq'],rows[at])
                 assert click(at)==[(v,'Q2POD',key)] and reads(v) and m.level(FEED)==word(v),(title,way,v)  # at once
                 assert m.get(payload_syms['mq'])==0,(title,way,v)  # its marquee from the start, as above
         m.refuse=True; assert click(at)==[] and reads(0) and m.toasts[-1][3]=='Could not save setting' and m.level(FEED)==word(0); passed()
-    for config,want in (({},None),({'STEREOWIDTH':'5','WIDTHMODE':'1'},None),({'STEREOWIDTH':'0'},1<<3),({'STEREOWIDTH':'0','WIDTHMODE':'1'},1<<3),
+    for config,want in (({},None),({'WIDTHMODE':'2','DYNAMICS':'3'},31<<3|1<<8|3<<9),({'STEREOWIDTH':'5','WIDTHMODE':'1'},None),({'STEREOWIDTH':'0'},1<<3),({'STEREOWIDTH':'0','WIDTHMODE':'1'},1<<3),
                         ({'STEREOWIDTH':'16','WIDTHMODE':'1','DYNAMICS':'2','CROSSFEED':'3'},2<<9|1<<8|17<<3|3),({'SURROUND':'1','DSEXROOM':'1'},None)):
         m=LevelMachine(); m.config.update(config); m.way=1; assert m.poll()[0]==want,(config,m.poll())  # Realistic Surround has no key here
         if 'CROSSFEED' in config: m.way=2; assert m.poll()[0]==want-3
@@ -28907,14 +28910,14 @@ if not is_m1plus:
     assert not [c for c in m.calls if c[0]=='stock_saverrows']; passed()  # not inside the row's own click
     m,_,_,_,_=lock_page({'LOCKLAYOUT':'1'}); row,button,label=layout_row(m,1)
     assert len(m.nodes[named(m,m.top,'scroll_view')]['children'])==10 and m.nodes[label]['text']=='Layout: At a Glance'  # no Clock
-    assert [m.nodes[layout_row(m,i)[2]]['text'] for i in (2,3,4)]==['Background: Cover Colour','Slider: Flat','Return Unlocks']
+    assert [m.nodes[layout_row(m,i)[2]]['text'] for i in (2,3,4)]==['Background: Cover Colour','Style: Flat','Return Unlocks']
     assert m.nodes[layout_row(m,5)[2]]['text']=='Wheel Unlocks'; passed()  # off until set: the wheel stays the volume
-    # Background steps its three values, Slider its three (Q2POD LOCKSLIDER: Flat, Classic, Off)
+    # Background steps its three values, Style its four (Q2POD LOCKSLIDER: Flat, Classic, Glass, No Slider)
     m,_,_,_,_=lock_page({'LOCKLAYOUT':'1'}); row,button,label=layout_row(m,2)
     for want in ('Background: Plain','Background: Blurred Cover','Background: Cover Colour'):
         m.calls=[]; f,ctx=m.handler(button,O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and m.nodes[label]['text']==want
     row,button,label=layout_row(m,3)
-    for value,want in ((1,'Slider: Classic'),(2,'Slider: Off'),(0,'Slider: Flat')):
+    for value,want in ((1,'Style: Classic'),(3,'Style: Glass'),(2,'Style: No Slider'),(0,'Style: Flat')):
         m.calls=[]; f,ctx=m.handler(button,O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and m.nodes[label]['text']==want
         assert [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(value,'Q2POD','LOCKSLIDER')]
     passed()
@@ -30671,6 +30674,10 @@ class BootMachine(ResumeMachine):
     failure=''
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')
+        if name=='statfs@GLIBC_2.0':
+            fs=u.reg_read(UC_MIPS_REG_A1)
+            self.word(fs+4,4096); self.word(fs+28,1<<20)
+            return self.returns(0)
         if name=='boot_memcmp':
             a,b,c=[u.reg_read(r) for r in REGS[:3]]
             self.returns(int(bytes(u.mem_read(a,c))!=bytes(u.mem_read(b,c)))); return
@@ -30809,7 +30816,7 @@ if is_m1plus:
                                         ('ACCENT_R',256),('ACCENT_G',256),('ACCENT_B',256),
                                         ('MINIMAL_ACCENT_R',256),('MINIMAL_ACCENT_G',256),('MINIMAL_ACCENT_B',256)))]
     # Added after 2.0.8-m1.1, in a longer file of their own: written only for a choice that isn't its default.
-    M1_ADDED=[('Q2POD',k,n) for k,n in (('STEREOWIDTH',21),('CROSSFEED',4),('NIGHTLISTEN',3),('WIDTHMODE',2),('DYNAMICS',3),('ALBUMSKIP',2),('SMARTWIFI',2))]
+    M1_ADDED=[('Q2POD',k,n) for k,n in (('STEREOWIDTH',21),('CROSSFEED',4),('NIGHTLISTEN',3),('WIDTHMODE',3),('DYNAMICS',4),('ALBUMSKIP',2),('SMARTWIFI',2))]
     M1_USUAL={k:5 if k=='STEREOWIDTH' else 0 for _,k,_ in M1_ADDED}
     M1_FIRST={'NIGHTK':2000,'XFADESEC':1}  # the least value of a key that doesn't start at 0
     M1_LOCAL=b'[ACCOUNT]\nUSER=someone\nPASSWORD=private account\n[Q2POD BTV]\n123ABCDEF456=73\n'
@@ -30963,7 +30970,7 @@ if is_m1plus:
     cases=[{k:v} for _,k,n in M1_ADDED for v in range(n) if v!=M1_USUAL[k]]+[others,{k:n-1 for _,k,n in M1_ADDED}]
     for values in cases:
         want=m1_backup({**M1_VALUES,**values},M1_KEYS+M1_ADDED); assert len(want)==180 and m1_export(with_added(values))==want,values
-    for values in cases[0],cases[20],{'CROSSFEED':3},{'SMARTWIFI':1},others:
+    for values in cases[0],cases[20],{'WIDTHMODE':2,'DYNAMICS':3},{'CROSSFEED':3},{'SMARTWIFI':1},others:
         want=m1_backup({**M1_VALUES,**values},M1_KEYS+M1_ADDED)
         m=ResetMachine(with_added({k:n-1 for _,k,n in M1_ADDED},other),want); assert m.click(1)[:3]==([],[M1_IMPORT],1)
         rows=m1_sections(m.files[M1_CONFIG])['Q2POD']; assert sorted(l for l in rows if l.split('=')[0] in M1_USUAL)==sorted(f'{k}={v}' for k,v in values.items()),rows
@@ -31096,6 +31103,7 @@ if is_m1plus:
     CARD_PACK={'/mnt/mmc/.langs/q2app':b'name=Languages\nhidden=1\nlang=1\n','/mnt/mmc/.langs/lang/font.ttf':PACK_TTF,'/mnt/mmc/.langs/lang/cjk.ttf':PACK_TTF}
     m=BootMachine({**CARD_PACK,'/mnt/data/q2-cjk.ttf':b'old','/mnt/data/q2-cjk.ttf.tmp':b'cut'}); m.scope_tree={'/mnt/mmc':[('.langs',4)]}
     m.mock('fflush@GLIBC_2.0','fsync@GLIBC_2.0','fileno@GLIBC_2.0','unlink@GLIBC_2.0'); m.handlers[syms['memcmp@GLIBC_2.0']]='boot_memcmp'
+    m.mock('statfs@GLIBC_2.0')  # Free space on /mnt/data for the font and the settings reserve.
     m.call(address=payload_syms['language_sync'],args=(0,0,0,0),gap=0)
     assert m.files=={**CARD_PACK,'/mnt/data/q2-font.ttf':PACK_TTF},sorted(m.files)
     m.toasts=[]; m.call(address=payload_syms['keyboard_fonts'],args=(0,0,0,0),gap=0)
@@ -31412,8 +31420,9 @@ assert pages-set(re.findall(r'"(\w+)"',(ROOT/'patch/contexts.inc').read_text()))
 # Stock Tidal shares the native queue controls and session cancellation.
 m=HeadsetMachine(); m.word(O['MCL_TYPE'],2); m.ears(3); m.ears(1); assert not m.playing
 m.ears(3); assert m.playing; m.command(163); assert m.actions[-1]==(1,'local_next'); passed()
-# A focused streaming page owns the keys: a source's while it runs, else the owner's; Tidal's are local's.
-for owner,page,want in ((1,'sourcenp_page',[(4,O['KEY_PLAY']),(1,'pause')]),(3,'sourcenp_page',[(4,O['KEY_PLAY']),(3,O['KEY_PLAY'])]),
+# A station gets the key directly. Otherwise try the focused source before local playback.
+for owner,page,want in ((1,'sourcenp_page',[(4,O['KEY_PLAY']),(1,'pause')]),(3,'sourcenp_page',[(3,O['KEY_PLAY'])]),
+                        (4,'sourcenp_page',[(4,O['KEY_PLAY'])]),
                         (4,'tidal_downloads',[(1,'pause')]),(4,'home_page',[(4,O['KEY_PLAY'])])):
     m=HeadsetMachine(owner); m.top=m.node('window',page,[])
     m.fn('media_key',O['KEY_PLAY']); assert m.actions==want,(page,m.actions); passed()

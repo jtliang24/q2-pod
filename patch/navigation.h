@@ -56,6 +56,7 @@ typedef struct {
     widget_t *home_surface;   /* non-null also marks a step accepted at time zero */
     widget_t *center_top;     /* top window of that press */
     widget_t *center_surface; /* navigation surface of that press */
+    widget_t *play_all;       /* focused action bar, compared only */
     unsigned last_wheel;      /* time of the previous wheel detent */
     int wheel_dir;            /* direction of that detent */
     unsigned wheel_run;       /* continuous same-direction spin ms + 1; capped at full speed */
@@ -419,6 +420,12 @@ enum {
     DISPLAY_KB_LAYOUT
 };
 extern int library_music, library_first;
+int ringnav_row_number(const char *s);
+/* Most songs have two zero CUE times. A missing time also means zero. */
+static inline int library_number(const char *s) {
+    return !s || (*s == '0' && !s[1]) ? 0 : ringnav_row_number(s);
+}
+
 extern void coverflow_paint(widget_t *w, canvas_t *canvas);
 int drill(widget_t *w);
 int into_mark(widget_t *w);
@@ -482,6 +489,7 @@ int language_pick(int i, int ask);
 widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, event_t *),
                         void *ctx, int w, int into);
 void prop(widget_t *w, const char *name, int value);
+void fx_cancel(void);
 void bar_rect(canvas_t *canvas, unsigned color, int x, int y, int w, int h);
 void dark_bar_rows(canvas_t *canvas, int y, int h);
 void inset_top(canvas_t *canvas, const rect_t *r, int R, unsigned a);
@@ -551,6 +559,11 @@ widget_t *more_image(widget_t *w);
 static inline int classic_dialogs(void) {
     return theme()->painter[PAINT_CONFIRM] & CONFIRM_CLASSIC_LIGHT;
 }
+/* play_all.c */
+widget_t *play_all_step(widget_t *top, int id, int delta);
+widget_t *play_all_target(widget_t *top, widget_t *list);
+int play_all_select(widget_t *top, widget_t *list, widget_t *button, int stop);
+widget_t *play_all_paint(widget_t *top, widget_t *view);
 /* dialogs.c */
 void dialog_prepare(widget_t *w, canvas_t *canvas);
 int confirm_background(widget_t *w, canvas_t *canvas);
@@ -602,6 +615,7 @@ int np_lyrics(unsigned key);
 int np_lyric_touch(void *ctx, event_t *event);
 
 /* quick_settings.c */
+int quick_hold(widget_t *wm, widget_t *top);
 int quick_dispatch(widget_t *target, event_t *event);
 void quick_fill(widget_t *w);
 void quick_page(widget_t *win, canvas_t *canvas);
@@ -636,6 +650,14 @@ int glass_switch(void *bitmap, unsigned char *data, const unsigned char *o, int 
                  const unsigned *tint);
 void glass_progress(widget_t *w, canvas_t *canvas, int part);
 unsigned glass_tick(widget_t *top, unsigned now);
+
+/* At a Glance's Style. LOCKSLIDER 2 has always hidden the slider. */
+enum { GLANCE_FLAT, GLANCE_CLASSIC, GLANCE_NO_SLIDER, GLANCE_GLASS };
+
+/* lock_glass.c */
+int lock_glass(void **kept, canvas_t *canvas, int w, int h, int again, int soft, int pale);
+void lock_glass_knob(canvas_t *canvas, int x, int y, int w, int h);
+void lock_shade(canvas_t *canvas, int *cached, int pale, int h);
 
 /* flat.c */
 /* final, [0] dark, [1] light; flat_ink, and flat_quiet (theme.h), are flat_ink0 and flat_quiet0 as
@@ -711,6 +733,7 @@ int coverflow_home_main(void);
 void coverflow_home_art(widget_t *top);
 int coverflow_home_apps(int target);
 int coverflow_home_settings(widget_t *win);
+int coverflow_home_owns(widget_t *w);
 const char *coverflow_home_title(void); /* Home's title (coverflow_home.c) */
 void slider_fill(widget_t *slider, unsigned color);
 void slider_clear(widget_t *slider);
@@ -851,6 +874,8 @@ int card_theme_playing(int saved);
 int card_playing_layout(void);
 int card_theme_keep_icons(void);
 int card_theme_bar_locked(void);
+int card_theme_state_op(int base);
+int card_theme_blur_dim(void); /* top row's tint in percent, -1 for the default */
 int card_theme_sets(int i);
 void card_theme_ran(void);
 void card_theme_poll(void);
@@ -919,7 +944,7 @@ void theme_variant_rows(widget_t *view);
 void theme_unpick(void);
 int theme_id(char *id);
 int restart_confirm(int setting, int value); /* settings.c */
-/* settings.c: restart_confirm's writes, no reboot. Returns the saved palette index or -1. */
+/* settings.c: restart_confirm's writes, no reboot. Palette index, -1 for none, -2 on failure. */
 int restart_into(int setting, int value, const char *id);
 /* card_rules.c (card_rules_apply: peq.h) */
 int card_words(char *to, const char *s, unsigned n);
@@ -1055,6 +1080,7 @@ int centre_return_set(int target, const char *id);
 
 /* sound_panel.c */
 void sound_panel_open(widget_t *top);
+int sound_panel_close(widget_t *wm);
 int sound_panel_key(widget_t *top, unsigned key);
 int sound_panel_page(widget_t *top);
 int sound_panel_hold(void);
@@ -1106,8 +1132,9 @@ int save_accent(const theme_t *T, int value, unsigned rgb);
 /* setup.c: the first-run Setup over Home (docs/internals.md#setup), polled from power_poll */
 void setup_poll(void);
 int setup_again(void *ctx, event_t *event);
-void setup_restart(void); /* restart_into: from Setup's Theme, Setup comes back on Tips */
-void setup_tips(void);    /* settings.c's System settings row: the Tips screen alone */
+/* Save Setup's next screen before a language or theme restart. */
+int setup_restart(int language);
+void setup_tips(void); /* settings.c's System settings row: the Tips screen alone */
 
 /* side_seek.c: a dark hold of Previous or Next (ple_key's phases) */
 int side_seek(unsigned key, int phase);
@@ -1153,10 +1180,10 @@ void hires_bind(widget_t *row), hires_pick(int view);
 /* library_lists.c */
 int count_row(void *ctx, int n, char **v, char **c); /* a one-number row into *ctx */
 int album_view_toggle(void);
-/* ringnav_localclass's: Albums' kept list for a load of cls (its size, else 0), and after an Albums
- * load from library_gen gen, whole when no read failed */
+/* Albums or Genres kept for a load of cls (its size, else 0), at the generation it was read from.
+ */
 int albums_again(int cls);
-void albums_made(int whole, unsigned gen);
+void albums_made(int cls, int whole, unsigned gen);
 int era_menu(void *ctx, event_t *event);
 int era_sql(const char *sql, int (*row)(void *, int, char **, char **), void *ctx);
 int long_songs(void *ctx, event_t *event);
@@ -1314,6 +1341,7 @@ void resume_when_playing(unsigned key, int end, int sec);
 void row_meta(widget_t *w);
 int two_lines(widget_t *row);
 void settings_layout(widget_t *w);
+int glass_menu(widget_t *view);
 
 /* setting_edit.c */
 const char *number_face(widget_t *label, int *px);
@@ -1350,6 +1378,7 @@ char *svc_find(char *hide, int i);
 void svc_hidden(char *s);
 int stream_config(void *ctx, event_t *event);
 int pod_click(void *ctx, event_t *event);
+void playback_dse_open(void);
 int channel_step(int i);
 int room_step(int include_direct);
 const char *room_name(void);

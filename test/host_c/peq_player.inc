@@ -11,7 +11,8 @@ int peq_open(af_instance *af);
  * peq_rooms.inc exercises the real asynchronous handover and lifetime. */
 static int claimed;
 void room_setup(stereo_dsp *d, int continuing) {}
-struct surround *room_request(int key, int wait) {
+struct surround *room_request(stereo_dsp *d, int wait) {
+    int key = d->request;
     if (wait || claimed == key) return NULL;
     claimed = key;
     return room_prepare(key);
@@ -35,7 +36,7 @@ int __wrap_clock_gettime(clockid_t clock, struct timespec *t) {
     return result;
 }
 static int left = -1; /* calloc calls before one fails; -1: never */
-static void *xf_ring;  /* crossfade's 6 MB ring while the filter holds it */
+static void *xf_ring, *xf_extra;  /* allocations still held by Crossfade */
 static float *kernel;  /* the AirPlay tap's resampler kernel (RS_PHASES floats a tap, and one), a NaN at each end */
 void *test_calloc(size_t n, size_t size) {
     if (!left--) return 0;
@@ -46,12 +47,17 @@ void *test_calloc(size_t n, size_t size) {
         return kernel = memset(p + 1, 0, n * size);
     }
     void *p = malloc(n * size);
-    if (p && n * size == 6u << 20) xf_ring = p;
+    if (p && n * size == 6u << 20) {
+        assert(!xf_extra);
+        if (xf_ring) xf_extra = p;
+        else xf_ring = p;
+    }
     return p ? memset(p, 0, n * size) : p;
 }
 void __real_free(void *p);
 void __wrap_free(void *p) {
     if (p && p == xf_ring) xf_ring = 0;
+    if (p && p == xf_extra) xf_extra = 0;
     if (p && p == kernel) p = kernel - 1, kernel = 0;
     __real_free(p);
 }
@@ -144,15 +150,39 @@ static unsigned feed_play(af_instance *af, float *a, unsigned n, int rate) { /* 
     assert(af->play(af, &d) == &d && d.audio == a && d.len % 8 == 0);
     return (unsigned)d.len / 8;
 }
+/* Mono and Swap move over five milliseconds. */
+static float route_fraction(unsigned i, int rate) {
+    unsigned frames = rate / 200;
+    if (i + 1 >= frames) return 1;
+    float t = 1 - (float)(frames - 1 - i) / frames;
+    return t * (t * (3 - 2 * t));
+}
 static void feed_block(af_instance *af, unsigned *n, int rate, int level) {
     static float in[2048], want[2048], out[2048];
     feed_signal(in, n);
     memcpy(out, in, sizeof in);
-    if (*mono_file)
-        for (int i = 0; i < 1024; ++i) in[2 * i] = in[2 * i + 1] = (in[2 * i] + in[2 * i + 1]) * 0.5f;
+    static int mono;
+    int next = *mono_file, moving = next != mono;
+    for (int i = 0; i < 1024; ++i) {
+        float l = in[2*i], r = in[2*i+1];
+        float value[] = {0, (l+r)*.5f, l, r};
+        if (next) in[2*i] = in[2*i+1] = value[next];
+        if (moving && i + 1 < rate / 200) {
+            float t = route_fraction(i, rate);
+            float a = mono ? value[mono] : l, b = mono ? value[mono] : r;
+            in[2*i] = a + t*(in[2*i]-a);
+            in[2*i+1] = b + t*(in[2*i+1]-b);
+        }
+    }
+    mono = next;
     memcpy(want, in, sizeof in);
     xfeed_run(&feed_want, want, 1024, level, &(stereo_output){0});
-    assert(feed_play(af, out, *n, rate) == 1024 && !memcmp(out, want, sizeof out));
+    assert(feed_play(af, out, *n, rate) == 1024);
+    /* Interpolating samples here and channel weights in the player can
+     * round differently on x87. Keep settled blocks bit-exact. */
+    if (moving) {
+        for (int i = 0; i < 2048; ++i) assert(fabsf(out[i]-want[i]) < 2e-7f);
+    } else assert(!memcmp(out, want, sizeof out));
     assert(!feed_want.on || memcmp(out, in, sizeof out)); /* a level is heard */
 }
 static void feed_end(af_instance *af, unsigned *n) { /* a track from rest, played to its end: 9 s on of 10 */
@@ -219,6 +249,14 @@ static void feed_check(void) {
     *mono_file = 1;
     for (int i = 0; i < 4; ++i) feed_block(&a, &n, 48000, 0);
     assert(!feed_want.on);
+    /* Mean to left only, then right only. Check the slide and settled block. */
+    for (int mode = 2; mode <= 3; ++mode) {
+        *mono_file = mode;
+        feed_block(&a, &n, 48000, 0);
+        feed_block(&a, &n, 48000, 0);
+    }
+    *mono_file = 1;
+    feed_block(&a, &n, 48000, 0);
     *mono_file = 0;
     feed_block(&a, &n, 48000, 3);
     *feed_file = 0;
@@ -459,7 +497,7 @@ static void smart_check(int rate) {
     double a0 = 1 + sqrt(2) * g + g * g, a1 = 2 * (g * g - 1), a2 = 1 - sqrt(2) * g + g * g;
     double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
     /* Orthogonal centre and side with correlation 33/65. Every 5 ms
-     * measurement asks for the full shelf with no pan correction. */
+     * measurement has the same edge limit and no pan correction. */
     for (int i = 0; i < 1024; ++i) {
         float m = i & 1 ? .21875f : -.21875f, side = i & 2 ? .125f : -.125f;
         in[2*i] = m + side, in[2*i+1] = m - side;
@@ -467,9 +505,9 @@ static void smart_check(int rate) {
     memcpy(a, in, sizeof a);
     stereo_reset(&d, rate);
     stereo_run(&d, a, 1024, SMART);
-    double spread = 0;
+    double spread = 0, room = 33.0 / 65 - .25, limit = 2 * room * (1 + 1.25 * room);
     for (int i = 0; i < 2048; i += 2) {
-        if (i / 2 + 1 >= rate / 200) spread += (1 - spread) * 40 / rate;
+        if (i / 2 + 1 >= rate / 200) spread += (limit - spread) * 40 / rate;
         double side = spread * (in[i] - (double)in[i + 1]) / 2;
         double extra = ((0.5 + k) * side - x1 + (0.5 - k) * x2 - a1 * y1 - a2 * y2) / a0;
         x2 = x1, x1 = side, y2 = y1, y1 = extra;
@@ -494,21 +532,26 @@ static void smart_check(int rate) {
         stereo_run(&d, b, 1024, SMART);
         for (int j = 0; j < 2048; ++j) assert(fabsf(a[j] - b[j]) < 1e-7f);
     }
-    /* Measure the side over complete cycles after settling. */
-    for (int bass = 0; bass <= 1; ++bass) {
-        int hz = bass ? 60 : 1000;
+    /* Measure the side over complete cycles after settling.
+     * The wider 4/7 image still accepts 115% and 130% in full.
+     * At 150% the side gain eases down before the edge. */
+    int steps[] = {20, 20, 13, 16, 20};
+    double gains[] = {1.496, 1, 1.15, 1.30, 1.340};
+    for (int k = 0; k < 5; ++k) {
+        int hz = k == 1 ? 60 : 1000;
+        int mode = WIDTH_SMART | ((width_id(steps[k]) + 1) << WIDTH_SHIFT);
         double sum = 0;
         stereo_reset(&d, rate);
         for (int i = 0; i < rate / 2; ++i) {
             double t = 2 * M_PI * i / rate;
-            float mid = .21875 * cos(400 * t), side = .125 * sin(hz * t);
+            float mid = (k < 2 ? .25 : .21875) * cos(400 * t), side = .125 * sin(hz * t);
             a[0] = mid + side, a[1] = mid - side;
-            stereo_run(&d, a, 1, SMART);
+            stereo_run(&d, a, 1, mode);
             assert(fabsf(a[0] + a[1] - 2 * mid) < 1e-6f);
             if (i >= 4 * rate / 10) sum += (a[0]-a[1]) * (a[0]-a[1]);
         }
         double gain = sqrt(2 * sum / (rate / 10)) / .25;
-        assert(bass ? fabs(gain - 1) < 0.012 : fabs(gain - 1.5) < 0.001);
+        assert(fabs(gain - gains[k]) < (k == 1 ? 0.012 : 0.001));
     }
     /* At the room default of 115%, a full-scale hit in either ear must leave
      * the following centre intact even when the backing is already widening. */
@@ -672,6 +715,15 @@ static void dynamics_on_check(int rate) {
         assert(fmaxf(a[0], a[1]) > 0.9f && fmaxf(a[0], a[1]) <= 1);
     }
 }
+/* Independent centre and side above the bass cut. A DC centre would leave
+ * only the side in the part of the signal Smart Width measures. */
+static void backing(float *a, int frames, float mid, float side) {
+    for (int i = 0; i < frames; ++i) {
+        float m = i & 2 ? mid : -mid, s = i & 1 ? side : -side;
+        a[2*i] = m + s;
+        a[2*i+1] = m - s;
+    }
+}
 /* The first peak gets the larger of the two lifts, in the same L/R ratio as Smart Width.
  * Check each pan both ways, from 105% to 150%, before the headphone effect or limiter can help. */
 static void shared_check(int rate) {
@@ -726,10 +778,8 @@ static void shared_check(int rate) {
     stereo_reset(&d, rate);
     stereo_reset(&split, rate);
     for (int i = 0; i < rate / 5; i += 256) {
-        for (int j = 0; j < 512; j += 2) {
-            a[j] = b[j] = j & 2 ? .02f : .06f;
-            a[j + 1] = b[j + 1] = .08f - a[j];
-        }
+        backing(a, 256, .04f, .02f);
+        memcpy(b, a, sizeof a);
         stereo_run(&d, a, 256, SMART | DYNAMICS_HIGH);
         stereo_run(&split, b, 256, DYNAMICS_HIGH);
     }
@@ -752,7 +802,7 @@ static void shared_check(int rate) {
     }
 }
 /* Plain width can spend only the headroom after software volume. A loud
- * side peak holds back the extra gain, which recovers over 100 ms. */
+ * side peak holds back the extra gain for 25 ms before the 100 ms release. */
 static void width_gain_check(int rate) {
     stereo_dsp d;
     for (int step = 11; step <= 20; ++step) {
@@ -787,8 +837,9 @@ static void width_gain_check(int rate) {
         for (int i = 1; i <= rate / 10; ++i) {
             a[0] = a[1] = .25f;
             stereo_run(&d, a, 1, width);
-            if (i == 1 || i == rate / 10) {
-                double recovered = 1 - exp(-10.0 * i / rate);
+            if (i == 1 || i == rate / 40 || i == rate / 10) {
+                int elapsed = i > rate / 40 ? i - rate / 40 : 0;
+                double recovered = 1 - exp(-10.0 * elapsed / rate);
                 assert(fabs(a[0] - .25 * (1 + extra * recovered) / w) < 2e-5 && a[0] == a[1]);
             }
         }
@@ -823,7 +874,8 @@ static void shape_check(void) {
         for (int i = 2 * CHANGE; i < 2 * END; i += 2)
             assert(fabsf(a[i] + a[i + 1] - (a[i - 2] + a[i - 1])) < 0.002f);
     }
-    int bad[] = {SMART | 7, SMART | (3 << DYNAMICS_SHIFT), DYNAMICS_HIGH | (22 << WIDTH_SHIFT), -1};
+    int bad[] = {SMART | 7, SMART | (1 << ROOM_SHIFT), DYNAMICS_HIGH | (22 << WIDTH_SHIFT),
+                 DYNAMICS_HIGH | (31 << WIDTH_SHIFT), -1};
     feed_signal(a, &(unsigned){0});
     for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
         stereo_reset(&d, 48000);
@@ -846,11 +898,11 @@ static void shape_check(void) {
     /* Only .01 of additional side fits. Keep the entire centre and avoid a linked cut. */
     stereo_reset(&d, 48000);
     for (int block = 0; block < 6; ++block) {
-        for (int i = 0; i < 4096; i += 2) a[i] = i % 4 ? 0.99f : 0.51f, a[i + 1] = 1.5f - a[i];
+        backing(a, 2048, .75f, .24f);
         stereo_run(&d, a, 2048, SMART);
         for (int i = 0; i < 4096; i += 2) {
             assert(fabsf(a[i]) <= 1 && fabsf(a[i + 1]) <= 1);
-            assert(fabsf(a[i] + a[i + 1] - 1.5f) < 1e-6f);
+            assert(fabsf(a[i] + a[i + 1] - (i & 4 ? 1.5f : -1.5f)) < 1e-6f);
             if (block) assert(fabsf(fabsf(a[i] - a[i + 1]) - .5f) < .001f);
         }
     }
@@ -881,16 +933,25 @@ static void shape_check(void) {
         stereo_reset(&d, 48000);
         float last = 0;
         for (int block = 0; block < 8; ++block) {
-            for (int i = 0; i < 4096; i += 2) a[i] = i % 4 ? 0.3f : 0.1f, a[i + 1] = 0.4f - a[i];
+            backing(a, 2048, .2f, .1f);
             stereo_run(&d, a, 2048, block < 2 ? from : from ^ WIDTH_SMART);
             for (int i = 0; block && i < 4096; i += 2) {
-                float wide = 2 * fabsf(a[i] - a[i + 1]) / (a[i] + a[i + 1]);
+                float wide = 2 * fabsf((a[i] - a[i + 1]) / (a[i] + a[i + 1]));
                 assert(wide >= .999f && wide < 1.57f);
                 if (last) assert(fabsf(wide - last) < .002f);
                 if (block == 7) assert(wide > 1.49f);
                 last = wide;
             }
         }
+    }
+    /* Auto has backed all the way off. Switching it off must not briefly
+     * bring up the sides again during the 20 ms fade. */
+    stereo_reset(&d, 48000);
+    backing(b, 2048, .2f, .14f);
+    for (int block = 0; block <= 64; ++block) {
+        memcpy(a, b, sizeof a);
+        stereo_run(&d, a, 2048, block < 64 ? WIDTH_SMART | (WIDTH_AUTO << WIDTH_SHIFT) : 0);
+        if (block >= 63) assert(!memcmp(a, b, sizeof a));
     }
     /* Each hit out of a quieter passage gets the whole lift that fits, and a louder one stays louder. */
     for (int level = 1; level <= 2; ++level) {
@@ -1369,7 +1430,8 @@ static void stereo_check(void) {
     puts("Stereo Width, Dynamics and Listening Rooms: 8 to 384 kHz, stage order, gapless, EQ, bounds, seek, switches and bypass");
 }
 /* DSE 1.0 reference vectors. Adaptive width now leaves the two hard pans
- * in their original ear. Crossfeed settles after 20 ms. */
+ * in their original ear. Crossfeed settles after 20 ms. The limiter now
+ * holds for 1200 frames before releasing over 4800. */
 static void paper_check(void) {
     enum { CLICK, STEP, SIDE, LOUD, ROLL };
     const int wide = WIDTH_SMART | ((width_id(14) + 1) << WIDTH_SHIFT); /* 120% */
@@ -1377,7 +1439,7 @@ static void paper_check(void) {
         {SMART, CLICK, {{0, .5f, 0}, {10, 0, 0}, {100, 0, 0}}},
         {DYNAMICS_HIGH, STEP, {{0, 0.7f, 0.7f}, {1440, 0.5501f, 0.5501f}, {2000, 0.5f, 0.5f}}},
         {wide | DYNAMICS_HIGH, SIDE, {{0, .7f, 0}, {100, .7f, 0}, {2000, .5f, 0}}},
-        {wide, LOUD, {{0, 1, 1}, {1, 0.33336f, 0.33336f}, {4799, 0.42231f, 0.42231f}}},
+        {wide, LOUD, {{0, 1, 1}, {1200, 1.f/3, 1.f/3}, {4799, .40446f, .40446f}}},
         {2, CLICK, {{0, 0.40898f, 0.01462f}, {1, -0.0091f, 0.01334f}, {10, -0.00288f, 0.00585f}}},
         /* reference.py's own: 1 ms hits of 0.6 and then 0.4 over 0.1, 40 ms apart (Dynamics' release) */
         {DYNAMICS_HIGH, ROLL, {{0, 0.84f, 0.84f}, {1920, 0.47667f, 0.47667f}, {3840, 0.50758f, 0.50758f}}},
@@ -1536,6 +1598,61 @@ static void lift_last_check(void) {
     unlink(PEQ_ACTIVE);
     peq_length = peq_pts = clock_skew = 0;
 }
+/* If the full decay won't fit, keep the delayed last note. The decoder
+ * may have room for just that much, or no buffer to lend at all. */
+static void short_drain(void) {
+    xfade_view(0);
+    for (int reuse = 0; reuse <= 1; ++reuse) {
+        af_instance af;
+        float buf[4096] = {0};
+        *feed_file = FEED_SURROUND | (ROOM_SPATIAL << ROOM_SHIFT);
+        track(&af, 48000);
+        buf[2047] = .75f;
+        assert(feed_play(&af, buf, 1024, 48000) == 1024);
+        unsigned tail, direct = room_delay(&((player_state *)af.setup)->stereo, &tail);
+        assert(tail && direct <= 2048);
+        af_data end = {reuse ? buf : NULL, 0, 48000, 2, 0x1d, 4};
+        left = 0;
+        assert(peq_finish(&af, &end, sizeof buf, NULL) == &end);
+        assert(left < 0 && end.audio && (end.audio == buf) == reuse);
+        assert(end.len == (int)(8 * direct));
+        assert(fabsf(((float *)end.audio)[2 * (1428 - 1) + 1]) > .1f);
+        end.len = 0;
+        assert(peq_finish(&af, &end, sizeof buf, NULL) == &end && !end.len);
+        af.uninit(&af);
+    }
+    *feed_file = 0;
+}
+
+/* The last read can stop at any phase. Holding its last sample in the
+ * detector used to put a steady quarter-rate tone over full scale. */
+static void mix_edges(void) {
+    const float wave[] = {.99f, 0, -.99f, 0};
+    for (int nch = 1; nch <= 2; ++nch) {
+        float buf[2 * 1024];
+        for (int i = 0; i < 1024; ++i) {
+            buf[nch*i] = .25f * wave[(i+1) % 4];
+            buf[nch*i+nch-1] = wave[i % 4];
+        }
+        /* A short first read of a new mix must forget the old waveform.
+         * Each channel is flat, so only the per-frame limiter is needed. */
+        float flat[2 * 7];
+        for (int i = 0; i < 7 * nch; ++i) flat[i] = i % nch ? -.5f : .25f;
+        for (unsigned n = 1; n < 8; ++n) {
+            mix_peak(buf, 1024, nch, 1);
+            assert(mix_peak(flat, n, nch, 1) == 0);
+        }
+        unsigned at = 0;
+        for (; at < 6 * MIX_BATCH; at += MIX_BATCH)
+            mix_peak(buf + nch*at, 1024 - at, nch, !at);
+        for (unsigned n = 1; n <= MIX_BATCH; ++n) {
+            float peak = mix_peak(buf + nch*at, n, nch, 0);
+            assert(fabsf(peak - .99f) < .001f);
+            at += n;
+        }
+    }
+}
+
 /* Two identical loud tracks would overload halfway through. Preserve the pan
  * and get back to unity at the end of the mix, even within a short block. */
 static void mix_peak_check(void) {
@@ -1554,6 +1671,28 @@ static void mix_peak_check(void) {
                 assert(l <= 1 && buf[2*i+1] == -0.5f*l);
                 if (track_no && n + i == 24000) assert(l > .9999f);
                 if (!track_no || n + i >= 48000) assert(l == 0.875f);
+            }
+        }
+        a.uninit(&a);
+    }
+    /* A quarter-rate cosine at 45 degrees peaks halfway between samples.
+     * The two tracks separately fit, and even their mixed samples fit.
+     * Check the reconstructed crest and the stereo gain at the midpoint. */
+    xfade_view(1000);
+    for (int track_no = 0; track_no < 2; ++track_no) {
+        track(&a, 48000);
+        for (unsigned n = 0; n < (track_no ? 50000u : 480000u); n += 1024) {
+            for (int i = 0; i < 1024; ++i) {
+                buf[2*i] = (i + 1) & 2 ? -.61f : .61f;
+                buf[2*i+1] = -.5f * buf[2*i];
+            }
+            unsigned k = feed_play(&a, buf, n + 1024, 48000);
+            for (unsigned i = 0; i < k; ++i) {
+                float l = buf[2*i];
+                assert(buf[2*i+1] == -.5f * l);
+                if (track_no && n + i == 24000)
+                    assert(fabsf(l) > .68f && fabsf(l) * sqrtf(2) <= 1);
+                if (!track_no || n + i >= 48000) assert(fabsf(l) == .61f);
             }
         }
         a.uninit(&a);
@@ -1640,7 +1779,7 @@ static void mono_fade_check(float *buf, int from) {
 
 /* Change Mono Audio after Crossfade has stored stereo frames. Check both
  * the delayed part of the outgoing track and the overlap with the next. */
-static void mono_tail(float *buf, int channels, volatile int *swap) {
+static void mono_tail(float *buf, int channels, volatile int *swap, int change) {
     af_instance a;
     xfade_view(1000);
     track(&a, 48000);
@@ -1648,11 +1787,17 @@ static void mono_tail(float *buf, int channels, volatile int *swap) {
     while (n < 8 * 48000) out += block(&a, buf, 1024, &n, 1, 48000);
     *mono_file = 1;
     unsigned k = block(&a, buf, 1024, &n, 1, 48000);
-    assert(k && buf[0] == (out + 1) * .5f && buf[0] == buf[1]);
+    assert(k >= 240);
+    for (unsigned i = 0; i < k; ++i) {
+        float left = out + i, mid = (left + 1)*.5f, t = route_fraction(i, 48000);
+        assert(fabsf(buf[2*i + *swap] - (left + (mid-left)*t)) < .1f);
+        assert(fabsf(buf[2*i + !*swap] - (1 + (mid-1)*t)) < .1f);
+        if (i >= 239) assert(buf[2*i] == mid && buf[2*i+1] == mid);
+    }
     out += k;
     *mono_file = 0;
     while (n < 10 * 48000) {
-        if (swap && n == 440 * 1024) *swap ^= 1;
+        if (change && n == 440 * 1024) *swap ^= 1;
         out += block(&a, buf, 1024, &n, 1, 48000);
     }
     assert(n - out == 48000);
@@ -1662,7 +1807,8 @@ static void mono_tail(float *buf, int channels, volatile int *swap) {
     af_data in = {0, 0, 48000, channels, 0x1d, 4};
     assert(peq_open(&a) == 1 && negotiate(&a, &in) == 1);
     for (n = 0; n < 48000; n += 1024) {
-        if (swap) *swap ^= 1;
+        int before = *swap;
+        if (change) *swap ^= 1;
         int mode = *mono_file = 1 + n / 1024 % 3;
         for (int i = 0; i < 2048; ++i) buf[i] = i < channels * 1024 ? 0 : .75f;
         peq_pts = (n + 1024.0) / 48000;
@@ -1672,9 +1818,15 @@ static void mono_tail(float *buf, int channels, volatile int *swap) {
             unsigned at = n + i;
             float p = (at + .5f) / 48000 * 1.5707963f;
             float value = mode == 2 ? out + at : mode == 3 ? 1 : (out + at + 1) * .5f;
-            assert(fabsf(buf[channels * i] * scale - value * cosf(p)) < (mode == 3 ? 1e-5f : .5f));
-            if (channels == 2) assert(buf[2 * i] == buf[2 * i + 1]);
-            else assert(buf[i + 1024] == .75f);
+            float prev = mode == 1 ? 1 : mode == 2 ? (out + at + 1)*.5f : out + at;
+            for (int c = 0; c < channels; ++c) {
+                float from = n ? prev : channels == 1 ? value : c == before ? out + at : 1;
+                float want = from + (value - from)*route_fraction(i, 48000);
+                float tol = mode == 3 && i >= 239 ? 1e-5f : .5f;
+                assert(fabsf(buf[channels*i+c]*scale - want*cosf(p)) < tol);
+            }
+            if (channels == 2 && (n || i >= 239)) assert(buf[2*i] == buf[2*i+1]);
+            if (channels == 1) assert(buf[i + 1024] == .75f);
         }
     }
     *mono_file = 0;
@@ -1695,10 +1847,30 @@ static void crossfade_check(void) {
     volatile int *swap = mapped_file(SWAP_FILE, sizeof *swap);
     for (int i = 0; i < 3; ++i) {
         *swap = i == 1;
-        mono_tail(buf, 2, i == 2 ? swap : 0);
-        mono_tail(buf, 1, i == 2 ? swap : 0);
+        mono_tail(buf, 2, swap, i == 2);
+        mono_tail(buf, 1, swap, i == 2);
     }
     *swap = 0;
+    /* Night Listening was already following the left ear when the hold
+     * began. Switching Mono off must reopen stereo once, on the delayed
+     * samples, with the same gain in both ears throughout the slide. */
+    clock_skew += 31;
+    *lift_file = 1;
+    *mono_file = 2;
+    xfade_view(1000);
+    track(&a, 48000);
+    for (int b = 0; b < 4; ++b) {
+        if (b == 1) *mono_file = 0;
+        for (int i = 0; i < 1024; ++i) buf[2*i] = .04f, buf[2*i+1] = -.04f;
+        assert(feed_play(&a, buf, 8*48000 + (b+1)*1024, 48000) == 512);
+        for (int i = 0; i < 512; ++i) {
+            float t = b < 2 ? 0 : b == 2 ? route_fraction(i, 48000) : 1;
+            assert(buf[2*i] >= .04f && fabsf(buf[2*i+1] - buf[2*i]*(1-2*t)) < 1e-7f);
+        }
+    }
+    a.uninit(&a);
+    *lift_file = 0;
+    clock_skew += 31;
     unsigned n = 0, out = 0, held, m = 0, mixed = 0;
 
     /* No fade asked (another album next, Crossfade off, Gapless off): every block whole. */
@@ -1729,7 +1901,8 @@ static void crossfade_check(void) {
     sought = 0;
     a.uninit(&a);
     /* A tail followed by another rate plays at that rate, resampled: 48000 held frames
-     * are 44100 frames out, the ramp 48000/44100 a frame, under the same equal-power gains. */
+     * are 44100 frames out, the ramp 48000/44100 a frame, under the same equal-power gains.
+     * Swap L/R must move both the held and the incoming track on the same block. */
     track(&a, 48000);
     for (n = out = 0; n < 10 * 48000;) {
         unsigned k = block(&a, buf, 1024, &n, 1, 48000);
@@ -1739,17 +1912,31 @@ static void crossfade_check(void) {
     a.uninit(&a);
     track(&b, 44100);
     for (m = mixed = 0; m < 2 * 44100;) {
+        unsigned l = (m / 1024) & 1, r = 1 - l;
+        *swap = (int)l;
         unsigned start = m, k = block(&b, buf, 1024, &m, 0, 44100);
         assert(k == 1024);
         for (unsigned i = 0; i < k; ++i, ++mixed) {
+            if (start && i + 1 < 44100 / 200) {
+                float x = start+i, y = 0, t = route_fraction(i, 44100);
+                if (mixed < 44100) {
+                    float p = (mixed + 0.5f) / 44100 * 1.5707963f;
+                    y = cosf(p);
+                    x = x*sinf(p) + (out + mixed*(48000.0f/44100))*y;
+                }
+                assert(fabsf(buf[2*i+l] - (y + (x-y)*t)) < .5f);
+                assert(fabsf(buf[2*i+r] - (x + (y-x)*t)) < .5f);
+                continue;
+            }
             if (mixed < 44100) {
                 float p = (mixed + 0.5f) / 44100 * 1.5707963f;
-                assert(fabsf(buf[2 * i + 1] - cosf(p)) < 1e-5f);
-                assert(fabsf(buf[2 * i] - ((start + i) * sinf(p) + (out + mixed * (48000.0f / 44100)) * cosf(p))) < 0.5f);
+                assert(fabsf(buf[2 * i + r] - cosf(p)) < 1e-5f);
+                assert(fabsf(buf[2 * i + l] - ((start + i) * sinf(p) + (out + mixed * (48000.0f / 44100)) * cosf(p))) < 0.5f);
             } else
-                assert(buf[2 * i] == (float)(start + i) && buf[2 * i + 1] == 0);
+                assert(buf[2 * i + l] == (float)(start + i) && buf[2 * i + r] == 0);
         }
     }
+    *swap = 0;
     b.uninit(&b);
     /* A mono track next: each held frame's mean (ramp and level 1) under it, all of it. */
     track(&a, 48000);
@@ -1876,16 +2063,24 @@ static void mono_check(void) {
         k = block(&a, buf, 1024, &n, -1, 48000);
         assert(k == 1024);
         for (unsigned i = 0; i < k; ++i) {
-            float want = mode == 2 ? (float)(n - k + i) : -1;
-            assert(buf[2 * i] == want && buf[2 * i + 1] == want);
+            float l = n-k+i, want = mode == 2 ? l : -1;
+            float from = mode == 2 ? (l-1)*.5f : l;
+            assert(buf[2*i] == buf[2*i+1]);
+            assert(fabsf(buf[2*i] - (from + (want-from)*route_fraction(i, 48000))) < .02f);
+            if (i >= 239) assert(buf[2*i] == want);
         }
     }
     *f = 0;
-    k = block(&a, buf, 1024, &n, -1, 48000);
-    for (unsigned i = 0; i < k; ++i) assert(buf[2 * i] == -1 && buf[2 * i + 1] == (float)(n - k + i));
-    *swap = 0;
-    k = block(&a, buf, 1024, &n, -1, 48000);
-    for (unsigned i = 0; i < k; ++i) assert(buf[2 * i] == (float)(n - k + i) && buf[2 * i + 1] == -1);
+    for (int flip = 1; flip >= 0; --flip) {
+        *swap = flip;
+        k = block(&a, buf, 1024, &n, -1, 48000);
+        for (unsigned i = 0; i < k; ++i) {
+            float t = route_fraction(i, 48000), l = n-k+i;
+            assert(fabsf(buf[2*i+flip] - (-1 + (l+1)*t)) < .02f);
+            assert(fabsf(buf[2*i+1-flip] - (flip ? -1 : l - (l+1)*t)) < .02f);
+            if (i >= 239) assert(buf[2*i+flip] == l && buf[2*i+1-flip] == -1);
+        }
+    }
     a.uninit(&a);
     unlink(MONO_FILE);
     unlink(SWAP_FILE);
@@ -1966,6 +2161,177 @@ static void cast_song_check(cast_tap *t) {
     t->mute = 0;
     peq_reset(&ref, CAST_RATE, 2, &p);
     same(&a, &ref, CAST_RATE, 2);
+    a.uninit(&a);
+    unlink(PEQ_ACTIVE);
+}
+
+/* Start casting with a full hold, or partway through its cross-rate mix.
+ * A hard left source must reach the speaker in order at its original level,
+ * even though the room has already put some of it in the right ear. */
+static void cast_tail(cast_tap *t, int rate, int during_mix) {
+    af_instance a;
+    float buf[2048];
+    t->mute = 0, t->volume = -1;
+    *feed_file = FEED_SURROUND | (ROOM_SPATIAL << ROOM_SHIFT) | SMART;
+    peq_length = 10;
+    xfade_view(1000);
+    track(&a, rate);
+    unsigned held = 0;
+    for (int blocks = 220; blocks; --blocks) {
+        for (int i = 0; i < 1024; ++i) buf[2*i] = .25f, buf[2*i+1] = 0;
+        t->want = CAST_CLOCK(now_ns());
+        if (!during_mix && blocks == 10) t->mute = 1;
+        unsigned seq = t->seq;
+        unsigned k = feed_play(&a, buf, 10*rate - (blocks-1)*1024, rate);
+        held += 1024 - k;
+        if (blocks == 11) assert(fabsf(buf[1]) > .001f);
+        if (!t->mute) continue;
+        assert(t->seq > seq);
+        for (unsigned i = 0; i < 2*k; ++i) assert(!buf[i]);
+        unsigned run_in = rate != CAST_RATE && blocks == 10 ? 64 : 0;
+        for (; seq != t->seq; ++seq) {
+            short *p = t->ring[seq & (CAST_RING-1)];
+            assert(!p[1]);
+            if (run_in) --run_in;
+            else assert(abs(p[0]-8192) <= 2);
+        }
+    }
+    assert(held == (unsigned)rate);
+    a.uninit(&a);
+    xfade_view(0);
+    track(&a, CAST_RATE);
+    for (unsigned n = 0; n < CAST_RATE; n += 1024) {
+        memset(buf, 0, sizeof buf);
+        if (n == 10*1024) t->mute = 1;
+        if (!during_mix && n == 30*1024) t->mute = 0; /* hear the part held while muted */
+        t->want = CAST_CLOCK(now_ns());
+        unsigned seq = t->seq;
+        assert(feed_play(&a, buf, n + 1024, CAST_RATE) == 1024 && t->seq == seq + 1024);
+        if (!t->mute) {
+            if (n < 40*1024) assert(fabsf(buf[1]) > .001f);
+            continue;
+        }
+        for (unsigned i = 0; i < 1024; ++i) {
+            assert(!buf[2*i] && !buf[2*i+1]);
+            short *p = t->ring[(seq+i) & (CAST_RING-1)];
+            float gain = n+i < CAST_RATE ? cosf(1.5707963f*(n+i+.5f)/CAST_RATE) : 0;
+            assert(!p[1] && fabsf(p[0]-8192*gain) <= 2);
+        }
+    }
+    a.uninit(&a);
+    assert(!xf_ring && !xf_extra);
+    *feed_file = 0;
+}
+
+/* Mute before the hold and return on its second block. The first local
+ * samples should be the room's delay, followed by its attenuated signal. */
+static void cast_before_hold(cast_tap *t) {
+    af_instance a;
+    float buf[2048];
+    *feed_file = FEED_SURROUND | (ROOM_DIRECT << ROOM_SHIFT);
+    peq_length = 10;
+    xfade_view(1000);
+    track(&a, CAST_RATE);
+    for (int i = 0; i < 14; ++i) {
+        for (int j = 0; j < 1024; ++j) buf[2*j] = .25f, buf[2*j+1] = 0;
+        t->mute = i == 1 || i == 2;
+        t->want = CAST_CLOCK(now_ns());
+        unsigned seq = t->seq;
+        unsigned k = feed_play(&a, buf, 6*CAST_RATE + (i-1)*1024, CAST_RATE);
+        assert(k == (i < 2 ? 1024 : 512));
+        if (t->mute) assert(t->ring[seq & (CAST_RING-1)][0] == 8192);
+        if (i == 3) for (unsigned j = 0; j < 2*k; ++j) assert(!buf[j]);
+    }
+    assert(fabsf(buf[0] - .1253f) < .0001f);
+    xfade_view(0);
+    sought = 1;
+    feed_play(&a, buf, 1024, CAST_RATE);
+    sought = 0;
+    a.uninit(&a);
+    *feed_file = 0;
+}
+
+/* Compare the returning headphones with uninterrupted playback. Both
+ * a short mute and a mute longer than the hold end at the same sample. */
+static void cast_return(cast_tap *t) {
+    static float reference[48][2048];
+    float buf[2048];
+    af_instance a;
+    active(-6, 3);
+    *feed_file = FEED_SURROUND | (ROOM_DIRECT << ROOM_SHIFT);
+    peq_length = 10;
+    for (int pass = 0; pass < 3; ++pass) {
+        *lift_file = 2;
+        xfade_view(1000);
+        track(&a, CAST_RATE);
+        int start = pass == 1 ? 140 : pass == 2 ? 96 : 152;
+        for (int i = 0; i < 200; ++i) {
+            for (int j = 0; j < 1024; ++j) buf[2*j] = .03125f, buf[2*j+1] = 0;
+            t->mute = i >= start && i < 152;
+            t->want = CAST_CLOCK(now_ns());
+            unsigned seq = t->seq;
+            sought = !i;
+            unsigned k = feed_play(&a, buf, 5*CAST_RATE + (i+1)*1024, CAST_RATE);
+            if (t->mute) {
+                assert(k && t->seq == seq+k && !buf[0] && !buf[1]);
+                short *p = t->ring[seq & (CAST_RING-1)];
+                assert(p[0] == 1024 && !p[1]);
+            } else if (i >= 152) {
+                assert(k == 1024 && buf[0] > 0 && buf[0] < .03125f);
+                if (!pass) memcpy(reference[i-152], buf, sizeof buf);
+                else assert(!memcmp(reference[i-152], buf, sizeof buf));
+            }
+        }
+        xfade_view(0);
+        *lift_file = 0;
+        sought = 1;
+        feed_play(&a, buf, 1024, CAST_RATE);
+        sought = 0;
+        a.uninit(&a);
+    }
+    *feed_file = 0;
+    unlink(PEQ_ACTIVE);
+}
+
+/* Both versions of a short fade fit in one allocation. Lengthen it
+ * after the ring wraps and check the position on both outputs. */
+static void cast_storage(cast_tap *t) {
+    af_instance a;
+    float buf[2048];
+    active(-6, 0);
+    peq_length = 10;
+    track(&a, CAST_RATE);
+    t->mute = 0;
+    xfade_view(10000);
+    left = 1; /* no space for the second ring, play the whole block with EQ */
+    for (int i = 0; i < 2048; ++i) buf[i] = .25f;
+    assert(feed_play(&a, buf, 1024, CAST_RATE) == 1024 && !xf_ring && !xf_extra);
+    assert(fabsf(buf[0] - .25f*powf(10, -.3f)) < 1e-6f);
+    xfade_view(5000);
+    unsigned out = 0;
+    for (unsigned n = 0; n < 430*1024; n += 1024) {
+        if (n == 400*1024) {
+            assert(xf_ring && !xf_extra);
+            xfade_view(10000);
+            left = 0; /* cannot grow yet, retain the existing hold */
+        }
+        if (n == 410*1024) t->mute = 1;
+        t->want = CAST_CLOCK(now_ns());
+        unsigned seq = t->seq;
+        for (unsigned i = 0; i < 2048; ++i) buf[i] = (n+i/2)*0x1p-20f;
+        unsigned k = feed_play(&a, buf, n + 2048, CAST_RATE);
+        if (n > 400*1024) assert(xf_extra);
+        assert(t->seq == seq+k);
+        for (unsigned i = 0; i < k; ++i, ++out) {
+            float level = out*0x1p-20f;
+            if (!t->mute) level *= powf(10, -.3f);
+            assert(fabsf(t->ring[(seq+i) & (CAST_RING-1)][0] - 32768*level) <= 2);
+        }
+    }
+    xfade_view(0);
+    sought = 1;
+    assert(feed_play(&a, buf, 1024, CAST_RATE) == 1024 && !xf_ring && !xf_extra);
+    sought = 0;
     a.uninit(&a);
     unlink(PEQ_ACTIVE);
 }
@@ -2092,15 +2458,36 @@ static void cast_check(void) {
     n = 0;
     for (int i = 0; i < 60 && t->seq == seq; ++i) block(&a, buf, 1024, &n, 0.25f, 48000); /* idle: a second */
     assert(t->seq != seq);
-    unsigned from = n;
+    /* Growing the resampler buffer fails once. The missed block must
+     * publish nothing and the retry must preserve the .25 history. */
+    static float large[2 * 8192];
     seq = t->seq;
-    for (int i = 0; i < 47; ++i) block(&a, buf, 1024, &n, 0.25f, 48000); /* 1 s */
+    left = 0;
+    assert(block(&a, large, 8192, &n, .5f, 48000) == 8192 && left == -1 && t->seq == seq);
+    unsigned from = n;
+    assert(block(&a, large, 8192, &n, .25f, 48000) == 8192);
+    for (int i = 8; i < 47; ++i) block(&a, buf, 1024, &n, 0.25f, 48000); /* 1 s */
     unsigned got = t->seq - seq, want = (n - from) * 441u / 480; /* at CAST_RATE */
     assert(got + 2 >= want && got <= want + 2);
     for (unsigned i = 0; i < got; ++i) { /* each frame of it: none took a tap past the kernel's ends */
         short level = t->ring[(seq + i) & (CAST_RING - 1)][1];
         assert(level >= 8192 - 2 && level <= 8192 + 2);
     }
+    a.uninit(&a);
+    /* No memory for a new rate's kernel. Local playback is unaffected,
+     * and the speaker must not get samples at the old rate. */
+    track(&a, 96000);
+    t->mute = 0;
+    t->want = CAST_CLOCK(now_ns());
+    seq = t->seq;
+    n = 0;
+    left = 0;
+    assert(block(&a, buf, 1024, &n, .25f, 96000) == 1024 && left == -1 && t->seq == seq);
+    for (int i = 0; i < 1024; ++i) assert(buf[2*i] == (float)i && buf[2*i+1] == .25f);
+    a.uninit(&a);
+    track(&a, 48000);
+    n = 0;
+    assert(block(&a, buf, 1024, &n, .25f, 48000) == 1024 && t->seq > seq);
     a.uninit(&a);
     /* A speaker gets the crossfade as the jack does: while the last second is held only what is put out, at the song's own
      * speed, then the two songs mixed, and no jump between them. */
@@ -2122,8 +2509,12 @@ static void cast_check(void) {
         }
         a.uninit(&a);
     }
-    t->mute = 1;
-    xfade_view(0);
+    cast_tail(t, CAST_RATE, 0);
+    cast_tail(t, 48000, 0);
+    cast_tail(t, 48000, 1);
+    cast_before_hold(t);
+    cast_return(t);
+    cast_storage(t);
     cast_song_check(t);
     t->want = CAST_CLOCK(now_ns()) - CAST_STALE_PLAYER; /* the filter keeps its map: the app gone */
     munmap(t, sizeof *t);
@@ -2194,11 +2585,11 @@ static void past_sound_check(void) {
     static const float tops[] = { 1.5f, 1e6f, 1e37f, 3.4e38f, INFINITY };
     for (unsigned t = 0; t < sizeof tops / sizeof *tops; ++t) {
         feclearexcept(FE_UNDERFLOW);
-        float held = 0, release = 1 - 10.0f / 44100, gain = peak_gain(&held, tops[t], release, 0);
+        float held = 0, release = 1 - 10.0f / 44100, gain = peak_gain(&held, tops[t], release, 0, 0);
         assert(!fetestexcept(FE_UNDERFLOW));
         if (tops[t] >= 0x1p126f) assert(gain == 0);
         else assert(gain > 0 && gain < 1 && tops[t] * gain <= 1);
-        for (int i = 0; i < 2 * 44100; ++i) gain = peak_gain(&held, 0.25f, release, 0);
+        for (int i = 0; i < 2 * 44100; ++i) gain = peak_gain(&held, 0.25f, release, 0, 0);
         assert(gain > 0.99f);
     }
 }
@@ -2306,6 +2697,55 @@ static void eq_limit_check(void) {
         feed_play(&a, quiet, 0, 44100);
     }
     a.uninit(&a);
+    /* A peak after the 882-frame slide belongs to bypass even when it
+     * shares a decoder block with the last frames of the EQ. */
+    active(0, 6);
+    track(&a, 44100);
+    memset(burst, 0, sizeof burst);
+    assert(a.play(&a, &d) == &d);
+    assert(peq_save(PEQ_ACTIVE, &p, 1) == 1 && a.control(&a, 0x40001d00, &off) == 1);
+    burst[2 * 882] = 1.25f;
+    assert(a.play(&a, &d) == &d && burst[2 * 882] == 1.25f);
+    a.uninit(&a);
+    /* The first overload is the unpaired last sample. Only its frame
+     * gets the cut, including the two channels already checked. */
+    active(0, 0);
+    track(&a, 44100);
+    float odd[] = {.5f, .5f, .5f, .5f, .5f, .5f, .5f, -.5f, 2};
+    af_data three = {odd, sizeof odd, 44100, 3, 0x1d, 4};
+    assert(negotiate(&a, &three) == 1 && a.play(&a, &three) == &three);
+    for (int i = 0; i < 6; ++i) assert(odd[i] == .5f);
+    assert(odd[8] > .99f && odd[8] <= 1 && odd[6] * 4 == odd[8] && odd[7] == -odd[6]);
+    peq_next_flag = 1; /* Don't carry this cut into the gapless check. */
+    a.uninit(&a);
+    peq_next_flag = 0;
+}
+
+/* A steady bass overload in one ear must not modulate the other at twice
+ * the bass frequency. Check the bottom octave and a non-integer period. */
+static void bass_limit_check(void) {
+    af_instance a;
+    active(6, 0);
+    for (int f = 20; f <= 50; f += 3) {
+        track(&a, 48000);
+        float x[2048], lo = 1, hi = 0;
+        for (int n = 0; n < 24000; n += 1024) {
+            for (int i = 0; i < 1024; ++i) {
+                x[2*i] = .75f * sin(2 * M_PI * f * (n+i) / 48000);
+                x[2*i+1] = .075f;
+            }
+            feed_play(&a, x, n, 48000);
+            for (int i = 0; i < 1024; ++i) {
+                assert(fabsf(x[2*i]) <= 1);
+                if (n < 4800) continue;
+                lo = fminf(lo, x[2*i+1]);
+                hi = fmaxf(hi, x[2*i+1]);
+            }
+        }
+        assert(lo > .09999f && hi < .10001f);
+        a.uninit(&a);
+    }
+    unlink(PEQ_ACTIVE);
 }
 
 /* The EQ's cut outlives it: switched off on a loud song, the level comes back over the limiter's 100 ms, and the next
@@ -2430,32 +2870,32 @@ static void fade_level_check(void) {
 
 /* A 96 kHz tail under silence at 48 kHz. Downsampling must keep the
  * 1 kHz right channel and reject the 30 kHz left that would fold to 18 kHz. */
-static void fade_rate_check(void) {
+static void fade_rate_check(int ms, int frames, int tail) {
     af_instance a;
     float x[2048];
     peq_length = 10;
-    xfade_view(1000);
+    xfade_view(ms);
     track(&a, 96000);
-    for (int n = 0; n < 8192; n += 1024) {
+    for (int n = 0; n < frames; n += 1024) {
         for (int i = 0; i < 1024; ++i) {
             double t = 2 * M_PI * (n + i) / 96000;
             x[2*i] = .5 * cos(30000 * t);
             x[2*i+1] = .5 * cos(1000 * t);
         }
-        assert(feed_play(&a, x, 10 * 96000 - 8192 + n + 1024, 96000) == 512);
+        assert(feed_play(&a, x, 10 * 96000 - frames + n + 1024, 96000) == (n < 2 * tail ? 512 : 1024));
     }
     a.uninit(&a);
     xfade_view(0);
     track(&a, 48000);
-    for (int n = 0; n < 2048; n += 1024) {
+    for (int n = 0; n < tail / 2; n += 1024) {
         memset(x, 0, sizeof x);
         assert(feed_play(&a, x, n + 1024, 48000) == 1024);
         for (int i = 0; i < 1024; ++i) {
             int m = n + i;
-            if (m < 16 || m >= 2048 - 16) continue; /* filter endpoints */
-            double gain = cos((m + .5) * M_PI / 4096);
+            if (m < 16 || m >= tail / 2 - 16) continue; /* filter endpoints */
+            double gain = cos((m + .5) * M_PI / tail);
             assert(fabsf(x[2*i]) < .0005f);
-            assert(fabs(x[2*i+1] - .5 * gain * cos(2 * M_PI * (4096 + 2*m) / 96)) < .0005);
+            assert(fabs(x[2*i+1] - .5 * gain * cos(2 * M_PI * (frames - tail + 2*m) / 96)) < .0005);
         }
     }
     a.uninit(&a);
@@ -2556,6 +2996,16 @@ static void carry_check(void) {
     assert(negotiate(&b, &in) == 1);
     continues(&b, &ref, &n);
     b.uninit(&b);
+    /* The same EQ on a different rate or channel count starts from rest. */
+    static const struct { int rate, nch; } changes[] = {{48000, 2}, {48000, 1}, {48000, 2}, {44100, 2}};
+    for (unsigned i = 0; i < sizeof changes / sizeof *changes; ++i) {
+        af_data format = {0, 0, changes[i].rate, changes[i].nch, 0x1d, 4};
+        a = (af_instance){0};
+        assert(peq_open(&a) == 1 && negotiate(&a, &format) == 1);
+        peq_reset(&ref, format.rate, format.nch, &p);
+        same(&a, &ref, format.rate, format.nch);
+        a.uninit(&a);
+    }
     /* A pause or stop before the next track: the old memory would ring into it, so it starts from zero. */
     clock_skew += 4;
     track(&a, 44100);
@@ -2662,6 +3112,23 @@ static void midmix_check(void) {
     unlink(PEQ_ACTIVE); /* bypass: exact samples */
     xfade_view(1000);
     peq_length = 10;
+    /* A failed ring allocation plays the block whole. Retrying on the last
+     * two frames leaves just one held, too short for a frame at 44.1 kHz. */
+    track(&a, 48000);
+    m = 10 * 48000 - 1026;
+    left = 0;
+    k = block(&a, buf, 1024, &m, 0, 48000);
+    assert(k == 1024 && !xf_ring && left == -1);
+    alone(buf, k, m);
+    assert(block(&a, buf, 2, &m, 1, 48000) == 1 && xf_ring && buf[0] == (float)(m - 2));
+    a.uninit(&a);
+    track(&b, 44100);
+    m = 0;
+    k = block(&b, buf, 1024, &m, 0, 44100);
+    assert(k == 1024 && !xf_ring);
+    alone(buf, k, m);
+    b.uninit(&b);
+
     hold_tail(&a);
     track(&b, 48000);
     for (m = 0; m < 10 * 1024;) assert(block(&b, buf, 1024, &m, 0, 48000) == 1024 && buf[2 * 1023 + 1] > 0.9f);
@@ -2973,6 +3440,8 @@ int main(void) {
     lift_last_check();
     stereo_check();
     packet_check();
+    short_drain();
+    mix_edges();
     mix_peak_check();
     paper_check();
     scale = 0x1p24f;
@@ -2985,9 +3454,11 @@ int main(void) {
     past_sound_check();
     eq_limit_check();
     eq_release_check();
+    bass_limit_check();
     level_reset_check();
     fade_level_check();
-    fade_rate_check();
+    fade_rate_check(1000, 8192, 4096); /* the track ends before the hold fills */
+    fade_rate_check(4000, 900 * 1024, 4 * 96000); /* the held audio wraps the ring */
     volume_check();
     carry_check();
 

@@ -4766,7 +4766,7 @@ class ResumeMachine(QueueMachine):
         elif name=='ftell': ret=self.open[a][2]
         elif name=='fclose':
             path,mode,_,data=self.open.pop(a)
-            if mode in ('wb','ab'): self.files[path]=data
+            if mode in ('wb','ab','a+b'): self.files[path]=data
         elif name=='access': ret=0 if self.text(a) in self.files else -1
         elif name=='time': ret=self.epoch
         elif name=='rename': self.renames+=self.text(b)!=RECORD; self.files[self.text(b)]=self.files.pop(self.text(a))
@@ -5051,12 +5051,14 @@ def fnv1a(b,h=2166136261):
 
 class MonoMachine(QueueMachine):
     def __init__(self):
-        super().__init__(); self.flag=self.alloc(4); self.word(syms['g_equalizer_flag'],1)  # the filter is in
+        super().__init__(); self.flag=self.alloc(8)  # q2crossfeed holds the selection and availability
+        self.word(syms['g_equalizer_flag'],1)  # the filter is in
         for n in ('open','write','rename','mmap','close'): self.handlers[syms[n+'@GLIBC_2.0']]='mono:'+n
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')
         if not name.startswith('mono:'): return super().hook(u,address,size,unused)
-        self.calls.append((name,)); self.returns(self.flag if name=='mono:mmap' else 3 if name=='mono:open' else 4 if name=='mono:write' else 0)
+        self.calls.append((name,))
+        self.returns(self.flag if name=='mono:mmap' else 3 if name=='mono:open' else u.reg_read(UC_MIPS_REG_A2) if name=='mono:write' else 0)
 
 class FailedMapMachine(MonoMachine):
     def hook(self,u,address,size,unused):

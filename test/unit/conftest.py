@@ -31,8 +31,8 @@ if 'MUTANT_UNDER_TEST' in os.environ:
     threading.stack_size(1 << 20)
 sys.path.insert(0, str(ROOT))
 # keyboards then build: the others import them, or each other in this order, while they load.
-for name in ('keyboards', 'build', 'ipod', 'm1plus_ipod', 'theme', 'art', 'peq', 'm1plus', 'q2remote', 'release', 'release_m1', 'rebase', 'm1plus_rebase', 'langpack',
-             'thirdparty', 'wsl_relay', 'check_app'):
+for name in ('keyboards', 'build', 'ipod', 'm1plus_ipod', 'theme', 'art', 'peq', 'm1plus', 'q2remote', 'thirdparty', 'release', 'release_m1', 'rebase', 'm1plus_rebase', 'langpack',
+             'wsl_relay', 'check_app'):
     sys.modules[name] = importlib.import_module('tools.' + name)
 
 # The compilers a test may run. A mutant changes these tools' commands before they run, and

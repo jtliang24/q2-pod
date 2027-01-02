@@ -380,12 +380,13 @@ def test_the_second_failed_start_sets_the_theme_aside(fw, card, ct):
 
 @pytest.mark.parametrize('pick', [False, True])
 def test_a_theme_turned_off_after_failed_starts_leaves_no_blur_on(fw, card, pick):
-    lines = b'color bg #123456', b'blur on', b'coverflow blur on', b'popup blur on', b'full cover on'
+    lines = b'color bg #123456', b'blur on', b'blur dim 40', b'coverflow blur on', b'popup blur on', b'full cover on'
     theme = theme_file(b'name Slate', b'base compact', *lines) if pick else theme_file(*lines)
     keys = 'POD_BLUR', 'POD_CF_BLUR', 'POD_POPUP_BLUR', 'POD_FULL_COVER'
     card.files.update({PICK if pick else DST: theme, TRY: b'2'})
     start(fw, THEME=INDEX['compact'], **({'THEME_ID': 'slate'} if pick else {}))
     assert TRY not in card.files and [pod_value(fw, k) for k in keys] == [0, 0, 0, 0]
+    assert fw.fn('card_theme_blur_dim', C.c_int)() == -1
 
 
 def test_a_start_that_cant_keep_count_runs_without_the_theme(fw, card, ct):
@@ -682,11 +683,41 @@ def test_a_theme_can_set_the_bar_across_layouts_without_saving_either_bar_choice
 
 
 @pytest.mark.parametrize('line', [b'playing left', b'playing lock', b'playing lock  left', b'playing lock left ',
-                                  b'playing bar', b'playing bar auto', b'playing bar on '])
+                                  b'playing bar', b'playing bar auto', b'playing bar on ',
+                                  b'playing state', b'playing state auto', b'playing state off '])
 def test_a_preset_or_incomplete_lock_leaves_the_layout_alone(fw, card, line):
     card.files[DST] = theme_file(line)
     start(fw, THEME=INDEX['minimal'], NPCENTRED=1)
     assert fw.fn('np_layout', C.c_int)() == 1 and TRY not in card.files
+
+
+@pytest.mark.parametrize('lines, base, want', [
+    ((b'playing state off',), 255, 0),
+    ((b'playing state on',), 0, 255),
+    ((b'playing state off', b'playing state on'), 0, 255),
+    ((b'playing state on', b'playing state off'), 255, 0),
+    ((b'playing state off', b'playing state on '), 255, 0),
+    ((), 255, 255),
+    ((), 0, 0),
+])
+def test_playing_state_overrides_the_themes_art_glyph_opacity(fw, card, lines, base, want):
+    card.files[DST] = theme_file(*lines, nl=b'\r\n')
+    start(fw, THEME=INDEX['modern'])
+    assert fw.fn('card_theme_state_op', C.c_int, C.c_int)(base) == want
+    if lines:
+        assert card.files[TRY] == b'1' and fw.fn('card_theme_on', C.c_int)() == 1
+    else:
+        assert TRY not in card.files and fw.fn('card_theme_on', C.c_int)() == 0
+    del card.files[DST]
+    fw.fn('card_theme_load', None)()
+    assert fw.fn('card_theme_state_op', C.c_int, C.c_int)(base) == base
+
+
+@pytest.mark.parametrize('theme', ['classic-light', 'classic-modern'])
+def test_classic_ignores_playing_state(fw, card, theme):
+    card.files[DST] = theme_file(b'playing state on')
+    start(fw, THEME=INDEX[theme])
+    assert fw.fn('card_theme_state_op', C.c_int, C.c_int)(0) == 0 and TRY not in card.files
 
 
 def test_under_classic_only_the_battery_row_is_the_card_themes(fw, card):
@@ -1582,6 +1613,18 @@ def test_album_header_is_an_independent_compact_option(fw, card, base, line, ena
     assert fw.fn('card_theme_album_header', C.c_int)() == enabled
 
 
+def test_the_play_all_row_under_an_album_heading_lines_up_with_it(fw, world, card):
+    from test_nav_paint import action_view
+    card.files[DST] = theme_file(b'album header')
+    strings(fw)
+    start(fw, THEME=INDEX['compact'])
+    view, (label, play) = action_view(world, 2)
+    world.box(view, 0, 94, 375, 40)  # the album header's height
+    fw.fn('navigation__action_row', None, C.c_void_p)(view)
+    assert world.at(label)[:3] == (30, 0, 280) and world.at(play)[:3] == (0, 0, 300)
+    assert world[label].props['style:normal:font_size'] == 20
+
+
 @pytest.mark.parametrize('base, line, inset', [
     ('compact', b'album art inset', True), ('compact', b'', False),
     ('compact', b'album art inset 4', False), ('classic-light', b'album art inset', False)])
@@ -2095,6 +2138,49 @@ def test_raised_controls_are_opt_in(fw):
     raised = fw.fn('card_theme_raised', C.c_int)
     for line, on in [(b'controls raised', 1), (b'controls raised extra', 0), (b'panel modern', 0)]:
         assert parse(fw, theme_file(line)) and raised() == on
+
+
+@pytest.mark.parametrize('line, want', [
+    (b'blur dim 0', 0), (b'blur dim 35', 35), (b'blur dim 90', 90), (b'blur dim 040', 40),
+    (b'blur dim 91', -1), (b'blur dim -1', -1), (b'blur dim 35 extra', -1), (b'blur dim 35 ', -1),
+    (b'blur dim  35', -1), (b'blur dim 0040', -1), (b'blur dim x', -1), (b'blur dim', -1), (b'blur on', -1),
+    (b'blur dim ', -1), (b'blur dim -0', -1), (b'blur dim +1', -1), (b'blur dim 0\r0', -1),
+])
+def test_blur_dim_takes_zero_to_ninety(fw, line, want):
+    assert parse(fw, theme_file(line)) and fw.fn('card_theme_blur_dim', C.c_int)() == want
+
+
+@pytest.mark.parametrize('lines, dim, on', [
+    ((b'blur on', b'blur dim 40'), 40, 1),
+    ((b'blur dim 40', b'blur on'), 40, 1),
+    ((b'blur dim 40',), 40, 0),
+    ((b'blur dim 0',), 0, 0),
+    ((b'blur on', b'blur dim 40', b'blur off'), 40, 0),
+    ((b'blur on', b'blur dim 0', b'blur dim 40', b'blur dim 91', b'blur dim'), 40, 1),
+])
+def test_blur_dim_is_a_studio_setting_independent_of_the_blur_switch(fw, card, lines, dim, on):
+    card.files[DST] = theme_file(*lines, nl=b'\r\n')
+    start(fw)
+    assert pod_value(fw, 'POD_BLUR') == on
+    assert fw.fn('card_theme_blur_dim', C.c_int)() == dim
+    assert fw.fn('card_theme_on', C.c_int)() == 1 and card.files[TRY] == b'1'
+    del card.files[DST]
+    fw.fn('card_theme_load', None)()
+    assert fw.fn('card_theme_blur_dim', C.c_int)() == -1 and not fw.fn('card_theme_on', C.c_int)()
+
+
+@pytest.mark.parametrize('theme', ['classic-light', 'classic-modern'])
+def test_classic_ignores_blur_dim(fw, card, theme):
+    card.files[DST] = theme_file(b'blur dim 40')
+    start(fw, THEME=INDEX[theme])
+    assert fw.fn('card_theme_blur_dim', C.c_int)() == -1 and TRY not in card.files
+
+
+def test_a_picked_themes_blur_dim_keeps_the_saved_switches(fw, card):
+    card.files[PICK] = theme_file(b'name Slate', b'base compact', b'blur on', b'blur dim 40')
+    start(fw, THEME=INDEX['compact'], THEME_ID='slate', BLUR_4_slate=2)
+    assert not pod_value(fw, 'POD_BLUR') and pod_value(fw, 'POD_CF_BLUR')
+    assert fw.fn('card_theme_blur_dim', C.c_int)() == 40 and fw.fn('card_theme_on', C.c_int)() == 2
 
 
 # A theme's corners line: the selected row's radius and insets under Rounded Corners

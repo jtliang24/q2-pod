@@ -259,7 +259,7 @@ def executed(log, elf):
         if i >= 0: hits[funcs[i][1]] += 1
     return hits
 
-WALK_SECONDS = 330  # the walk's budget after startup, inside the same run
+WALK_SECONDS = 340  # the walk's budget after startup, inside the same run
 
 def tap(x, y): return [f'{x} {y} 200', 'wait 80', f'{x} {y} 0']
 def swipe(x0, y0, x1, y1, steps=10):
@@ -328,7 +328,7 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('preamp_back', CHEVRON, 4, ('not', 'preamp', 'playset')),
         ('advanced_back', CHEVRON, 4, ('as', 'playset')),
         # Let the scrolled list's transient scrollbar fade before the comparison after Crossfade.
-        ('playset_end', (DOWN_LIST + ['wait 800']) * 3 + DOWN_LIST, 6, ('not', 'playset')),
+        ('playset_end', (DOWN_LIST + ['wait 800']) * 3 + DOWN_LIST, 10, ('not', 'playset')),
         ('crossfade', set_row(0), 4, ('not', 'playset_end')),  # the first row at the end, Library & Folders the last
         ('crossfade_slid', tap(230, 197), 4, ('not', 'crossfade')),  # its slider, up the hidden title bar's 50 px
         # Back: the list as before (the rows V2.3 rebuilds, then ours again), Crossfade's row now 11 s.
@@ -338,7 +338,8 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         # Controls' Knob: Navigation. The knob's turns then move System Setting's selection
         # (its outline drawn), and the volume, in the status bar, stays as it was.
         ('knob_home', CHEVRON, 5, ('as', 'settings')),  # Playback Setting closes to Home's Settings list
-        ('knob_sysset', home_row(SYSTEM, loaded=True) + ['wait 2000'] + (UP_LIST + ['wait 800']) * 2, 4, ('as', 'sysset')),
+        # Give the list's scrollbar time to fade after both swipes.
+        ('knob_sysset', home_row(SYSTEM, loaded=True) + ['wait 2000'] + (UP_LIST + ['wait 800']) * 2, 7, ('as', 'sysset')),
         ('display', set_row(2), 4, ('not', 'knob_sysset')),  # Wireless, Network Service, then Display
         # Lock screen: switched on, V2.3's grid shows its pictures, the built-ins drawn, in
         # the payload's scroll view; scrolled to its end, Time show, Clock and About. Switched

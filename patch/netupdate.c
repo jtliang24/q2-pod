@@ -53,9 +53,11 @@ typedef struct {
     char name[32], id[16], repo[80], dir[17], bin[40], latest[32], dropped, game, lang;
     const char *keep;
 } shelf_app;
-extern shelf_app shelf_apps[SH_MAX]; /* global: test/fw reads both by name */
+/* One slot past the page's for Setup to install a language pack before the UI takes its list. */
+#define SH_PACK SH_MAX
+extern shelf_app shelf_apps[SH_MAX + 1]; /* global: test/fw reads both by name */
 extern int shelf_n;
-shelf_app shelf_apps[SH_MAX];
+shelf_app shelf_apps[SH_MAX + 1];
 int shelf_n;
 #define apps shelf_apps
 /* The App Store's Themes tab: themes.list's themes (shelf_themes_read), theme t's row TH_ROW + t,
@@ -461,7 +463,7 @@ static int move(int i, const char *rel, const char *dir, unsigned char *change) 
 
 /* The binary follows its assets. The list and tag are part of the same update. */
 int shelf_place(int i) {
-    if ((unsigned)i >= SH_MAX) return SH_BAD;
+    if ((unsigned)i > SH_PACK || (i == SH_PACK && !apps[i].lang)) return SH_BAD;
     char cmd[256], list[96], files[96], backup[96], old_list[128];
     snprintf(backup, sizeof backup, APP_OLD, apps[i].id);
     if (!card_absent(backup)) return SH_RECOVERY;
@@ -1225,7 +1227,8 @@ void shelf_card_away(void) {
 /* The folder (".<id>") an install or remove is replacing, else 0: addon.c starts no app there. The
  * language pack's job has no app (-1) until its list is in (languages); a theme's has none. */
 const char *shelf_busy(void) {
-    return sh.running && sh.job != JOB_CHECK && (unsigned)sh.app < SH_MAX ? apps[sh.app].dir : 0;
+    if (!sh.running || sh.job == JOB_CHECK || (unsigned)sh.app >= SH_MAX) return 0;
+    return (sh.job == JOB_LANG ? sh.next : apps)[sh.app].dir;
 }
 
 /* Row i's name: app i's, or theme row i's. */
@@ -1507,6 +1510,25 @@ static void icons_fetch(void) {
     free(list);
 }
 
+/* Both a check and Setup's language pack can bring a new list. Keep known releases and a
+ * removal row for each installed app the list dropped, within the offline list's limit. */
+static int keep_installed(int own, int n) {
+    for (int k = 0; k < n; ++k) {
+        int i = sh_find(sh.next[k].id);
+        if (i >= 0 && !sh.next[k].dropped && !strcmp(apps[i].repo, sh.next[k].repo))
+            memcpy(sh.next[k].latest, apps[i].latest, sizeof sh.next[k].latest);
+    }
+    for (int i = 0; i < shelf_n && own < SH_LIST_MAX; ++i) {
+        int listed = 0;
+        for (int k = 0; k < n; ++k) listed |= !strcmp(sh.next[k].id, apps[i].id);
+        if (!listed && sh_tagged(&apps[i]) >= 0) {
+            sh.next[n] = apps[i], sh.next[n].dropped = 1, *sh.next[n++].latest = 0;
+            ++own;
+        }
+    }
+    return n;
+}
+
 /* A check: the list fetched into sh.next with SH_CUSTOM's (custom_sources), kept as SH_LIST without
  * SH_CUSTOM's and with any app it dropped that is still installed (so it can be removed), else the
  * page's own; then the latest releases for apps with an installed tag. A dropped app is never asked
@@ -1518,31 +1540,26 @@ static void icons_fetch(void) {
  * removal. Whether every installed tag was checked: a list that failed is fetched again with the
  * next check. */
 static int check(void) {
-    char text[SH_LIST_MAX * 120 + 8];
+    char text[SH_LIST_MAX * 120 + sizeof "[Languages]\n[Games]\n"];
     unsigned m = 0;
     long code = 0;
     char *list = get(SH_LIST_URL, &code);
     int own, n = custom_sources(list, sh.next, &own), mine = n, fresh = n > 0, ok = 1;
     free(list);
-    if (!n) memcpy(sh.next, apps, sizeof apps), n = shelf_n; /* a bad list never replaces one */
-    for (int k = 0; fresh && k < n; ++k) {
-        int i = sh_find(sh.next[k].id);
-        if (i >= 0 && !sh.next[k].dropped && !strcmp(apps[i].repo, sh.next[k].repo))
-            memcpy(sh.next[k].latest, apps[i].latest, sizeof sh.next[k].latest);
+    if (fresh)
+        n = keep_installed(own, n);
+    else
+        memcpy(sh.next, apps, sizeof sh.next), n = shelf_n; /* a bad list never replaces one */
+    for (int g = 0; fresh && g < 3; ++g) {
+        const char *header = g == 1 ? "[Languages]\n" : g == 2 ? "[Games]\n" : "";
+        for (int k = 0; k < n; ++k) {
+            const shelf_app *a = &sh.next[k];
+            if ((a->game ? 2 : a->lang) != g || (k >= own && k < mine)) continue;
+            m += snprintf(text + m, sizeof text - m, "%s%s%s %s\n", header, a->dropped ? "-" : "",
+                          a->repo, a->name);
+            header = "";
+        }
     }
-    /* The offline copy must fit the same list limit when read back, including removed apps. */
-    for (int i = 0; fresh && i < shelf_n && own + (n - mine) < SH_LIST_MAX; ++i) {
-        int listed = 0;
-        for (int k = 0; k < n; ++k) listed |= !strcmp(sh.next[k].id, apps[i].id);
-        if (!listed && sh_tagged(&apps[i]) >= 0)
-            sh.next[n] = apps[i], sh.next[n].dropped = 1, *sh.next[n++].latest = 0;
-    }
-    for (int g = 0, said = 0; fresh && g < 2; ++g) /* the apps, then [Games] and the games */
-        for (int k = 0; k < n; ++k)
-            if (sh.next[k].game == g && (k < own || k >= mine))
-                m += snprintf(text + m, sizeof text - m, "%s%s%s %s\n",
-                              g && !said++ ? "[Games]\n" : "", sh.next[k].dropped ? "-" : "",
-                              sh.next[k].repo, sh.next[k].name);
     if (fresh) cache_save(SH_LIST, SD_POD "/sources.list", text, m);
     /* then the themes' list, kept as fetched when a line of it is a theme's (a bad list never
      * replaces one), for the UI thread to read at the check's end (th_load) */
@@ -1658,6 +1675,11 @@ static int install(int i) {
         snprintf(bin, sizeof bin, STAGING "/%s/%s", apps[i].id, apps[i].bin);
         if (!regular(bin)) r = SH_BAD;
     }
+    if (!r && i == SH_PACK) {
+        char raw[512];
+        snprintf(path, sizeof path, STAGING "/%s/%s/q2app", apps[i].id, apps[i].dir);
+        if (!state_read(path, raw, sizeof raw) || number(raw, "lang") != 1) r = SH_BAD;
+    }
     if (!r && sh.cancel) r = SH_CANCELLED;
     if (!r && th) { /* its folder whole, as unzip staged it */
         sh.stage = 3;
@@ -1673,9 +1695,8 @@ static int install(int i) {
     return r;
 }
 
-/* Setup's language pack (JOB_LANG): the list fetched and loaded into apps[], where install reads
- * its app, and the list's own entry under [Languages] installed. A user's own lines, past own
- * (custom_sources), never count. */
+/* Install only the list's own [Languages] entry. The Store may be open: install reads a
+ * private slot and the list stays in sh.next until sh_wait joins the worker. */
 static int languages(void) {
     long code = 0;
     char *list = get(SH_LIST_URL, &code);
@@ -1683,8 +1704,12 @@ static int languages(void) {
     free(list);
     while (k < own && !sh.next[k].lang) ++k;
     if (k == own) return n ? SH_MISSING : SH_NET;
-    memcpy(apps, sh.next, sizeof apps), shelf_n = n, sh.app = k;
-    return install(k);
+    if (special_id(sh.next[k].id)) return SH_BAD;
+    sh.n = keep_installed(own, n);
+    apps[SH_PACK] = sh.next[k], sh.app = k;
+    int r = install(SH_PACK);
+    memcpy(sh.next[k].latest, apps[SH_PACK].latest, sizeof sh.next[k].latest);
+    return r;
 }
 
 static void *sh_worker(void *unused) {
@@ -1924,7 +1949,7 @@ static int sh_wait(const void *unused) {
      * under its own click, so the end waits until the press has returned. */
     if (sh.clicks) return 8;
     pthread_join(sh.thread, 0);
-    int job = sh.job, r = sh.result, i = sh.app, manual = sh.manual;
+    int job = sh.job, r = sh.result, i = sh.app, manual = sh.manual, lang = job == JOB_LANG;
     sh.job = 0;
     if (job == JOB_INSTALL && i < TH_ROW && r != SH_CANCELLED) {
         if ((unsigned)i >= SH_MAX)
@@ -1932,12 +1957,20 @@ static int sh_wait(const void *unused) {
         else if (sh.batch[i])
             sh.batch[i] = r ? ALL_FAILED : ALL_UPDATED;
     }
-    /* the language pack's: an install's end, apps[] the list's since (languages), so the rows and
-     * the waiting indexes are made again; Setup builds its Language screen again */
-    if (job == JOB_LANG) job = JOB_INSTALL, sh.rows = -1, sh.waiting = 0, setup_languages();
+    if (job == JOB_CHECK || (lang && !r)) {
+        /* Keep the selection before replacing the lists. The indexes in sh.wait may now
+         * name other apps if the check started during a toast between jobs. */
+        sh_keep();
+        memcpy(apps, sh.next, sizeof sh.next), shelf_n = sh.n, sh.rows = -1, sh.waiting = 0;
+        if (lang)
+            sh.checked = 0;
+        else
+            th_load();
+    }
+    if (lang) job = JOB_INSTALL, setup_languages(r != SH_OK);
     /* a user's install that ended well queues the apps it needs, before the toasts below that a
      * press can run inside and clear it */
-    if (job == JOB_INSTALL && r == SH_OK && !sh.chained && i < TH_ROW) {
+    if (job == JOB_INSTALL && r == SH_OK && !lang && !sh.chained && i < TH_ROW) {
         sh.queued = needs_missing(i, sh.queue);
         snprintf(sh.needer, sizeof sh.needer, "%s", apps[i].name);
     }
@@ -1952,12 +1985,6 @@ static int sh_wait(const void *unused) {
      * start again with the card */
     if (r == SH_OK && (job == JOB_REMOVE || job == JOB_INSTALL) && i < TH_ROW)
         addon_forget(apps[i].dir);
-    if (job == JOB_CHECK) {
-        /* Keep the selection before replacing the lists. The indexes in sh.wait may now
-         * name other apps if the check started during a toast between jobs. */
-        sh_keep();
-        memcpy(apps, sh.next, sizeof apps), shelf_n = sh.n, sh.rows = -1, sh.waiting = 0, th_load();
-    }
     sh_rows();
     if (r == SH_OK && (job == JOB_REMOVE || job == JOB_INSTALL))
         addon_apps_sync(0, 0); /* Library's Apps row or page, if on top */
@@ -2037,6 +2064,7 @@ static int sh_held(void *ctx, event_t *unused) {
 static int sh_click(void *ctx, event_t *event) {
     int r = (int)(long)ctx, i = sh.map[r], armed = sh.armed == r + 1,
         app = i != ROW_CHECK && i != ROW_ALL, k = app ? sh_waits(i) : -1;
+    int can_queue = sh.job != JOB_LANG; /* the pack's new list can change every index */
     ++sh.clicks; /* a count: a held press (sh_held) can run inside another's toast */
     sh.armed = 0;
     if (!sh.job) sh.queued = 0; /* a press of its own: the apps still to install are not wanted */
@@ -2047,12 +2075,13 @@ static int sh_click(void *ctx, event_t *event) {
         toast(tr("Stopped checking for updates"));
     } else if (sh.job == JOB_INSTALL && sh.app == i) {
         if (sh.stage < 3) sh.cancel = 1, sh.queued = 0; /* not once moving */
-    } else if (k >= 0) {                                /* waiting no more */
+    } else if (can_queue && k >= 0) {                   /* waiting no more */
         memmove(sh.wait + k, sh.wait + k + 1, (--sh.waiting - k) * sizeof *sh.wait);
-    } else if (!app && i != ROW_CHECK) {
+    } else if (can_queue && i == ROW_ALL) {
         /* Update All: after the job running, else once Wi-Fi's link is up */
         if (sh.job || need_link(sh_held, (void *)(long)i)) sh_all();
-    } else if (sh.job && app && sh.app != i && sh_state(i) != ST_INSTALLED && sh.waiting < SH_MAX) {
+    } else if (can_queue && sh.job && app && sh.app != i && sh_state(i) != ST_INSTALLED &&
+               sh.waiting < SH_MAX) {
         sh.wait[sh.waiting++] = i; /* its turn when the jobs before it end */
     } else if (sh.job) {
         toast(tr("Wait for the one in progress"));
@@ -2156,13 +2185,24 @@ void shelf_tab(int tab) {
     sh_rows();
 }
 
+static void load_apps(void) {
+    if (shelf_n) return;
+    unsigned n = 0;
+    int own;
+    char *list = read_all(cache_path(SH_LIST, SD_POD "/sources.list"), 1u << 16, &n);
+    shelf_n = custom_sources(list, apps, &own);
+    free(list);
+}
+
 /* Setup's More Languages… (setup.c): with start, the language pack installed (languages) unless a
  * job is running; the job's stage while it runs (into s, 96 bytes), else 0. */
 const char *shelf_languages(int start, char *s) {
     if (start && sh.job)
         toast(tr("Wait for the one in progress"));
-    else if (start)
+    else if (start) {
+        load_apps(); /* Setup may be first to need the previous list's installed apps */
         sh_start(JOB_LANG, -1);
+    }
     return sh.job == JOB_LANG ? sh_stage(s) : 0;
 }
 
@@ -2201,15 +2241,7 @@ static int sh_check(void *ctx, event_t *event) {
 int shelf_open(void *ctx, event_t *event) {
     card_prepare();
     if (sh.page || !(sh.page = page_open("apps_page", sh_closed, page_keyup))) return 0;
-    /* an erase can run from Configuration before it opens; a check and the language pack's job
-     * load the list themselves */
-    if (sh.job != JOB_CHECK && sh.job != JOB_LANG && !shelf_n) {
-        unsigned n = 0;
-        int own;
-        char *list = read_all(cache_path(SH_LIST, SD_POD "/sources.list"), 1u << 16, &n);
-        shelf_n = custom_sources(list, apps, &own);
-        free(list);
-    }
+    if (sh.job != JOB_CHECK && sh.job != JOB_LANG) load_apps();
     if (!shelf_tn) th_load(); /* so no theme's job runs */
     int stale = !sh.job && (!sh.checked || now_ms_on(7) - sh.checked > SH_STALE_MS);
     int online = stale && get_wifisignal() > 0;

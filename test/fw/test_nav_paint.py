@@ -503,7 +503,7 @@ SLDP = b'file:///mnt/mmc/.sldp/1f3a.jpg'
 
 
 @pytest.mark.parametrize('config', [dict(number=MINIMAL), dict(number=MODERN, ROUNDED='1')])
-@pytest.mark.parametrize('name', [SLDP, b'file:///mnt/mmc/.downpic/fd0007.jpg'])
+@pytest.mark.parametrize('name', [SLDP, b'file:///mnt/mmc/.downpic/fd0007.jpg', b'file:///mnt/mmc/.coverflow/plc_017_s.jpg'])
 def test_rounded_art_rounds_stock_s_thumbnails(fw, bitmaps, config, name):
     theme(fw, **config)
     bm = bitmaps(fw, fill(166, 166, WHITE), flags=OPAQUE)
@@ -517,6 +517,13 @@ def test_rounded_art_rounds_stock_s_thumbnails(fw, bitmaps, config, name):
     assert any(0 < a < 255 for a in alpha[0][:r])  # an antialiased step on the arc
     assert all(alpha[y][:r] == sorted(alpha[y][:r]) for y in range(r))  # rising inwards along each row
     assert bm.flags & OPAQUE == 0 and {p[:3] for row in bm.rows() for p in row} == {(255, 255, 255)}
+
+
+def test_round_thumbnails_leave_cover_flows_full_playlist_art_to_the_renderer(fw, bitmaps):
+    theme(fw, MINIMAL)
+    bm = bitmaps(fw, fill(20, 20, WHITE), flags=OPAQUE)
+    image_add(fw, b'file:///mnt/mmc/.coverflow/plc_017.jpg', bm)
+    assert bm.rows() == fill(20, 20, WHITE) and bm.flags == OPAQUE
 
 
 def test_square_art_keeps_the_thumbnails_square(fw, bitmaps):
@@ -958,6 +965,17 @@ def test_pink_s_selection_text_is_near_black(fw, st, world, light, look, key):
     _, row, _ = selection(world, st)
     st('sel_accent', C.c_void_p).value = row
     assert style_color(fw, rgba(0xffffff, 0x80), b'text_color') == rgba(0x171717, 0x80)
+
+
+@pytest.mark.parametrize('light', ['0', '1'])
+def test_moderns_selected_second_line_takes_a_little_of_the_bar_colour(fw, st, world, light):
+    from test_nav_painters import mix
+    theme(fw, MODERN, LIGHT=light, ACCENT=str(CRIMSON))
+    _, row, _ = selection(world, st)
+    st('sel_accent', C.c_void_p).value = row
+    want = mix(0xffffff, ACCENTS[CRIMSON][0], 3, 16)
+    assert style_color(fw, rgba(0xaaaaaa, 0x80), b'text_color') == rgba(want, 0x80)
+    assert style_color(fw, rgba(0xffffff, 0x80), b'text_color') == rgba(0xffffff, 0x80)
 
 
 def test_ivory_s_card_darkens_the_selected_row_s_text(fw, st, world, scheme):
@@ -1535,6 +1553,21 @@ def test_the_brightness_knob_travels_the_track_with_the_value(fw, world):
     assert {v: knobs[v] - knobs[0] for v in knobs} == {v: w * v // 100 for v in knobs}
 
 
+@pytest.mark.parametrize('low, high, value, percent', [
+    (20, 80, 10, 0), (20, 80, 35, 25), (20, 80, 90, 100),
+    (20, 20, 50, 0), (80, 20, 50, 0),
+])
+def test_brightness_clamps_to_the_slider_range_and_rests_at_the_start_without_one(fw, world, low, high, value, percent):
+    theme(fw, CLASSIC)
+    _, _, slider = quick_window(world)
+    expected = scrub(fw, world, slider, percent)
+    world.set(slider, 'min', low)
+    world.set(slider, 'max', high)
+    actual = scrub(fw, world, slider, value)
+    assert actual.art('classic_light_drop_knob') == expected.art('classic_light_drop_knob')
+    assert actual.fills == expected.fills and actual.fill == 0xff123456
+
+
 @pytest.mark.parametrize('value', [5, 6, 50, 100])
 def test_the_brightness_fill_shows_from_where_the_knob_no_longer_covers_it(fw, world, value):
     canvas = quick_scrub(fw, world, value)
@@ -1698,6 +1731,15 @@ def test_a_title_too_long_or_stock_s_null_name(fw, world, st, text, title):
     assert world[label].text == title
 
 
+def test_a_new_page_with_the_same_title_needs_no_bar_repaint(fw, world, st):
+    label = bar_title(fw, world, st)
+    for _ in range(2):
+        win, _ = navbar_page(world, 'Albums')
+        sync(fw, win)
+    assert world[label].text == 'Albums'
+    assert len(fw.calls('widget_set_text_utf8')) == len(world.timers) == 1
+
+
 def test_a_payload_page_s_caption_on_show_titles_the_bar(fw, world, st):
     label = bar_title(fw, world, st)
     win = world.window('games_page')
@@ -1780,6 +1822,11 @@ def test_songs_action_bar_is_found_with_the_title(fw, world, st):
     action = world.add(win, 'view_navbar_allplay')
     sync(fw, win)
     assert st('action_view', C.c_void_p).value == action
+    system_bar(fw, world)
+    world[win].children.remove(action)
+    fresh = world.add(win, 'view_navbar_allplay')
+    bg_canvas(fw, win)
+    assert st('action_view', C.c_void_p).value == fresh
     for gone in world.on(win, EVT_DESTROY):
         gone()
     assert st('action_view', C.c_void_p).value is None  # else the next page's paint draws the freed row
@@ -1819,6 +1866,16 @@ def test_an_action_bar_without_sort_or_play(fw, world, st, n, moved):
     view, _ = action_view(world, n)
     fw.fn('navigation__action_row', None, C.c_void_p)(view)
     assert len(fw.calls('widget_move_resize')) == moved
+
+
+@pytest.mark.parametrize('missing', [0, 1, 2])
+def test_a_partial_refresh_waits_for_the_action_bars_children(fw, world, st, missing):
+    theme(fw, CLASSIC)
+    classic_geom(fw, st)
+    view, _ = action_view(world, 3)
+    fw.mock('widget_get_child', lambda w, i, *_: 0 if w == view and i == missing else world.child(w, i))
+    fw.fn('navigation__action_row', None, C.c_void_p)(view)
+    assert not fw.calls('widget_move_resize')
 
 
 def test_the_action_bar_has_the_rows_lines_under_it(fw, world, st):
@@ -1883,6 +1940,14 @@ def test_a_flat_bar_is_black_or_its_light_half(fw, world, number, light, color):
     bar = system_bar(fw, world)
     canvas = bg_canvas(fw, bar)
     assert canvas.fills[0] == (0, 0, 375, 26, rgba(color)) and canvas.fill == 0xff123456
+
+
+@pytest.mark.parametrize('number', [MINIMAL, MODERN])
+def test_the_dark_rows_of_a_flat_bar_ignore_light_mode(fw, world, number):
+    theme(fw, number, LIGHT='1')
+    canvas = Canvas(fw)
+    fw.fn('dark_bar_rows', None, C.c_void_p, C.c_int, C.c_int)(canvas.p, 5, 13)
+    assert canvas.fills == [(0, 5, 375, 13, rgba(0))]
 
 
 def test_modern_s_light_bar_is_an_ipod_s_grey(fw, world, scheme):

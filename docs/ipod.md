@@ -384,13 +384,13 @@ control or turn the wheel and press Centre. The wheel starts on **EQ** at the to
 clockwise to **Smart Width**, **Dynamics** and **DSE**. With EQ selected, press Centre to switch
 EQ off or on. Hold Centre or touch and hold **EQ** to pick a preset. Do the same on
 **Smart Width** to set the Stereo Width. Tap **DSE** to resume your selection or switch between
-**Studio** and **Spatial**. If **Room** is **Off**, the tile reads **On** while DSE is active.
+**Studio** and **Spatial**. If **Presets** is **Off**, the tile reads **On** while DSE is active.
 Tap it for **Studio**. Switch DSE off in **Playback → DSE**. Press Return or
 Centre + Return, tap × or tap outside to close the panel. It also closes after five idle seconds.
 
 You can also choose a single action. **EQ Presets** opens Simple's preset list. Pick one to apply it and
 return, or press Return to cancel. **Cycle Crossfeed** steps through Off, Low, Medium and High.
-**Toggle Surround** switches the last listening room on or off. A paused effect resumes at its previous
+**Toggle DSE** switches DSE on or off and keeps the selected preset. A paused effect resumes at its previous
 setting on the first press. **Toggle Smart Width** turns it on or off, keeping the
 Stereo Width percentage. **Cycle Dynamics** steps through Off, Low and High. The result appears briefly
 on the current page.

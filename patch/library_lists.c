@@ -241,8 +241,8 @@ static int ids_add(unsigned id) {
  * (ratings.c's rc_row) and looked up among the table's keys (out of memory, the ids so far). */
 static int counted_row(void *ctx, int n, char **v, char **c) {
     if (n != 3 || !v[0] || !v[1]) return 0;
-    unsigned key = listen_path(v[1], v[2] ? atoi(v[2]) : 0);
-    return play_slot(ids.ix, key) == PLAYS_SLOTS ? 0 : ids_add((unsigned)atoi(v[0]));
+    unsigned key = listen_path(v[1], library_number(v[2]));
+    return play_slot(ids.ix, key) == PLAYS_SLOTS ? 0 : ids_add((unsigned)library_number(v[0]));
 }
 static int counted_query(void *unused) {
     return toolsQueryDbTable("/mnt/data/database.db", "select id,fileurl,time from songtable",
@@ -1013,14 +1013,18 @@ int album_view_toggle(void) {
  * deque aside goes when that page closes or another list loads, Playlists' excepted. A load during
  * a scan, or one a failed query touched, is not kept, and a writer's step of library_gen retires
  * any list kept. ponytail: the list aside is held while pages opened over the album's songs are
- * up, as much memory again (internals.md). */
+ * up, as much memory again (internals.md).
+ * Genres (0xf006) lends the showlist to a genre's albums (0xff03) and their songs (0xff12)
+ * the same way. Its rows depend on Split Genres. */
 static struct {
     void *aside;
-    widget_t *page; /* the Albums page the deque aside waits for: its EVT_DESTROY frees it */
+    widget_t *page; /* the page the deque aside waits for: its EVT_DESTROY frees it */
     unsigned gen, n, hash;
-    int order; /* album_order_state */
-    int hires; /* which songs the albums were made from */
+    int cls, order, hires;
 } al __attribute__((section(".scratch")));
+static int list_order(int cls) {
+    return cls == 0xf006 ? pod_value(POD_SPLIT_GENRES) : album_order_state();
+}
 static unsigned albums_hash(void *list) {
     unsigned h = FNV_SEED;
     for (unsigned i = 0, n = deque_size(list); i < n; ++i)
@@ -1033,43 +1037,69 @@ static int albums_gone(void *page, event_t *event) {
     al.aside = 0, al.page = 0;
     return 0;
 }
-int albums_again(int cls) {
+static int kept_list(int cls) {
     if (cls == 0xf00b) return 0; /* Playlists: stock fills p_deque_playlist, not the showlist */
     void **show = &P(p_deque_showlist, 0);
+    int genres = al.cls == 0xf006, detail = cls == (genres ? 0xff03 : 0xff10);
     /* a scan rereads the card's folder markers before its writer moves library_gen */
     int same = al.n && al.gen == library_gen && al.hires == hires_active &&
-               al.order == album_order_state() && !library_scanning();
-    if (al.aside) { /* the Albums list back on show (read below if stale), or gone */
-        if (same && cls == 0xff10) return 0; /* its songs again: it waits on */
-        if (cls == CLASS_ALBUMS)
+               al.order == list_order(al.cls) && !library_scanning();
+    if (al.aside) { /* the parent list back on show (read below if stale), or gone */
+        if (same && (detail || (genres && cls == 0xff12))) return 0;
+        if (cls == al.cls)
             deque_destroy(*show), *show = al.aside;
         else
             deque_destroy(al.aside);
         al.aside = 0;
     }
-    if (!same || (cls != CLASS_ALBUMS && cls != 0xff10) || deque_size(*show) != al.n ||
-        (cls == CLASS_ALBUMS && albums_hash(*show) != al.hash))
+    if (!same || (cls != al.cls && !detail) || deque_size(*show) != al.n ||
+        (cls != 0xff10 && albums_hash(*show) != al.hash))
         return 0;
-    if (cls == 0xff10) { /* the album's songs are to take the shared list: it waits for its page */
-        widget_t *page = widget_lookup(window_manager(), "album_page", 0);
+    if (detail) {
+        widget_t *page =
+            widget_lookup(window_manager(), genres ? "localclass_page" : "album_page", 0);
         if (!page) return 0; /* none to come back to: stock's load frees it */
         if (page != al.page) widget_on(al.page = page, EVT_DESTROY, albums_gone, page);
         al.aside = *show, *show = song_list();
         return 0;
     }
+    return (int)al.n;
+}
+int albums_again(int cls) {
+    int n = kept_list(cls);
+    /* Genres comes back through ringnav_class_front. An explicit reload reads it afresh. */
+    if (!n || cls == 0xf006) return 0;
     /* as stock's load leaves them: the staging deque empty, the page's title its own again */
     deque_clear(P(tools_pdeq_directory, 0));
     music_nagvation_title(albums_by_date ? 0xf009 : hires_active ? 0xf002 : cls);
-    return (int)al.n;
+    return n;
 }
 /* Kept at gen, the generation it was read from: one a writer ran across never matches again. */
-void albums_made(int whole, unsigned gen) {
+void albums_made(int cls, int whole, unsigned gen) {
     void *list = P(p_deque_showlist, 0);
     al.n = whole && !library_scanning() ? deque_size(list) : 0;
     if (al.n) {
-        al.gen = gen, al.hash = albums_hash(list), al.order = album_order_state();
+        al.cls = cls, al.gen = gen, al.hash = albums_hash(list), al.order = list_order(cls);
         al.hires = hires_active;
     }
+}
+
+/* Stock stops the class page's 500 ms refresh timer only when the opening slide ends.
+ * Until then a refresh would bind its rows from the genre's albums, even one past their end. */
+extern int stock_class_row_trampoline(void *ctx, unsigned index, widget_t *row);
+int ringnav_class_row(void *ctx, unsigned index, widget_t *row) {
+    if (I(g_class_type, 0) == 0xff03 || (al.cls == 0xf006 && al.aside)) return 0;
+    if (index >= deque_size(P(p_deque_showlist, 0))) return 0;
+    return stock_class_row_trampoline(ctx, index, row);
+}
+
+/* Put Genres back before stock compares the classes (0x4b311c). It then refreshes the live
+ * table in place, keeping its scroll and selection instead of rebuilding it after the slide. */
+extern int stock_class_front_trampoline(widget_t *win, event_t *event);
+int ringnav_class_front(widget_t *win, event_t *event) {
+    if (al.cls == 0xf006 && al.aside && al.page == win && kept_list(0xf006))
+        I(g_class_type, 0) = 0xf006;
+    return stock_class_front_trampoline(win, event);
 }
 
 #if !M1PLUS /* Search's kept results await the V2.3 hooks. */

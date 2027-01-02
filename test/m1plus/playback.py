@@ -1699,6 +1699,9 @@ class PickMachine(ChangeMachine):
         return [e for e in self.seen if e!='resume_held']
     def picked(self,**kw): return self.at_site(self.PAGE,**kw)
 START,GO=['stock_start'],['go_back','stock_start']
+
+print("NOT PORTED: 2.1.6 Play All's action bar: V2.3 has its own Play All in the album list")
+
 for site in (PickMachine.PAGE,PickMachine.SYNC):
     m=PickMachine(); assert m.at_site(site)==[] and m.at_site(site)==[]  # the same row, twice, without asking or arming
 # Album pages stay on their page after a start: refused, they open Now Playing, class 0xff as on_backplay_click.

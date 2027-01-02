@@ -4,7 +4,7 @@
  * as setup.c's do with none open, and System settings has no Tips row. */
 #include "navigation.h"
 
-void setup_languages(void) {}
-void setup_restart(void) {}
+void setup_languages(int failed) {}
+int setup_restart(int language) { return 1; }
 void setup_tips(void) {}
 void setup_poll(void) {}
