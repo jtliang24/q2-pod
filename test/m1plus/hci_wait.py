@@ -19,7 +19,7 @@ import collections, pathlib, shutil, struct, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
 from build import fileoff, jal, sha, symbols
-from mips import machine, read, word
+from mips import machine, read, stub_calls, word
 from m1plus import M1PLUS_PLAYER_SHA, PLAYER_PROFILE as P
 from unicorn import UC_HOOK_CODE, UC_HOOK_INTR
 from unicorn.mips_const import *
@@ -116,6 +116,102 @@ def hooks():
         got = tap(**kw)
         check(got == want, f'{what}: {got}')
 
+
+    # The player's network read, through its single-socket select and reconnect loop.
+    # A timeout clears the descriptor set and uses up the time slice. Sample and clear the heartbeat like the command thread.
+    def stream(late, command=0, preload=False, header=False, fd=37, pending=0):
+        u, _ = machine_with()
+        s, ctrl, beat = DONE + 0x2000, DONE + 0x3000, 0xb12068
+        if pending: word(u, pending, 1)
+        for off, value in ((0x14, fd), (0x18, 2), (0x30, 4096), (0x40, 8192), (0x60, ctrl)):
+            word(u, s + off, value)
+        word(u, ctrl + 4, 1), word(u, ctrl + 0x20, 0x4c282c)
+        waits = pulses = retries = 0
+        def answer(pc, a, b, c, d, t):
+            nonlocal waits, pulses, retries
+            if pc == ps['hci_id']:
+                return 2 if preload and a == 4222 else 1
+            if pc == ps['peq_lib_select']:
+                assert (a, c, d, read(u, t), read(u, t + 4)) == (fd + 1, 0, 0, 1, 0)
+                assert u.mem_read(b, 128) == (1 << fd).to_bytes(128, 'little')
+                if waits == late: return 1
+                waits += 1
+                word(u, b + 4 * (fd // 32), 0)
+                word(u, t, 0)
+                if command: word(u, command, 1)
+            elif pc in (0xadca70, 0xadc8e0):  # stock heartbeat's mutex lock and unlock
+                assert a == 0xb11fb4 and read(u, beat) == (pc == 0xadc8e0)
+                if pc == 0xadc8e0:
+                    word(u, beat, 0)
+                    pulses += 1
+            elif pc in (0xadcef0, ps['peq_lib_recv']):
+                assert a == fd and waits == late and d == 0
+                return 128
+            elif pc == 0x4a5ef8:
+                retries += 1
+                word(u, NEXT, 1)  # Next during a failed reconnect stops another retry
+            else:
+                assert pc in (0xadce80, ps['peq_lib_memset']) and b == 0 and c == 128
+                u.mem_write(a, bytes(c))
+            return 0
+        stub_calls(u, (0xadce80, 0xadcef0, 0x4a5ef8, 0xadca70, 0xadc8e0, ps['hci_id'], ps['peq_lib_memset'],
+                       ps['peq_lib_select'], ps['peq_lib_recv']), answer, nargs=5)
+        u.reg_write(UC_MIPS_REG_SP, STACK), u.reg_write(UC_MIPS_REG_RA, DONE)
+        if header:
+            u.reg_write(UC_MIPS_REG_S1, fd)
+            start, end = 0x4c2344, 0x4c2358
+        else:
+            u.reg_write(UC_MIPS_REG_A0, s), u.reg_write(UC_MIPS_REG_A1, DONE + 0x4000)
+            u.reg_write(UC_MIPS_REG_A2, 4096)
+            start, end = 0x4a6014, DONE
+        u.emu_start(start, end, count=20000)
+        assert u.reg_read(UC_MIPS_REG_PC) == end
+        return waits, pulses, retries, u.reg_read(UC_MIPS_REG_V0)
+
+    assert stream(0) == (0, 1, 0, 128)  # short reads with no full second of waiting
+    assert stream(8) == (8, 9, 0, 128)
+    assert stream(8, P['seek_pending']) == (8, 9, 0, 128)  # another seek still needs this stream
+    assert stream(8, NEXT, preload=True) == (8, 0, 0, 128)
+    # The final one-second slice still accepts data. Check both sides of a word boundary and the last socket.
+    assert stream(9, fd=31) == (9, 10, 0, 128)
+    assert stream(10, fd=32) == (10, 10, 1, 0)
+    assert stream(5, header=True, fd=1023) == (5, 6, 0, 128)
+    assert stream(6, header=True, fd=0) == (6, 6, 0, 0xffffffff)
+    assert stream(11) == (10, 10, 1, 0)
+    assert stream(11, MPCTX + 0x14) == (10, 10, 0, 0)  # stock stop_play prevents a retry
+    assert stream(5, header=True) == (5, 6, 0, 128)
+    assert stream(5, P['seek_pending'], header=True) == (5, 6, 0, 128)
+    assert stream(5, STOP, preload=True, header=True) == (5, 0, 0, 128)
+    assert stream(7, header=True) == (6, 6, 0, 0xffffffff)
+    for kind in (0, 2):
+        u, _ = machine_with()
+        word(u, NEXT, 1)
+        stub_calls(u, (ps['hci_id'],), lambda *args: 1)
+        call(u, 'hci_stream_end', kind)
+        assert u.reg_read(UC_MIPS_REG_V0) == (kind == 2)  # only network retries heed Next
+    for cmd in (NEXT, STOP):  # Next, Stop
+        assert stream(8, pending=cmd) == (0, 0, 0, 0)
+        assert stream(5, header=True, pending=cmd) == (0, 0, 0, 0xffffffff)
+        assert stream(1, preload=True, pending=cmd) == (1, 0, 0, 128)
+        assert stream(8, cmd) == (1, 1, 0, 0)
+        assert stream(5, cmd, header=True) == (1, 1, 0, 0xffffffff)
+
+    # An interrupted FLAC seek has no packet. Run stock's ds_get_packet and the probe
+    # through its bad-header exit, or up to the frame parser for both valid sync words.
+    for data, sync in ((None, None), (b'', None), (b'\xff', None), (b'\xff\xf8ab', 0), (b'\xff\xfa\xff\xf9ab', 2)):
+        u, _ = machine_with()
+        ds, buf = DONE + 0x2000, DONE + 0x3000
+        if data:
+            word(u, ds + 4, len(data)), word(u, ds + 8, buf)
+            u.mem_write(buf, data)
+        stub_calls(u, (0x48515c,), lambda *args: int(data is not None))  # failed refill or empty packet
+        u.reg_write(UC_MIPS_REG_SP, STACK), u.reg_write(UC_MIPS_REG_RA, DONE)
+        u.reg_write(UC_MIPS_REG_A0, ds)
+        end = 0x48c2ac if sync is None else 0x48c23c
+        u.emu_start(0x48c1ac, end, count=200)
+        assert u.reg_read(UC_MIPS_REG_PC) == end
+        if sync is None: assert u.reg_read(UC_MIPS_REG_V0) == 0x880000  # base of -1.0f
+        else: assert u.reg_read(UC_MIPS_REG_A0) == buf + sync
 
 class Counted(hci_emu.Emu):
     """hci_emu's player, with every blocking call each thread makes recorded: (virtual ns, tid, why)."""

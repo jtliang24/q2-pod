@@ -731,13 +731,13 @@ def shared_checks(directory, manifest, stock, demo, read):
     daemon = read('stock.squashfs', BLUETOOTHD)  # a connection the other side opens: 30 s to 1 s
     assert read('rootfs.squashfs', BLUETOOTHD) == bare(daemon.replace(*BT_GRACE), BLUETOOTHD) != bare(daemon, BLUETOOTHD)
     # bluealsa: the A2DP Sink default, DROP jumps, silence sites and one appended LOAD payload.
-    from build import BT_AAC_SEQUENCE, BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, BT_SINK_DEFAULT, patch_bluealsa, segments
+    from build import BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, BT_SUSPEND_SITES, BT_SINK_DEFAULT, patch_bluealsa, segments
     old, new = read('stock.squashfs', BLUEALSA), read('rootfs.squashfs', BLUEALSA)
     # PT_NOTE's header on: the payload's two LOADs, the headers between moved up one
     header = next(o for o, p in segments(old) if p[0] == 4)
     allowed = set(range(header, segments(old)[-1][0]+32))
-    for address, size in ((BT_DROP, 8), (BT_DROP_HANDLER, 8), (BT_SINK_DEFAULT[0], 4), (BT_AAC_SEQUENCE[0], 4),
-                          *((a, 4) for a, *_ in BT_SILENCE_SITES)):
+    for address, size in ((BT_DROP, 8), (BT_DROP_HANDLER, 8), (BT_SINK_DEFAULT[0], 4),
+                          *((a, 4) for a, *_ in BT_SILENCE_SITES + BT_SUSPEND_SITES)):
         off = fileoff(old, address)
         allowed.update(range(off, off+size))
     plain = bare(old, BLUEALSA)
@@ -782,17 +782,21 @@ def shared_checks(directory, manifest, stock, demo, read):
         # or the word peq.py writes (PLAYER_PROFILE's probe_stop .. seek_words, mp3_alloc .. mov_edits, pause_wait .. idle_wait,
         # dac_release, usb_buffer, mixer_volume, mixer_words, volume_float, pcm16, pcm16_scale)
         ps = symbols(directory/'peq'/'peq.elf')
+        assert {'__stack_chk_guard', '__stack_chk_fail', 'guarded_main'} <= set(ps)
+        assert '__stack_chk_fail' in run('readelf', '-sW', directory/'peq/peq_player.c.o')
         hooks = [(a, j(ps[n])) for a, _, n in (*profile['probe_stop'], profile['stop_fill'], *profile['preload_close'],
-                                               profile['preload_publish'], profile['flac_gate'], profile['seek_nosync'])]
+                                               profile['preload_publish'], profile['flac_gate'], profile['seek_nosync'], profile['seek_packet'])]
         hooks += [(a, jal(ps[n])) for a, _, n in (*profile['stop_sites'], *profile['stop_stores'], profile['forced_eof'], profile['exit_hold'],
                                                  profile['preload_failed'], profile['cold_clear'], profile['preload_spawn'], profile['preload_taken'],
                                                  profile['mp3_alloc'], profile['mp3_filter'], profile['mp3_read'],
-                                                 profile['pause_wait'], profile['cmd_done'], profile['idle_wait'],
+                                                 *profile['stream_hooks'], profile['pause_wait'], profile['cmd_done'], profile['idle_wait'],
                                                  *profile['dac_release'], profile['mixer_volume'], profile['pcm16'])]
-        hooks += [(a, w) for a, _, w in (*profile['stop_nops'], *profile['preload_fail_stores'], *profile['seek_words'],
+        hooks += [(a, w) for a, _, w in (*profile['stop_nops'], *profile['preload_fail_stores'], *profile['seek_words'], *profile['stream_words'],
                                          profile['lavf_priv'], profile['mov_edits'], *profile['usb_buffer'], *profile['mixer_words'],
                                          profile['volume_float'], profile['pcm16_scale'])]
-        assert len({a for a, _ in hooks}) == len(hooks) == 55
+        hooks += [(peq.MAIN_HI[0], 0x3c040000 | ps['guarded_main'] + 0x8000 >> 16),
+                  (peq.MAIN_LO[0], 0x24840000 | ps['guarded_main'] & 0xffff)]
+        assert len({a for a, _ in hooks}) == len(hooks) == 63
         assert [struct.unpack_from('<I', new, fileoff(old, a))[0] for a, _ in hooks] == [w for _, w in hooks]
         # the MP3 trim's fill and close slots, in the audio demuxer's descriptor (rodata, outside .text)
         assert [struct.unpack_from('<I', new, fileoff(old, a))[0] for a, _, _ in (profile['mp3_fill'], profile['mp3_close'])] == \
@@ -874,9 +878,15 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc,
                         M1PLUS_UNPORTED_SOURCES, M1PLUS_NAV_STANDINS, m1_q2cgi, web_page,
                         CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, DMR, DLNA_COVER_DEMO, DLNA_COVER_DMR, dlna_cover_address, S12USBCHARGE, HIFI_ACCOUNT, TIDAL_HTTP_M1PLUS, M1PLUS_QUOTE_SIZES, M1PLUS_RECORD_SORTS)
-    from build import PIXEL_LEAVES
+    from build import PIXEL_LEAVES, THTTPD_CONF, THTTPD_HOOK
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
+    from build import GUARDED
+    from peq import UI_SOURCES
+    assert {'__stack_chk_guard', '__stack_chk_fail', 'guarded_main', 'stock_main_trampoline'} <= set(ps)
+    for name in GUARDED - M1PLUS_UNPORTED_SOURCES:
+        obj = name + '.o' if name in UI_SOURCES else name[:-2] + '.o'
+        assert '__stack_chk_fail' in run('readelf', '-sW', directory/obj), name
     # The local page uses the V2.3 painters, and the source page uses the shared host.
     assert '#if M1PLUS\n#include "m1plus_np_view.c"\n#else\n' in (ROOT/'patch/now_playing.c').read_text()
     view_c = (ROOT/'patch/m1plus_np_view.c').read_text()
@@ -1145,7 +1155,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert [table[k] for k in ('playset', 'pset_bootvol', 'pset_covermode', 'pset_filter', 'pset_memplay')] == [
         'Playback', 'Default Volume', 'Enlarged Album Art', 'Digital Filters', 'Memory Playback']
     assert {k for k, v in after if CJK.search(v)} == {'lan_japanese', 'lan_simplified', 'lan_traditional'}
-    assert set(manifest['changed_assets']) == {TAG_C, TAGLIB, DMR, FONT, BLUEALSA_APLAY, DEFAULT_CONFIG, strings, *WEB, *CGIS} | {
+    assert read('rootfs.squashfs', THTTPD_CONF) == read('stock.squashfs', THTTPD_CONF).replace(*THTTPD_HOOK)
+    assert set(manifest['changed_assets']) == {TAG_C, TAGLIB, DMR, FONT, BLUEALSA_APLAY, DEFAULT_CONFIG, strings, THTTPD_CONF, *WEB, *CGIS} | {
         raw_ui + p for p in {*m1plus_ipod.REWRITES, *changed_ui, *set(M1_PAGES) - chinese}} | {
         raw_styles + p for p in M1_AUDIT['styles']} | {
         'release/assets/default/raw/images/xx/' + p for p in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']}}
@@ -2659,7 +2670,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_ORIGINAL)  # Centred 1.x (upstream 8a4f0b06)
     replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, TAGLIB, DMR, FONT, DEFAULT_CONFIG, *WEB, *CGIS,
-                SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP} | {
+                SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP, THTTPD_CONF} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
                                                                       *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]} | {
         raw_ui + p for p in {*changed_ui, *set(M1_PAGES) - chinese}} | {'release/assets/default/raw/strings/en_US.bin'}  # english_ui's pages, relabel's labels
@@ -2676,6 +2687,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                     path = os.path.join(root, name)
                     files[os.path.relpath(path, f'{tmp}/{image}')] = path
         old, new = trees['stock.squashfs'], trees['rootfs.squashfs']
+        # An unprivileged extraction can clear setuid. Read the modes in the images.
+        for image, mode in (('stock.squashfs', '-rwsr-xr-x'), ('rootfs.squashfs', '-rwxr-xr-x')):
+            listing = run('unsquashfs', '-lls', directory/image, 'bin/busybox')
+            assert [line.split()[0] for line in listing.splitlines() if line.endswith(' squashfs-root/bin/busybox')] == [mode]
         # No V2.3 page holds a slide_menu (V1.32's Home and settings menus did): the payload's
         # Coverflow and photo viewer are the M1's only ones, so the Q2's next and previous on other
         # slide menus have nothing to act on (test/m1plus/patch.py, Q2 only).
