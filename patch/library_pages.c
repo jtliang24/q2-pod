@@ -631,7 +631,7 @@ int ringnav_localclass(int cls) {
     if (cls == CLASS_ALBUMS && albums_by_date) music_nagvation_title(0xf009);
     if (cls == CLASS_ALBUMS) album_sort(list, n);
     library_music = saved;
-    if (cls == CLASS_ALBUMS || cls == 0xf006)
+    if (cls == CLASS_ALBUMS || (!M1PLUS && cls == 0xf006)) /* V2.3 has no Split Genres setting */
         albums_made(cls, n > 0 && failed == library_failed, gen);
     if (n <= 0) { /* say so, not a black page; once the page that loads it is up */
         lp.empty_kind = cls - CLASS_ALBUMS;

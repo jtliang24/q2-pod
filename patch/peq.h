@@ -1455,6 +1455,9 @@ static inline const char *smart_width_name(int mode) {
 }
 static inline const char *dynamics_name(int level) {
     if (level == DYNAMICS_AUTO) return tr("Auto");
+#if M1PLUS /* The Channels page can open before stock has supplied a locale. */
+    if (level) return tr(level == 1 ? "Low" : "High");
+#endif
     return level ? tr_key(level == 1 ? "gain_low" : "gain_high") : tr("Off");
 }
 /* Off, Auto, Low, High. Preserve the original numeric IDs.

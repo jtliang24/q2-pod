@@ -27762,8 +27762,8 @@ class LevelMachine(QueueMachine):
         if not name.startswith('lv:'): return super().hook(u,address,size,unused)
         ret=0
         if name=='lv:open': self.opened_at=self.text(a); ret=3
-        elif name=='lv:write': ret=4
-        elif name=='lv:mmap': ret=self.alloc(4); self.shared[self.opened_at]=ret; self.word(ret,0)
+        elif name=='lv:write': ret=u.reg_read(UC_MIPS_REG_A2)
+        elif name=='lv:mmap': ret=self.alloc(u.reg_read(UC_MIPS_REG_A1)); self.shared[self.opened_at]=ret; self.word(ret,0)
         elif name=='lv:rename': self.shared[self.text(u.reg_read(REGS[1]))]=self.shared.pop(self.text(a))
         elif name=='lv:access': ret=0 if self.text(a) in (*self.shared,'/mnt/data/config.ini') else -1
         elif name=='lv:way': ret=self.way

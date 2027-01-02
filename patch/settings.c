@@ -1082,6 +1082,9 @@ int pod_click(void *ctx, event_t *event) {
     if (i == POD_WIDTH_MODE) {
         mix_edit edit = { .smart = (width_mode + 1) % SMART_MODES + 1 };
         if (!headphones(st.crossfeed, surround, -1, edit)) goto refused;
+#if M1PLUS
+        goto shown;
+#endif
         return 0;
     }
     if (i == POD_CROSSFEED || i == POD_SURROUND || i == POD_DYNAMICS || i == POD_ROOM) {
