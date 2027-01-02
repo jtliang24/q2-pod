@@ -158,9 +158,23 @@ def unmuted():
 
 def put(p, name, value):
     (p.e.tmp/name).write_bytes(struct.pack('<i', value))
-def live(p, symbol, value):
-    """A mapped file's word, changed while the player runs: the runner maps a copy."""
-    p.e.w32(p.e.r32(h.ps[symbol]), value & 0xffffffff)
+class SettingsEmu(h.KernelEmu):
+    """The player maps a copy of each file. Follow its mappings across filter instances."""
+    def __init__(self, *args, **kwargs):
+        self.settings = {}
+        super().__init__(*args, **kwargs)
+
+    def _mmap(self, addr, length, prot, flags, fd, off):
+        mapped = super()._mmap(addr, length, prot, flags, fd, off)
+        path = self.fds.get(fd, {}).get('path')
+        if path in (b'/tmp/q2mono', b'/tmp/q2swap'):
+            self.settings[path] = mapped
+        return mapped
+
+
+h.KernelEmu = SettingsEmu
+
+
 def eq_on(p, *bands):
     """An EQ preset of these (Hz, dB), or a flat one, in the chain; again for a live change."""
     rows = [(1, 0, f, g, 0.7) for f, g in bands]
@@ -187,7 +201,10 @@ def off_gapless(p):
     eq_on(p, (60, 6)); p.preloaded('n1.flac', 'n2.flac'); p.run(1.5)
 def off_mono_swap(p):
     eq_on(p, (60, 6)); put(p, 'tmp_q2mono', 1); put(p, 'tmp_q2swap', 1); p.song('n2.flac')
-    for mono, swap in (2, 1), (3, 0), (0, 1), (0, 0): p.run(0.5); live(p, 'play.mono', mono); live(p, 'play.swap', swap)
+    for mono, swap in (2, 1), (3, 0), (0, 1), (0, 0):
+        p.run(0.5)
+        p.e.w32(p.e.settings[b'/tmp/q2mono'], mono)
+        p.e.w32(p.e.settings[b'/tmp/q2swap'], swap)
     p.run(1.5)
 def off_seek(p):
     eq_on(p, (60, 6)); p.song('n20.flac'); p.run(1)
