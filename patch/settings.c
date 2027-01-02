@@ -491,7 +491,7 @@ int pod_choices(unsigned i) {
     if (i == POD_STANDBY) return sizeof standby_next;
     if (i == POD_LOCKSLIDER) return sizeof style_next;
     if (i == POD_CROSSFEED) return 4;
-    if (i == POD_WIDTH) return WIDTH_BY_ROOM + 1;
+    if (i == POD_WIDTH) return WIDTH_BY_ROOM + !M1PLUS; /* V2.3 has no room-dependent width */
     if (i == POD_WIDTH_MODE) return SMART_MODES;
     if (i == POD_SURROUND) return 3;
     if (i == POD_CONTRAST) return SPECTRAL_MODES;
