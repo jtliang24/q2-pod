@@ -1,6 +1,6 @@
 # M1 Plus: unported features
 
-The upstream Q2 Pod features still unported or awaiting validation through the 2.1.4 sync, against the M1's stock V2.3.
+The upstream Q2 Pod features still unported or awaiting validation through the 2.1.6 sync, against the M1's stock V2.3.
 Each row has a status:
 
 - **Planned:** to be ported. Most have a known way in on M1 stock, or a check to make first. The Status column's addresses
@@ -133,7 +133,7 @@ to its [progress](m1plus-progress.md) section.
 | V1.39 CUE and suffix speedups | 2.0.8 | `CUE_MATCHES` (`fb77da54`), `LISTING_SUFFIXES` (`3a625385`), `SCAN_STRINGS` (`f75e3e5c`) | Unplanned: as the file listing's above. The release's sorted row references (`c8e3bfd9`) and queue tables (`83ea585f`) are shared code, which the M1 already runs |
 | The Wi-Fi chip off with Wi-Fi and Bluetooth off, the card reader's removal and the headphone clock wait | 2.0.8 | `Q2WLAN`, `patch_msc_remove`, `cs43131_shutdown` (`a89c421a`, `a40be55e`) | Unplanned. The M1's card reader module (`soc_msc.ko`), `rtl8733bs.sh` and `cmd_gpio` are the Q2's, byte for byte. Its Wi-Fi module (`rtl8733bs.ko`) is an older one, and whether it survives the unbind and rebind that `q2wlan` does needs a trial on a device. The headphone clock wait is for the Q2's `soc_aic.ko`; the M1's differs |
 | Typing in a text field from a card app's keyboard | 2.0.9 | `typing.c`, `q2app`'s `typing=1`, caps word `typing` (`5080e611`) | Ported; device check pending. To check: with Devices' page open and a keyboard paired to it, letters, Backspace and Enter in a search box and in the Wi-Fi password box, and Esc and the arrows |
-| Stereo Width, Smart Width and Dynamics, with their rows in Channels (a saved EQ preset's are above) | 2.0.8, 2.1.0, 2.1.2 | `stereo.c`, `peq_player.c`, `POD_WIDTH`, `POD_WIDTH_MODE`, `POD_DYNAMICS`, `settings_backup.c`'s `LAYOUT_DSP` | Ported; one listener heard nothing wrong, [feedback welcome](#untested-on-a-device-feedback-welcome) from a trained ear: each heard on the jacks, Bluetooth and the USB DAC, the width's slider by knob and touch while a song plays |
+| Stereo Width, Smart Width and Dynamics, with their rows in Channels (a saved EQ preset's are above) | 2.0.8, 2.1.0, 2.1.2, 2.1.6 | `stereo.c`, `peq_player.c`, `POD_WIDTH`, `POD_WIDTH_MODE`, `POD_DYNAMICS`, `settings_backup.c`'s `LAYOUT_DSP` | Ported. Smart Width and Dynamics gained Auto in 2.1.6. One listener heard nothing wrong, [feedback welcome](#untested-on-a-device-feedback-welcome) from a trained ear: each heard on the jacks, Bluetooth and the USB DAC, the width's slider by knob and touch while a song plays |
 | The DSP Panel | 2.1.0 | `sound_panel.c`, `peq_ui.c` `sound_eq_toggle` | Planned. With Shortcut Gesture and Realistic Surround. `m1plus_sound_panel.c` stands in for it |
 | Joining WPA3-only Wi-Fi networks | 2.1.0 | `tools/thirdparty.py` `WPA_WPA3` | Ported; [feedback welcome](#untested-on-a-device-feedback-welcome) from a WPA3-only network. V2.3's app has V1.39's security names, and its older driver (5.14 to the Q2's 5.15) has the same external SAE path |
 | Sleep Timer's list of durations, with Custom and the last one remembered | 2.1.1 | `sleep_row.c`, `POD` key `SLEEPMIN` (`e52f7304`) | Planned. The M1's Sleep Timer is V2.3's page with its switch and two fields (`m1plus_nav_settime.c`) |
@@ -146,6 +146,10 @@ to its [progress](m1plus-progress.md) section.
 | Show Action Covers | 2.1.2 | `POD_CF_CARDS` (`1dd04e0e`) | Planned. Display's Cover Flow rows are the M1's own page (`m1plus_nav_display.c`). The shared code reads `CFCARDS`, so only the row is missing |
 | A card app reading and changing the stereo effects | 2.1.2 | `addon_eq.c` `dsp_request`, caps word `dsp` (`3d4820aa`) | Planned. With the stereo effects. The M1's caps leave the word out and its `.eq` file answers `dsp` as a bad line |
 | Smooth Crossfade | 2.1.3 | `POD_XFADE_SMOOTH`, `show_smooth_crossfade`, `peq_player.c`'s `XF_SMOOTH` | Planned. The M1's player has the curve with the shared code. Its key isn't read or backed up, and the row under Crossfade is missing: Playback's page is the M1's own (`m1plus_nav_audioset.c`) |
+| Play All in the album and Songs action bars | 2.1.6 | `play_all.c`, `ALBUM_PLAY_ALL`, `SONGS_PLAY_ALL` | V2.3's album list has its own Play All. The Q2's action bar and its wheel selection need separate controls on the M1 |
+| Wheel Typing's visual caret | 2.1.6 | `bidi_text.c` and `edit_caret_width` | V2.3 measures the caret inline. Its T9 keyboard keeps stock's caret placement |
+| Split Genres and the return from a genre's albums | 1.9.9, 2.1.6 | `tag_split.c`, `ringnav_class_row`, `ringnav_class_front` | Planned with the genre album list. V2.3 keeps its native loader until the Split Genres setting and the two hooks are in place |
+| At a Glance's Glass slider | 2.1.6 | `lock_glass.c`, `GLANCE_GLASS` | The M1's lock settings use V2.3's picture and clock pages. The glass painter reads the Q2's 375 × 320 framebuffer |
 
 Ported since, and passed on the device:
 - Network Update, with its update notice, SHA-256 checks and resumable downloads, and the App Store's SHA-256 check of

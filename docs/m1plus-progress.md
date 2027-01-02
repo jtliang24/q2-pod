@@ -9161,3 +9161,37 @@ Home's list and cards use the pack's words for Now Playing and Folder (`c87b1395
 On link loss (`8f4491da8`), `ringnav_dmr_poll` stops an active or paused DLNA stream once after stock clears the receiver flag. A retry of the
 worker's start only retries the join. The scan ring's caption has its own key, `scaning_finish`. The pack translates the count below it with
 `scan_updatefinish`.
+## Upstream 2.1.6 sync
+
+The merge in `8e3192bd8` takes upstream's changes to Home, the library lists, navigation, Now Playing's bar,
+the player, EQ and settings, with the M1 branches restored. The build keeps the V2.3 tables and the M1
+handoff. The fork keeps its README. The Q2 tests take upstream's App Store rows, Now Playing, EQ and unit
+fixtures. The M1 suites use V2.3's own pages and stock words.
+
+- `321033075` sets the stack guards at demo and hciplayer entry. It checks the network stream's waits and
+  FLAC seek packets at V2.3's sites. Closing Wi-Fi transfer ends its uploads. The image limits thttpd to
+  16 CGI requests at a time, sends its log to /dev/null and drops BusyBox's setuid bit.
+- `47f253f5f` checks the guards, the player hooks, the BusyBox mode in the image, and the new Channels values.
+  `30fc8ecc6` checks that mode in the third-party suite too.
+- `7d3fc8718` keeps Genres on V2.3's loader. The new cache reads Split Genres, which has no setting on the M1.
+  Channels restarts the Smart Width marquee and translates Low and High before the stock locale is available.
+  `9c823a754` keeps the 21 existing width choices. The Q2's extra value selects a room's width.
+- Smart Width cycles Off, On and Auto. Dynamics cycles Off, Auto, Low and High. Both use their existing backup
+  slots. Setup, the DSP panel and the room convolver still use the M1 stand-ins. The Q2 action bar, visual caret
+  and Genres return hooks are listed in [unported features](m1plus-unported.md).
+
+Scratch moves to `0xc30000`. V0RCm's 1,157,260-byte payload leaves 87,924 bytes below it. The rootfs leaves
+167,936 bytes over the reserve. The function comparison with V0R2m shows 663 changed, 54 added and two removed
+of 3,287 functions. The list is in `work/sync/216-final-gates/fndiff.txt`.
+
+**Gates.** V0RCm (`work/sync/216-final/update.bin`, SHA-256 `ecc28fe7df508b04716b35921cbed7c9cb232723cccfa2686ffe135e66ce51ff`)
+passed the M1 gates, with the effects-off case rerun separately after the mapping fix. The Q2's `update.tar` matches 2.1.6 byte for byte (`3be7f137411c`). The comparison ran 25 suites,
+with the same three failures on both trees. The host lacks libmad's pkg-config entry, the remote check raises an assertion
+and the player's seam suite reports four failures. The PEQ room test passed alone and on the comparison rerun.
+
+The audio suite follows each player's Mono and Swap mappings (`ac1e165e8`). The boot walk allows the settings scrollbars
+to fade before comparing pages (`32eb2e7fb`). The MIPS suite takes the Charades row, Dynamics' extra Auto step and
+the language font's free-space check (`ec4bdea6d`).
+
+The structural device pass follows the owner's card flash. The checklist in `work/sync/216-final-gates/device.md`
+includes Home's translated labels, the Symbols key, DLNA on link loss and the two deferred battery checks.
