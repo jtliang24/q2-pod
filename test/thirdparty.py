@@ -6,7 +6,7 @@ qemu-mipsel in a bwrap chroot of it. Usage: test/thirdparty.py BUILD [QEMU_MIPSE
 Each replaced program reports the version the manifest records; every stock program that links a
 replaced library still resolves all of its libraries; busybox prints what stock's printed for the
 commands the firmware reads back, and its shell finds a command along PATH and parses every
-script in the rootfs, every link to it is one of its applets, and it is set-uid root's and init; the curl tool built beside libcurl verifies
+script in the rootfs, every link to it is one of its applets, and it runs as init with mode 0755; the curl tool built beside libcurl verifies
 every host the firmware's own requests go to (GitHub and its asset host, Last.fm, ListenBrainz,
 lyrics' and covers') against the firmware's CA bundle, refuses example.com (whose root
 the bundle lacks), a wrong host and a self-signed certificate, and verifies example.com against the
@@ -320,9 +320,9 @@ def main(argv):
             expect('busybox ash, sed and ls work', out.strip() == '42 Ok /bin/busybox', out)
             _, out = mips('/bin/sh', '-c', 'type tar')
             expect('busybox ash finds a command along PATH, as stock\'s does', out.strip() == 'tar is /bin/tar', out)
-            # It is process 1 (/sbin/init), runs every script the boot does, and keeps stock's mode.
+            # It is process 1 (/sbin/init) and runs every script the boot does. Both builds drop setuid.
             inode = subprocess.run(['unsquashfs', '-lln', build/'rootfs.squashfs', 'bin/busybox'], check=True, capture_output=True, text=True).stdout
-            expect('busybox is set-uid root, as stock\'s', re.search(r'^-rwsr-xr-x 0/0 .*/bin/busybox$', inode, re.M) is not None, inode)
+            expect('busybox is root-owned and mode 0755', re.search(r'^-rwxr-xr-x 0/0 .*/bin/busybox$', inode, re.M) is not None, inode)
             links = {p.relative_to(root) for p in root.rglob('*') if p.is_symlink() and os.path.basename(os.readlink(p)) == 'busybox'}
             lost = sorted(str(p) for p in links if (root/p).resolve() != (root/'bin/busybox').resolve() or p.name not in listed | {'linuxrc'})
             expect('every link to busybox reaches it and is one of its applets', pathlib.Path('sbin/init') in links and not lost, str(lost))
