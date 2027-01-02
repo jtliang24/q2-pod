@@ -294,6 +294,8 @@ demo	0x506ba8	0x4	sub_506a9c	`lw $4, 0x638($sp)` (2nd of 2 such), before the onl
 demo	0x506bb8	0x4	sub_506a9c	`addiu $19, $sp, 0x228`, the delay slot of the only call to deque_at, after "Unknown"; tools/m1plus.py DLNA_COVER_DEMO
 demo	0x506cd4	0x4	sub_506a9c	`lb $2, 0x228($sp)` (1st of 2 such), before 3rd of 11 calls to strcpy, after "Unknown"; tools/m1plus.py DLNA_COVER_DEMO
 demo	0x506cec	0x4	sub_506a9c	`lb $2, 0x228($sp)` (2nd of 2 such), before 4th of 11 calls to strcpy, after "Unknown"; tools/m1plus.py DLNA_COVER_DEMO
+demo	0x507d08	0x4	switch_wifitransport	the load of $25 for the only call to system, after "thttpd -C /etc/thttpd.conf"; tools/m1plus.py TRANSFER_CLOSE
+demo	0x507d0c	0x4	switch_wifitransport	the only call to system, after "thttpd -C /etc/thttpd.conf"; tools/m1plus.py TRANSFER_CLOSE
 demo	0x508a6c	0x4	dmr_serverstart	`lw $25, GOT[dmrStopService]` (1st of 58 such), before the only call to dmrStopService; tools/m1plus.py DLNA_STOP
 demo	0x508a70	0x4	dmr_serverstart	the only call to dmrStopService; tools/m1plus.py DLNA_STOP
 demo	0x508b48	0x4	dmr_serverstart	the load of $25 for the only call to networkGetIPAddr, after "www.shanling.com"; tools/m1plus.py CALL_SITES
@@ -741,6 +743,7 @@ hciplayer	0x422734	0x4	mplayer_main	`lui $4, 0x89` (26th of 37 such), after "xit
 hciplayer	0x423314	0x4	mplayer_main	`lw $4, -0x4fd0($21)` (14th of 17 such), after "key_events"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42331c	0x4	mplayer_main	`sw $5, 0x14($4)`, after "key_events"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x423634	0x4	mplayer_main	2nd of 2 calls to pthread_create, after "touch /tmp/notsupport"; patch/peq_player.c preload_spawn, tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x423a6c	0x4	sub_423a48	`lui $4, 0x42`; tools/m1plus.py patch_player
 hciplayer	0x428820	0x4	sub_4287a4	`lwc1 $f0, 0x755c($3)` (2nd of 2 such); tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x428824	0x4	sub_4287a4	`c.eq.s $f20, $f0`; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x428828	0x4	sub_4287a4	`bc1t 0x428838`; tools/m1plus.py PLAYER_PROFILE
@@ -856,6 +859,9 @@ hciplayer	0x486334	0x4	demux_open_stream	`bnez $2, -50 words` (4th of 6 such), b
 hciplayer	0x486378	0x4	demux_open_stream	4th of 6 calls to a pointer; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x486380	0x4	demux_open_stream	`beqz $2, -92 words` (6th of 10 such); tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x48c174	0x4	sub_48c004	`lw $4, 0xc70($4)`, before the only call to free; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48c1c0	0x4	sub_48c1ac	`ori $6, $zero, 0xfff8`; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48c1c8	0x4	sub_48c1ac	`lbu $3, 0x1($4)`; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48c2ac	0x4	sub_48c1ac	`lw $ra, 0x5c($sp)` (2nd of 3 such); tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x48cb14	0x4	sub_48c8dc	`addiu $sp, $sp, -0x78` (1st of 2 such); tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x48cd48	0x4	sub_48c8dc	`lw $2, 0x6454($2)` (1st of 3 such); tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x48cd60	0x4	sub_48c8dc	`sw $zero, 0x6454($2)` (1st of 3 such); tools/m1plus.py PLAYER_PROFILE
@@ -878,6 +884,9 @@ hciplayer	0x492ef8	0x4	sub_48f040	2nd of 3 calls to sub_48c630; tools/m1plus.py 
 hciplayer	0x493334	0x4	sub_48f040	`b -1565 words` (217th of 288 such); tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x493984	0x4	sub_48f040	3rd of 3 calls to sub_48c630, after "ID3"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x493d24	0x4	sub_48f040	the only call to sub_486838, after "ID3"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4a60d4	0x4	sub_4a6014	`lw $2, -0x4fd0($18)` (1st of 3 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4a60d8	0x4	sub_4a6014	`lw $2, 0x14($2)` (1st of 2 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4a613c	0x4	sub_4a6014	`bne $17, $2, -25 words`; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x4ad3f0	0x4	sub_4ad03c	`addiu $sp, $sp, -0x28`, before 1st of 2 calls to calloc, after "%d:%d:%d"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x4ad3f4	0x4	sub_4ad03c	`addiu $5, $zero, 0x48`, before 1st of 2 calls to calloc, after "%d:%d:%d"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x4ad430	0x4	sub_4ad03c	`addiu $3, $3, -0x299c, forming af_lavcresample_uninit` (2nd of 3 such), before 2nd of 2 calls to calloc, after "%d:%d:%d"; tools/m1plus.py PLAYER_PROFILE
@@ -888,6 +897,8 @@ hciplayer	0x4ad6a0	0x4	af_lavcresample_uninit	the only call to sub_41e330; tools
 hciplayer	0x4afb7c	0x4	lavf_check_file	`addiu $4, $zero, 0xc38`, the delay slot of the only call to calloc, after "hls,applehttp"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x4afc3c	0x4	sub_4afbe4	1st of 5 calls to sub_6eb738, after "language"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x4b35bc	0x4	ad_libmad_read_frame	the only call to sub_48559c; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4c2350	0x4	sub_4c22fc	the only call to recv; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4c2964	0x4	sub_4c282c	the only call to select; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x517a28	0x4	sub_5173b8	7th of 8 calls to sub_6f5248, after "../"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x523f40	0x4	sub_523c34	the only call to a pointer; tools/m1plus.py COVER_PAUSE
 hciplayer	0x5b7bd8	0x4	flac_decode_frame	`lwc1 $f1, 0x6450($2)`; tools/m1plus.py PLAYER_PROFILE

@@ -885,7 +885,7 @@ static void eq_limit(float *a, unsigned frames, int nch, int rate, float room, u
     /* With no cut to release, scan pairs of samples until the first
      * overload or both EQ and Crossfade detection end. Resume at the
      * start of the affected frame even for an odd channel count. */
-    preview = preview && mix_left && nch <= 2;
+    preview = !M1PLUS && preview && mix_left && nch <= 2;
     if (!eq_over && !preview && !dse) {
         unsigned active = enabled > mix_left ? enabled : mix_left;
         unsigned samples = (active < frames ? active : frames) * nch, i = 0;
@@ -903,12 +903,15 @@ static void eq_limit(float *a, unsigned frames, int nch, int rate, float room, u
      * of the sum. A decoder read can continue past the last mixed frame. */
     float mix_scale = dse ? room / x_ceiling : room;
     float release = 1 - 10.0f / rate;
+#if !M1PLUS /* the M1 has no room convolver or its SIMD meter */
     float demand = 0;
     unsigned batch = 0;
+#endif
     for (float *end = a + frames * nch; a < end; a += nch) {
         float top = 0, scale = mix_left ? mix_scale : room;
         /* The two tracks were limited separately. Their sum can cross
          * full scale between samples. Use one gain for the mixed pair. */
+#if !M1PLUS
         if (preview && mix_left) {
             if (!batch) {
                 if (dse && nch == 2) {
@@ -927,6 +930,7 @@ static void eq_limit(float *a, unsigned frames, int nch, int rate, float room, u
             --batch;
             top = demand;
         }
+#endif
         int on = enabled != 0;
         if (on) --enabled;
         unsigned left = mix_left;
@@ -2728,6 +2732,12 @@ __asm__(".set push\n.set noreorder\n.set noat\n"
 #ifndef FLAC_EPILOGUE_RET
 #define FLAC_EPILOGUE_RET 0x5b8478
 #endif
+#ifndef SEEK_PACKET_RET
+#define SEEK_PACKET_RET 0x48c3e8
+#endif
+#ifndef SEEK_PACKET_BAD
+#define SEEK_PACKET_BAD 0x48c4cc
+#endif
 #ifndef SEEK_NOSYNC_RET
 #define SEEK_NOSYNC_RET 0x48e1a4 /* the scan's subtraction after 0x48e19c */
 #endif
@@ -2754,8 +2764,8 @@ __asm__(".set push\n.set noreorder\n.set noat\n"
          * ds_get_packet's pointer ($a0, delay slot) null or its length ($v0) zero or negative.
          * Stock's bad-header exit returns -1.0f with $v0 set by 0x48c494. */
         ".globl seek_packet\nseek_packet:\nbeqz $a0, 1f\nslti $v1, $v0, 2\n"
-        "bnez $v1, 1f\nori $a2, $zero, 0xfff8\nj 0x48c3e8\nnop\n"
-        "1:\nj 0x48c4cc\nlui $v0, 0x88\n"
+        "bnez $v1, 1f\nori $a2, $zero, 0xfff8\nj " ASM_STR(SEEK_PACKET_RET) "\nnop\n"
+        "1:\nj " ASM_STR(SEEK_PACKET_BAD) "\nlui $v0, 0x88\n"
         /* From 0x48e19c: $a0 at $a3 is the scan's end, no sync found; a found one is below it. */
         ".globl seek_nosync\nseek_nosync:\nlw $v0, 0x30($sp)\nbne $a0, $a3, 1f\nnop\n"
         "lui $a1, 1\naddiu $a1, $a1, -1\nsubu $a0, $v0, $a1\n"

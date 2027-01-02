@@ -38,6 +38,7 @@ int bidi_visual(const unsigned *s, unsigned n, unsigned *out) {
     return ok;
 }
 
+#if !M1PLUS /* V2.3 measures the caret inline, without text_edit_width. */
 /* text_edit_layout measures the first at characters for the caret, but text_edit_paint
  * draws the whole line in visual order. Measure up to the trailing edge of the previous
  * character in that same shaped line (at zero, the first character's leading edge).
@@ -69,3 +70,4 @@ unsigned edit_caret_width(void *model, const unsigned *s, unsigned mask, unsigne
     free(vis);
     return width;
 }
+#endif

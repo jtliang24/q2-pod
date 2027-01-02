@@ -12,7 +12,7 @@ static int live(widget_t *w) {
 /* Stock rebuilds the children even when the bar stays put. In multi-select the
  * image can have no click, and in a partial rebuild the image may be Sort. */
 static widget_t *play_button(widget_t *top) {
-    if (!top) return 0;
+    if (M1PLUS || !top) return 0; /* V2.3 has no view_navbar_allplay */
     const char *name = widget_get_prop_str(top, "name", "");
     const void *fn;
     if (!tk_strcmp(name, "albuminfo_page") && one_album())

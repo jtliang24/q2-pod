@@ -324,8 +324,6 @@ static int file_blur __attribute__((section(".scratch")));
 static char blur_key[32] __attribute__((section(".scratch")));
 static int title_ends __attribute__((section(".scratch")));
 static int tidal_title __attribute__((section(".scratch")));
-/* Tags & Sorting's Disc Headings (DISCHEADINGS), on unless the key is 0: discs.c disc_head. */
-static int disc_heads __attribute__((section(".scratch")));
 /* The Lock Screen's Layout, Background, Style, Return Unlocks and Wheel Unlocks
  * (LOCKLAYOUT, LOCKGROUND, LOCKSLIDER, LOCKRETURN, LOCKWHEEL): lockscreen.c and lock_glance.c read
  * them as each lock window opens, Return Unlocks at each Return and Wheel Unlocks at each tick. */

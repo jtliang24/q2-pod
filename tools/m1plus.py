@@ -6,7 +6,7 @@ build.py keeps upstream's Q2 code; its build() hands an M1 Plus input to build()
 the same patch tables for them. The M1's demo and hciplayer tables use addresses from its own V2.3 binaries."""
 import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
-from build import (BTCTL_SHA, ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECORD_SORTS, SCAN_SLEEPS, SHUFFLE_FILL, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
+from build import (BTCTL_SHA, THTTPD_CONF, THTTPD_HOOK, BUSYBOX, guard, ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECORD_SORTS, SCAN_SLEEPS, SHUFFLE_FILL, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, patch_bt_receive, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, TAGLIB, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover, patch_id3_frames,
@@ -167,6 +167,7 @@ STATUS_H = int(need(re.search(r'^#define STATUS_H (\d+)', (ROOT/'patch/m1plus_of
                     'Missing M1 STATUS_H')[1])
 CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] = {
     'q2': {
+        'TRANSFER_CLOSE': ((0x51d638, 0x0320f809, 'ringnav_transfer_close'),),
         'GENRE_ALBUMS': GENRE_ALBUMS,
         'SCAN_SLEEPS': tuple((site, 0x0320f809, 0) for site, _ in SCAN_SLEEPS),
         'AB_X_CALLS': tuple((a, 0x04110000 | ((0x53f4f8-a-4)//4 & 0xffff), 'ringnav_ab_x') for a in (0x53f698, 0x53f714, 0x53f724)),
@@ -385,6 +386,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
     },
     # V2.3's routines are V1.32's, moved: each site is its Q2 counterpart's word in V2.3's copy.
     'm1plus': {
+        # switch_wifitransport's system call on close, as on V1.39.
+        'TRANSFER_CLOSE': ((0x507d0c, 0x0320f809, 'ringnav_transfer_close'), (0x507d08, 0x8f99f328, None)),
         # V2.3's mclWaitAccept's jalr accept (its lw $t9 accept@GLIBC at 0x5d1c10); the delay slot's store of the
         # address length stays, and a positive descriptor is published at MCL_FD after it, as V1.32's.
         'MQA_ACCEPT': ((0x5d1c20, 0x0320f809, 'mqa_accept'),),
@@ -862,6 +865,7 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
     },
 }
 CALL_SITE_PURPOSES = {
+    'TRANSFER_CLOSE': 'Closing Wi-Fi transfer ends its uploads',
     'LANGUAGE_EN': 'every unit boots in English',
     'JAPANESE_ORDER': "a Japanese pick keeps the lists' usual order",
     'XFADE_BOOT_CALL': 'Crossfade saved on boots with Gapless on',
@@ -997,6 +1001,8 @@ def call_site_words(m1plus, ps):
 # docs/m1plus-ipod-ui.md item that ports it. A sync adds a row for each
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
+    'localmusic_localclass_row_bind': ('unported', "2.1.6: the genre albums' row guard waits for Split Genres"),
+    'localmusic_localclass_page_on_foreground': ('unported', "2.1.6: restoring the Genres list waits for Split Genres"),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
     'playing_page_resume_timer': ('ported', "V2.3's playing_page has no foreground handler: ringnav_playing binds its "
                                             'own (now_playing.c np_front_m1), which shows a paused seek\'s target again '
@@ -1523,6 +1529,7 @@ M1PLUS_FUNCTION_ALIASES = {
     'music_nagvation_title': 'musicNagvationTitle',
 }
 M1PLUS_HOOKS = {
+    'main': (0x470890, 'guarded_main', 'main'),
     'widget_on_paint_border': (0x66ca10, 'ringnav_paint', 'paint'),
     'systembar_showface': (0x546748, 'ringnav_showface', 'showface'),  # V2.1's show_sysbar_face (ipod-ui 4.2)
     # The iPod UI's paint backbone (ipod-ui 4.1): the selection bar behind the rows, the accents and Light Mode on every
@@ -1882,6 +1889,12 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     # peq.py's FLAC_GATE (the decoder less 0x5a0), SEEK_NOSYNC and SEEK_WORDS (demux_audio_seek less 0x540); the
     # branches' sites and targets move together, so their words are V1.32's
     'flac_gate': (0x5b8ef4, 0x1000fd74, 'flac_gate'),     # b 0x5b84c8
+    # The FLAC probe and HTTP reads in V2.3 are 0x220 before V1.39's, and the retry loop 0x21c before.
+    'seek_packet': (0x48c1c0, 0x3406fff8, 'seek_packet'),
+    'seek_packet_ret': 0x48c1c8, 'seek_packet_bad': 0x48c2ac,
+    'stream_hooks': ((0x4c2350, 0x0c2b73bc, 'hci_stream_header'), (0x4c2964, 0x0c2b7084, 'hci_stream_wait'),
+                     (0x4a60d4, 0x8e42b030, 'hci_stream_end')),
+    'stream_words': ((0x4a60d8, 0x8c420014, 0x8e040018), (0x4a613c, 0x1622ffe6, 0x1622ffe5)),
     'seek_nosync': (0x48df7c, 0x8fa20030, 'seek_nosync'), # lw $v0, 0x30($sp)
     'seek_words': ((0x48df80, 0x00822023, 0), (0x48dda8, 0x03c0a825, 0), (0x48ddac, 0x02e08825, 0),
                    (0x48e670, 0x1440fdcd, 0x14400003), (0x48e19c, 0x188002d5, 0)),
@@ -2048,6 +2061,7 @@ PLAYER_MACROS = (
     ('PRELOAD_CTX_ADDR', 'preload_ctx'),
     ('PRELOAD_PUBLISH_RET', 'preload_publish_ret'), ('PRELOAD_CLOSE_RET', 'preload_close_ret'),
     ('PRELOAD_STOP_RET', 'preload_stop_ret'), ('FLAC_TARGET_ADDR', 'flac_target'), ('FLAC_PASS_RET', 'flac_pass_ret'),
+    ('SEEK_PACKET_RET', 'seek_packet_ret'), ('SEEK_PACKET_BAD', 'seek_packet_bad'),
     ('FLAC_EPILOGUE_RET', 'flac_epilogue_ret'), ('SEEK_NOSYNC_RET', 'seek_nosync_ret'),
     ('STOCK_AF_PLAY_ADDR', 'af_play'), ('DEMUX_READ_DATA_ADDR', 'demux_read_data'),
     ('STOCK_MP3_FILL_ADDR', 'stock_mp3_fill'), ('STOCK_MP3_CLOSE_ADDR', 'stock_mp3_close'),
@@ -2098,7 +2112,7 @@ def m1plus_libc(libc):
     return out
 
 # peq.py's player files less Realistic Surround's two (m1plus_peq_player_room.c)
-PLAYER_SOURCES = ('peq.c', 'peq_player.c', 'crossfeed.c', 'stereo.c', 'night_listening.c', 'mp3_gapless.c', 'lavf_gapless.c')
+PLAYER_SOURCES = ('peq.c', 'peq_player.c', 'crossfeed.c', 'stereo.c', 'night_listening.c', 'mp3_gapless.c', 'lavf_gapless.c', 'stack_guard.c')
 
 def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate block
     """peq.compile_common for V2.1: its imports, V2.1's symbols, and the player's addresses. defines: more -D flags."""
@@ -2183,11 +2197,11 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
     (out/'peq_platform.h').write_text('\n'.join(header)+'\n')
     (out/'peq_imports.S').write_text('\n'.join(asm)+'\n')
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
-    if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
+    if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1', '-fstack-protector-strong']
     objects = []
-    for name in PLAYER_SOURCES if player else ['peq.c', 'peq_ui.c', 'persistence.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'm1plus_tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c', 'm1plus_cd_rip.c']:
+    for name in PLAYER_SOURCES if player else ['peq.c', 'peq_ui.c', 'persistence.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'm1plus_tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c', 'm1plus_cd_rip.c', 'stack_guard.c']:
         obj = out/(name+'.o')
-        run('clang', *flags, *AUDIO_FLAGS.get(name, []), '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
+        run('clang', *flags, *AUDIO_FLAGS.get(name, []), *([] if player else guard(name)), '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
     obj = out/'peq_imports.o'
     run('clang', *flags, '-c', out/'peq_imports.S', '-o', obj)
@@ -2297,7 +2311,7 @@ def patch_player(raw, out):  # pragma: no mutate block
                       '*(.MIPS.abiflags) *(.reginfo) } }')
     # peq.py's bad-next, exit and preload hooks, its FLAC seek's, its MP3 trim's and its player waits (each (address,
     # stock word, symbol))
-    hooks = (*prof['probe_stop'], *prof['stop_sites'], *prof['stop_stores'], prof['stop_fill'], *prof['preload_close'], prof['forced_eof'],
+    hooks = (prof['seek_packet'], *prof['stream_hooks'], *prof['probe_stop'], *prof['stop_sites'], *prof['stop_stores'], prof['stop_fill'], *prof['preload_close'], prof['forced_eof'],
              prof['exit_hold'], prof['preload_publish'], prof['preload_failed'], prof['cold_clear'], prof['preload_spawn'],
              prof['preload_taken'], prof['flac_gate'],
              prof['seek_nosync'], *(prof[k] for k in ('mp3_alloc', 'mp3_filter', 'mp3_read', 'mp3_fill', 'mp3_close')),
@@ -2307,7 +2321,8 @@ def patch_player(raw, out):  # pragma: no mutate block
         """Compile and link the payload in where; its code's bytes, and its writable data's."""
         where.mkdir(exist_ok=True)
         objects = compile_common(where, binary, True, defines)
-        run('ld.lld', '-m', 'elf32ltsmip', '--gc-sections', '-T', script, '-e', 'peq_open', '--undefined=mp3_seek', '--undefined=id3_gain',
+        run('ld.lld', '-m', 'elf32ltsmip', '--gc-sections', '-T', script, '-e', 'peq_open',
+            '--undefined=guarded_main', '--defsym=stock_main_trampoline=0x420918', '--undefined=mp3_seek', '--undefined=id3_gain',
             *(f'--undefined={name}' for _, _, name in hooks), *objects, '-o', where/'peq.elf')
         run('llvm-objcopy', '-O', 'binary', '-R', '.data', where/'peq.elf', where/'peq.bin')
         run('llvm-objcopy', '-O', 'binary', '-j', '.data', where/'peq.elf', where/'peq.data')
@@ -2368,6 +2383,16 @@ def patch_player(raw, out):  # pragma: no mutate block
     patch_site('preload_spawn', jal(ps['preload_spawn']), 'Preload thread')
     patch_site('preload_taken', jal(ps['preload_taken']), 'Preload taken')
     patch_site('flac_gate', j(ps['flac_gate']), 'FLAC gate')
+    # V2.3's entry loads main at 0x423a6c as on the Q2.
+    from peq import MAIN_HI, MAIN_LO
+    for site, value in ((MAIN_HI, 0x3c040000 | ps['guarded_main'] + 0x8000 >> 16),
+                        (MAIN_LO, 0x24840000 | ps['guarded_main'] & 0xffff)):
+        patch_word(data, *site, value, 'main sets the stack guard first')
+    patch_site('seek_packet', j(ps['seek_packet']), 'FLAC packet bounds')
+    for address, stock, name in prof['stream_hooks']:
+        patch_word(data, address, stock, jal(ps[name]), 'HTTP stream read')
+    for address, stock, patched in prof['stream_words']:
+        patch_word(data, address, stock, patched, 'HTTP stream retry')
     patch_site('seek_nosync', j(ps['seek_nosync']), 'Seek no sync')
     for address, stock, patched in prof['seek_words']:
         patch_word(data, address, stock, patched, 'Seek no sync')
@@ -2461,7 +2486,7 @@ def compile_payload(out):  # pragma: no mutate block
     sources = [M1PLUS_NAV_STANDINS.get(name, name) for name in NAVIGATION if name not in M1PLUS_UNPORTED_SOURCES]
     nav = [out/f'{name[:-2]}.o' for name in sources]
     for name, o in zip(sources, nav):
-        run('clang',*flags,'-I',out,'-c',ROOT/'patch'/name,'-o',o)
+        run('clang',*flags,*guard(name),'-I',out,'-c',ROOT/'patch'/name,'-o',o)
     asm = ['.set noreorder', '.text']
     active_hooks = M1PLUS_HOOKS
     gp = M1PLUS_GP
@@ -3125,6 +3150,13 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         line = need(line, f'Missing stock inode {path}')
         removed.append(line.group().split()[:6])
         p = p[:line.start()]+p[line.end():]
+    # V2.3 ships the same setuid BusyBox and thttpd log setting as V1.39.
+    line = need(inode(p, BUSYBOX), 'Missing busybox pseudo inode')
+    check(line[2] == b'4755', 'Unexpected busybox mode')
+    stock_row = line.group().split()[:6]
+    removed.append(stock_row)
+    added.append([*stock_row[:3], b'755', *stock_row[4:]])
+    p = p[:line.start(2)]+b'755'+p[line.end(2):]
     changed_assets = {}
     # V2.3's default.ttf gains Vietnamese's letters as the Q2's does (font_letters): its combining marks and the bases'
     # boxes are V1.36's, give or take a unit, so the marks' offsets hold. Its curly quotes and hearts are V1.36's too,
@@ -3133,6 +3165,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'), (TAGLIB, patch_id3_frames, 'libtag.so.2.0.1'), (DMR, lambda d: dmr, 'libdmr_notqplay.so'), (FONT, lambda d: font_letters(font_quotes(d)), 'default.ttf'),
                   (BLUEALSA_APLAY, lambda d: patch_bt_receive(d, jack), 'bluealsa-aplay'),
                   (DEFAULT_CONFIG, lambda d: default_config(d, M1PLUS_CONFIG_EDITS), 'config.ini'),
+                  (THTTPD_CONF, lambda d: d.replace(*THTTPD_HOOK), 'thttpd.conf'),
                   *((w, lambda d, w=w: web_page(w, d), w.rsplit('/', 1)[-1]) for w in WEB)]
     for path, fix, name in patch_list:
         original = cat(path)

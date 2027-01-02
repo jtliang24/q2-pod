@@ -65,7 +65,7 @@ def report():
 
 
 # build.py constants that are part of a mirrored site, under its name.
-SITE_PARTS = {'ALBUM_ART_ROW': 'ALBUM_ART'}
+SITE_PARTS = {'ALBUM_ART_ROW': 'ALBUM_ART', 'BT_SUSPEND_SITES': 'patch_bluealsa'}  # both targets share bluealsa
 
 
 def build_sites():

@@ -3,6 +3,7 @@
 #include "navigation.h"
 
 void sound_panel_open(widget_t *top) {}
+int sound_panel_close(widget_t *wm) { return 0; }
 int sound_panel_key(widget_t *top, unsigned key) { return 0; }
 int sound_panel_page(widget_t *top) { return 0; }
 int sound_panel_hold(void) { return 0; }
