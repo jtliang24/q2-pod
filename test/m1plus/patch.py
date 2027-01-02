@@ -25804,7 +25804,7 @@ if 'usbmode_page_init' in HOOKS:
                 if self.handlers.get(address,'')=='r:curl_easy_perform': self.urls.append(self.opts.get(10002))
                 return super().hook(u,address,size,unused)
         APPS=['Ambient', 'Attune', 'Audiobookshelf', 'Bandcamp', 'Books', 'Calories', 'Deck', 'Deezer', 'Devices', 'Ear Lab', 'EQ Studio', 'File Browser', 'Groovebox', 'Home Tunnel', 'Internet Radio', 'Jellyfin', 'Languages', 'Listen Together', 'Live Music Archive', 'Manga', 'Mixtape', 'Music Sync', 'Photos', 'Plex', 'Pocket', 'Podcasts', 'Recap', 'Snapify', 'Soloify', 'SomaFM', 'Soulseek', 'Spotify', 'Subsonic', 'Tailscale', 'Toolbox', 'Upcoming', 'Utilities', 'Vault', 'Videos', 'Yandex Music', 'YouTube', 'YouTube Music']  # the Apps tab, by name
-        GAMES=['2048', 'Airhead!', 'Arcade Games', 'Artemis', 'Buddy', 'Cave Story', 'Chess & Checkers', 'ClassiCube', 'Connect Four', 'Daily Red', 'Dino Runner', 'Doom', 'Emu Hub', 'Fishing', 'Flappy Bird', 'Infernal Rhythms', 'iPod Classic: Collection', 'Latte Problems', 'Magic 8 Ball', 'Marble Mayhem', 'Music Quiz', 'Poker', 'Q2 Hero', 'Q2 Pinball', 'Q2A Miami', 'Six Track', 'Surfadelic', 'Tic-Tac-Toe', 'Wings', 'Wordle', 'Yoink-o-Tron 9000']
+        GAMES=['2048', 'Airhead!', 'Arcade Games', 'Artemis', 'Buddy', 'Cave Story', 'Charades', 'Chess & Checkers', 'ClassiCube', 'Connect Four', 'Daily Red', 'Dino Runner', 'Doom', 'Emu Hub', 'Fishing', 'Flappy Bird', 'Infernal Rhythms', 'iPod Classic: Collection', 'Latte Problems', 'Magic 8 Ball', 'Marble Mayhem', 'Music Quiz', 'Poker', 'Q2 Hero', 'Q2 Pinball', 'Q2A Miami', 'Six Track', 'Surfadelic', 'Tic-Tac-Toe', 'Wings', 'Wordle', 'Yoink-o-Tron 9000']
         def store(installed=()): return [s for n in APPS for s in (n,'Installed' if n in installed else 'Install')]
         m=M1ShelfMachine({SOURCES_LIST:bytearray((ROOT/'sources.list').read_bytes()),SPOT_TAG:bytearray(b'q2-v1.8'),SPOT_FILES:bytearray(b'.librespot/run\n.librespot/q2-librespot\n'),
                           '/mnt/mmc/.librespot/run':bytearray(b'sh'),'/mnt/mmc/.librespot/q2-librespot':bytearray(b'ELF')})
@@ -26535,7 +26535,7 @@ if is_m1plus:
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_LIBRARY,'Playlist View: Cover Flow',0),
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Crossfeed: Medium',2),
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Stereo Width: 100%',0),
-            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Dynamics: High',2),
+            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Dynamics: High',3),
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_VOLUME,'Night Listening: High',2),
             ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'Standby Limit: Standby Off',0),
             ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'USB DAC Charging: Never',2)):  # Off, On, Never
@@ -30674,6 +30674,10 @@ class BootMachine(ResumeMachine):
     failure=''
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')
+        if name=='statfs@GLIBC_2.0':
+            fs=u.reg_read(UC_MIPS_REG_A1)
+            self.word(fs+4,4096); self.word(fs+28,1<<20)
+            return self.returns(0)
         if name=='boot_memcmp':
             a,b,c=[u.reg_read(r) for r in REGS[:3]]
             self.returns(int(bytes(u.mem_read(a,c))!=bytes(u.mem_read(b,c)))); return
@@ -31099,6 +31103,7 @@ if is_m1plus:
     CARD_PACK={'/mnt/mmc/.langs/q2app':b'name=Languages\nhidden=1\nlang=1\n','/mnt/mmc/.langs/lang/font.ttf':PACK_TTF,'/mnt/mmc/.langs/lang/cjk.ttf':PACK_TTF}
     m=BootMachine({**CARD_PACK,'/mnt/data/q2-cjk.ttf':b'old','/mnt/data/q2-cjk.ttf.tmp':b'cut'}); m.scope_tree={'/mnt/mmc':[('.langs',4)]}
     m.mock('fflush@GLIBC_2.0','fsync@GLIBC_2.0','fileno@GLIBC_2.0','unlink@GLIBC_2.0'); m.handlers[syms['memcmp@GLIBC_2.0']]='boot_memcmp'
+    m.mock('statfs@GLIBC_2.0')  # Free space on /mnt/data for the font and the settings reserve.
     m.call(address=payload_syms['language_sync'],args=(0,0,0,0),gap=0)
     assert m.files=={**CARD_PACK,'/mnt/data/q2-font.ttf':PACK_TTF},sorted(m.files)
     m.toasts=[]; m.call(address=payload_syms['keyboard_fonts'],args=(0,0,0,0),gap=0)
